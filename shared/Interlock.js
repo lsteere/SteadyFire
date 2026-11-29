@@ -37,13 +37,13 @@
 // preserves this behaviour, so it can arrive the day a rule actually wants it
 // (a charger interlocked on a panel meter would rather charge than brick).
 //
-// ⚠ ROWS ARE AND-ed. Every enabled rule for a (cluster_cid, command_name) must
-// pass. An OR would arrive the way watch_mod's did — a grouping column, where
+// ⚠ ROWS ARE AND-ed. Every enabled rule for a (cluster_cid, command_name) that
+// applies to the value being set (guardApplies) must pass. An OR would arrive the way watch_mod's did — a grouping column, where
 // the grouping IS the operator — not a second boolean shape in here.
 // ============================================================================
 
-import { matchesCondition, COMPARISON_OPERATORS } from './Severity.js';
-import { parseId } from './cid.js';
+import { matchesCondition, COMPARISON_OPERATORS, isRangeOperator } from './Severity.js';
+import { parseId, splitAttrSuffix, isGroupCid } from './cid.js';
 import { isEnabled } from './Utils.js';
 
 /**
@@ -53,29 +53,93 @@ import { isEnabled } from './Utils.js';
  * index. That is what makes the fail-closed promise testable under plain node
  * rather than something asserted in a comment.
  *
- * @param {Array<object>} rules       - the rules for this (cluster_cid, command_name)
- * @param {(cid: string) => *} readValue - current value of a target cid, or null/undefined
- * @returns {{blocked: boolean, rule: object|null, target_cid: string|null}}
+ * ★ A RULE READS A LIST. A cluster target is a list of one; a GROUP target
+ * (target_type 'group') is one reading per member, and EVERY member must pass.
+ * An empty list — a group with no members, or one that was deleted — refuses:
+ * "every member of nothing is Dry" is true, and a valve opened on it is not.
+ *
+ * @param {Array<object>} rules - the rules for this (cluster_cid, op)
+ * @param {(rule: object) => Array<{cid: string, value?: *}>} readValues
+ *        - the rule's readings now; a missing or null value is "can't tell"
+ * @returns {{blocked: boolean, rule: object|null, target_cid: string|null, empty?: true}}
+ *          target_cid is the READING that failed (a group's member, not the group)
  */
-export function evaluateInterlocks(rules, readValue) {
+export function evaluateInterlocks(rules, readValues) {
     for (const rule of rules || []) {
         // A rule switched off is not a rule. This is the ONLY way an interlock
         // stops applying — there is deliberately no path where failing to
         // resolve one lets the command through.
         if (!isEnabled(rule.enabled)) continue;
 
-        const value = readValue(rule.target_cid);
+        const readings = readValues(rule) ?? [];
+        if (readings.length === 0) {
+            return { blocked: true, rule, target_cid: rule.target_cid, empty: true };
+        }
 
         // ★ THE WHOLE GUARD IS THIS POLARITY. Permit on a match; refuse on
         // anything else, including not knowing. Inverting it to "block when the
         // condition matches" would read the same to a skim and fail OPEN on
         // every unreadable sensor.
-        if (!matchesCondition(rule, value)) {
-            return { blocked: true, rule, target_cid: rule.target_cid };
-        }
+        const failed = readings.find(R_ => !matchesCondition(rule, R_.value));
+        if (failed) return { blocked: true, rule, target_cid: failed.cid };
     }
 
     return { blocked: false, rule: null, target_cid: null };
+}
+
+/**
+ * Does this rule apply to a command or write carrying `value`?
+ *
+ * A rule may guard only SOME values — "mode, when set to anything but Off" —
+ * through its guard columns (guard_operator / guard_value / guard_threshold),
+ * the same three-column condition its target side uses. A rule with no
+ * guard_operator guards every value, which is what every rule did before
+ * migration 5027.
+ *
+ * ★ FAIL-CLOSED ON THIS SIDE TOO: an unknown value, or an operator this does
+ * not recognise, means the rule APPLIES. Only a null guard_operator means
+ * "any value"; not knowing never means "no match". Inverting that would let a
+ * command whose value cannot be told slip past the one rule written for it.
+ *
+ * @param {object} rule
+ * @param {*} value - the value being set, or null when there is none / it is unknown
+ * @returns {boolean}
+ */
+export function guardApplies(rule, value) {
+    const op = rule.guard_operator;
+    if (op == null) return true;
+    if (value === null || value === undefined) return true;
+    if (!COMPARISON_OPERATORS.has(op)) return true;
+    return matchesCondition({
+        comparison_operator: op,
+        internal_value:      rule.guard_value,
+        threshold_value:     rule.guard_threshold,
+    }, value);
+}
+
+/**
+ * Does reading `reading_cid` mean reading what the guarded action CHANGES?
+ *
+ * ★ JUDGED BY ATTRIBUTE, NOT BY SERVICE. A lock with its own door sensor
+ * reports DoorState (257/3) beside LockState (257/0) on one cluster, and
+ * "LockDoor only while DoorState is closed" is a rule worth having. What is
+ * refused is a rule that reads the attribute its own action moves: it is read
+ * at the moment the command is sent, so "permit On only while On" refuses
+ * every time and "permit On only while Off" can never fire.
+ *
+ * @param {string} guard_cluster_cid
+ * @param {Array<number|string>|null} changes - the attribute ids the guarded
+ *        action changes on that cluster; null when it cannot be told, which
+ *        refuses the WHOLE cluster
+ * @param {string} reading_cid - an attribute cid
+ * @returns {boolean}
+ */
+export function readsOwnChange(guard_cluster_cid, changes, reading_cid) {
+    if (!guard_cluster_cid || !reading_cid) return false;
+    const { cluster_cid, attribute_id } = parseId(reading_cid);
+    if (cluster_cid !== guard_cluster_cid) return false;
+    if (changes == null) return true;
+    return changes.map(String).includes(String(attribute_id));
 }
 
 /**
@@ -113,14 +177,15 @@ export function interlockKey(cluster_cid, guard_kind, op) {
  * ★ VALIDATED HERE RATHER THAN ONLY IN THE SCHEMA, because every way of getting
  * a rule wrong produces the same symptom — a service that refuses forever —
  * and a service that refuses forever is indistinguishable from broken hardware
- * by anyone who did not write the rule. The CHECK constraint on
- * service_interlock is a backstop on one column of one table; this is the
- * sentence a person can act on.
+ * by anyone who did not write the rule. The CHECK constraints on
+ * service_interlock are a backstop; this is the sentence a person can act on.
  *
  * @param {object} rule
+ * @param {Array<number|string>|null} changes - what the guarded action changes
+ *        on its cluster (readsOwnChange); null = cannot be told = the whole cluster
  * @returns {string|null}
  */
-export function invalidInterlockReason(rule) {
+export function invalidInterlockReason(rule, changes = null) {
     if (!rule?.cluster_cid) return 'A rule must say what it guards';
     if (!rule?.target_cid)  return 'A rule must say what condition it reads';
 
@@ -142,15 +207,43 @@ export function invalidInterlockReason(rule) {
     const op = rule.comparison_operator ?? 'eq';
     if (!COMPARISON_OPERATORS.has(op)) return `Unknown comparison operator "${op}"`;
 
-    // ★ A SERVICE MAY NOT INTERLOCK ON ITSELF. The condition is read at the
-    // moment the command is sent, and judged against the very state the command
-    // exists to CHANGE — so "permit On only while On" refuses every time, and
-    // "permit On only while Off" is a guard that can never fire. Both are traps
-    // a person writes once and cannot see from the row afterwards.
-    const guarded = parseId(rule.cluster_cid).endpoint_cid;
-    const target  = parseId(rule.target_cid).endpoint_cid;
-    if (guarded && guarded === target) {
-        return 'A service cannot be interlocked on its own state';
+    const target_type = rule.target_type ?? 'cluster';
+    if (target_type !== 'cluster' && target_type !== 'group') {
+        return `target_type must be 'cluster' or 'group', got "${target_type}"`;
+    }
+    // A group target is "<group cid>:<attribute id>" — every member's reading
+    // of that attribute. Either half missing reads as nothing, forever, and
+    // refuses every command with no visible reason.
+    const { cid: base, attribute_id: group_attr } = splitAttrSuffix(rule.target_cid);
+    if (target_type === 'group' && (!isGroupCid(base) || group_attr == null)) {
+        return 'A group condition must name a group and a reading';
+    }
+    if (target_type === 'cluster' && isGroupCid(base)) {
+        return 'A group condition must say it is a group';
+    }
+
+    // The guarded side's value condition: the same rules the target side keeps.
+    if (rule.guard_operator != null) {
+        // ⚠ A COMMAND'S VALUE IS NOT ONE VALUE. MoveToLevel carries a level, a
+        // transition time and option masks, and a condition that does not say
+        // which argument it means cannot be judged. A setting is one value.
+        if (kind !== 'attribute') return 'Only a setting can be guarded by the value it is set to';
+        if (!COMPARISON_OPERATORS.has(rule.guard_operator)) {
+            return `Unknown comparison operator "${rule.guard_operator}"`;
+        }
+        if (rule.guard_value == null || rule.guard_value === '') {
+            return 'A rule that guards some values must say which';
+        }
+        if (isRangeOperator(rule.guard_operator)
+            && (rule.guard_threshold == null || rule.guard_threshold === '')) {
+            return 'A range needs both ends';
+        }
+    }
+
+    // ★ A RULE MAY NOT READ WHAT ITS OWN ACTION CHANGES (readsOwnChange). A
+    // group's members are checked by the caller, who can see the group.
+    if (target_type === 'cluster' && readsOwnChange(rule.cluster_cid, changes, rule.target_cid)) {
+        return 'A rule cannot read what its own action changes';
     }
 
     return null;

@@ -31,12 +31,19 @@ export function interlockHandlers(app) {
             // ⚠ ONE definition of a valid rule, in shared/Interlock.js, so the
             // editor can offer the same answer before the round trip rather
             // than growing a second copy that drifts.
-            const invalid = invalidInterlockReason(params);
+            const guard_kind = params.guard_kind ?? 'command';
+            // What the guarded action changes, from the dictionary — the same
+            // fact the editor was handed on the action row, judged by the same
+            // shared rule (readsOwnChange).
+            const changes = app.Interlocks.changesOf(params.cluster_cid, guard_kind,
+                guard_kind === 'attribute' ? String(params.attribute_id) : params.command_name);
+            const invalid = invalidInterlockReason(params, changes)
+                         ?? await app.Interlocks.invalidGroupTarget(params, changes);
             if (invalid) throw new CommandError(ERRORS.INVALID_REQUEST, invalid);
 
             const interlock_cid = await app.Interlocks.save({
                 ...params,
-                guard_kind:          params.guard_kind ?? 'command',
+                guard_kind,
                 comparison_operator: params.comparison_operator ?? 'eq',
             });
             return { interlock_cid };

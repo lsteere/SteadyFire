@@ -663,6 +663,10 @@ export function routineHandlers(app) {
                     // A one-tap command (On/Off/Toggle) or one that needs a
                     // value (MoveToLevel) — Dictionaries.commandHasArgs.
                     has_args:    app.Dictionaries.commandHasArgs(protocol, cl.cluster_id, cmd.command_id),
+                    // The attribute this command moves (LockDoor → LockState),
+                    // or null. The interlock editor hides it from the readings
+                    // a rule on this command may test (readsOwnChange).
+                    result_attribute_id: cmd.result_attribute_id ?? null,
                     // ★ MAY THIS COMMAND BE A CALLER'S ANSWER — the one
                     // question the editor asks of it, so it is the one this
                     // field states. It shipped as `state_value` and was read

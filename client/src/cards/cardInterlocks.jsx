@@ -39,11 +39,13 @@
 
 import { useState, useEffect } from 'react';
 import { COMMANDS, canRun, formatPascalCase } from '../../../shared/Shared.js';
-import { invalidInterlockReason } from '../../../shared/Interlock.js';
+import { invalidInterlockReason, readsOwnChange } from '../../../shared/Interlock.js';
+import { COMPARISONS } from '../../../shared/Severity.js';
+import { splitAttrSuffix } from '../../../shared/cid.js';
 import { commandLabel } from '../utils/args.js';
 import { compareLabels, serviceRows, comparisonWords } from '../utils/labels.js';
 import Sheet  from '../parts/sheet.jsx';
-import ConditionSheets from '../parts/sheetConditions.jsx';
+import ConditionSheets, { ValueSheets } from '../parts/sheetConditions.jsx';
 import SwipeRow     from '../parts/rowSwipe.jsx';
 import CollapseCard from '../parts/cardCollapse.jsx';
 import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
@@ -55,10 +57,16 @@ import { useUser }  from '../context/UserContext.js';
 import { useFeature } from '../hooks/useFeature.js';
 
 // Which part of the add-a-rule walk is open. GUARD is this card's own
-// question (what to block); CONDITION hands over to the shared ConditionSheets
-// walk, which asks the same device / reading / value questions a routine's If
-// step asks.
-const STEP = { NONE: 0, GUARD: 1, CONDITION: 2 };
+// question (what to block); GUARD_VALUE asks, of a SETTING, which values it
+// blocks (migration 5027 — "mode, when set to anything but Off"); CONDITION
+// hands over to the shared ConditionSheets walk, which asks the same device /
+// reading / value questions a routine's If step asks.
+const STEP = { NONE: 0, GUARD: 1, GUARD_VALUE: 2, CONDITION: 3 };
+
+// The comparisons a setting's value is guarded by: a named value is "is" or
+// "is not"; a number is any comparison.
+const NAMED_OPERATORS = ['eq', 'ne'];
+const ALL_OPERATORS   = COMPARISONS.map(({ op }) => op);
 
 // What a guard option is keyed by — the same triple the server keys a rule on
 // (kind, cluster, operation). One spelling, so a saved rule finds the option it
@@ -115,12 +123,29 @@ export default function InterlockSection({ service, devices, send, active, membe
             .catch(() => setActions([]));
     }, [endpoint_cid, canConfigure, service?.has_commands]); // eslint-disable-line
 
+    // The action row a rule (or draft) guards, found by the key the server keys
+    // it on.
+    const actionOf = R_ => R_?.cluster_cid ? actions.find(a =>
+        guardKey(a.kind, a.cluster_cid, a.kind === 'attribute' ? a.attribute_id : a.action_name)
+        === guardKey(R_.guard_kind ?? 'command', R_.cluster_cid,
+                     R_.guard_kind === 'attribute' ? R_.attribute_id : R_.command_name)) : null;
+
+    // What the guarded action changes on its cluster — the attribute it writes,
+    // or the one a command declares as its result; null when that cannot be
+    // told, which readsOwnChange reads as the whole cluster. The server works
+    // it out from the dictionary and judges with the same shared rule.
+    function changesOf(R_) {
+        if (R_?.guard_kind === 'attribute') return [R_.attribute_id];
+        const result = actionOf(R_)?.result_attribute_id;
+        return result == null ? null : [result];
+    }
+
     // ---- Save / delete ------------------------------------------------------
     async function save(rule) {
         // ⚠ Asked BEFORE the round trip, with the same function the server uses
         // to refuse it. A rule that cannot be saved should say so in the editor
         // where it can still be fixed, not as a failed request afterwards.
-        const invalid = invalidInterlockReason(rule);
+        const invalid = invalidInterlockReason(rule, changesOf(rule));
         if (invalid) { setError(invalid); return; }
 
         setError(null);
@@ -203,26 +228,50 @@ export default function InterlockSection({ service, devices, send, active, membe
     const targetServices = serviceRows(devices, {
         label:    labelService,
         imageKey: serviceImageKey,
-        // ★ Its own services are not offered, because a rule read at the moment
-        // of the command would be judged against the very state the command is
-        // about to change. The server refuses it too. A kit's own parts are its
-        // own for the same reason — the kit already presses only toward the
-        // other state of its door.
-        include:  s => s.has_watch_attrs && s.endpoint_cid !== endpoint_cid && s.kit_cid !== endpoint_cid,
-    }).sort(byDeviceName).map(deviceOrGroupOption);
+        // ★ Its own service IS offered (migration 5027): a lock with its own
+        // door sensor may be guarded by it. What a rule may not read is the
+        // reading its own action changes — hidden from the attribute list
+        // below (hideAttr) and refused by the server, by one shared rule
+        // (readsOwnChange). A kit's own parts stay out — the kit already
+        // presses only toward the other state of its door.
+        include:  s => s.has_watch_attrs && s.kit_cid !== endpoint_cid,
+    });
+    // ★ A GROUP is a condition too (migration 5027): EVERY member must pass,
+    // and a member that is not reporting refuses — so the every/any question
+    // is never asked. Members added later are read without anyone touching
+    // the rule, which is the point.
+    const targetGroups = (devices || []).filter(d => d.is_group).map(d => ({
+        is_group: true, cluster_group_cid: d.device_cid, name: d.name,
+        image_key: serviceImageKey(d.services?.[0]),
+    }));
+    const targetOptions = [...targetServices, ...targetGroups].sort(byDeviceName).map(deviceOrGroupOption);
 
     // ---- Rendering a saved rule as a sentence -------------------------------
     // A rule read back as columns is a rule nobody audits. The sentence is the
     // same one the refusal will produce at the door.
     function sentence(rule) {
-        const action = word(rule.guard_kind, rule.command_name);
-        const target = fromCid(rule.target_cid).qualified;
-        const cmp    = comparisonWords(t)(rule.comparison_operator);
-        const value  = rule.threshold_value != null
-            ? `${rule.internal_value}–${rule.threshold_value}`
-            : rule.internal_value;
-        return t('interlock.sentence', { action, target, cmp, value });
+        const words  = comparisonWords(t);
+        const range  = (lo, hi) => hi != null ? `${lo}–${hi}` : lo;
+        const guard  = word(rule.guard_kind, rule.command_name);
+        const action = rule.guard_operator == null ? guard
+            : t('interlock.action_value', { action: guard, cmp: words(rule.guard_operator),
+                                            value: range(rule.guard_value, rule.guard_threshold) });
+        const group  = rule.target_type === 'group';
+        const target = fromCid(group ? splitAttrSuffix(rule.target_cid).cid : rule.target_cid).qualified;
+        const cmp    = words(rule.comparison_operator);
+        const value  = range(rule.internal_value, rule.threshold_value);
+        return t(group ? 'interlock.sentence_group' : 'interlock.sentence', { action, target, cmp, value });
     }
+
+    // The guarded setting's named values (a thermostat's modes), or null for a
+    // number. The same values the service page offers (allowedAttrValues).
+    const guardAction       = draft?.guard_kind === 'attribute' ? actionOf(draft) : null;
+    const guardValueOptions = guardAction?.value_options?.length
+        ? guardAction.value_options.map(o => ({ value: o.internal_value, label: o.display_name || o.internal_value }))
+        : null;
+    // Editing the rule's own guard: its value condition is marked and kept.
+    const sameGuard = !!editing && !!draft?.cluster_cid
+        && actionOf(editing) != null && actionOf(editing) === actionOf(draft);
 
     if (!endpoint_cid) return null;
     // Nothing to show and no right to add one. A person who cannot configure
@@ -255,7 +304,18 @@ export default function InterlockSection({ service, devices, send, active, membe
             <div className="px-md">
                 {rules.length === 0 && <p className="detail-empty">{t('interlock.empty')}</p>}
 
-                {rules.map(rule => (
+                {rules.map((rule, i) => rule.built_in ? (
+                    // ★ A KIT TYPE'S OWN RULE (migration 5027): not a row, so
+                    // nothing here can delete, edit or switch it off. It goes
+                    // when the kit does.
+                    <div key={`built-in-${rule.kit_cid}-${i}`} className="item-row item-row--compact">
+                        <div className="item-header">
+                            <span className="font-md">
+                                {sentence(rule)} · {t('interlock.built_in', { kit: rule.kit_name })}
+                            </span>
+                        </div>
+                    </div>
+                ) : (
                     <SwipeRow key={rule.interlock_cid} className="item-row item-row--compact"
                               onDelete={canConfigure ? () => remove(rule.interlock_cid) : undefined}>
                         <div className="item-header">
@@ -303,19 +363,43 @@ export default function InterlockSection({ service, devices, send, active, membe
                         guard_kind:   picked.kind,
                         command_name: picked.action_name,
                         attribute_id: picked.kind === 'attribute' ? picked.attribute_id : null,
+                        guard_operator: null, guard_value: null, guard_threshold: null,
                     }));
-                    setStep(STEP.CONDITION);
+                    // Only a setting is one value; a command's value is several
+                    // arguments, and a rule cannot say which it means.
+                    setStep(picked.kind === 'attribute' ? STEP.GUARD_VALUE : STEP.CONDITION);
                 }}
                 onClose={() => {}}
                 onCancel={cancel} />
 
+            {/* 1b — a setting: which of its values are blocked. "Any value"
+                first, which is what every rule meant before migration 5027. */}
+            <ValueSheets
+                open={step === STEP.GUARD_VALUE} title={t('interlock.pick_guard_value')}
+                options={guardValueOptions}
+                operators={guardValueOptions ? NAMED_OPERATORS : ALL_OPERATORS}
+                anyLabel={t('interlock.any_value')}
+                initial={sameGuard
+                    ? { comparison_operator: editing.guard_operator ?? null,
+                        internal_value: editing.guard_value, threshold_value: editing.guard_threshold }
+                    : null}
+                onDone={c => {
+                    setDraft(d => ({ ...d,
+                        guard_operator:  c?.comparison_operator ?? null,
+                        guard_value:     c?.internal_value      ?? null,
+                        guard_threshold: c?.threshold_value     ?? null }));
+                    setStep(STEP.CONDITION);
+                }}
+                onCancel={cancel} />
+
             {/* 2 — whose state decides, which reading, and what it must be:
-                the shared condition walk. A rule reads one service, never a
-                group, so the members question is not asked. */}
+                the shared condition walk. A group is EVERY member, always, so
+                the members question is not asked. */}
             <ConditionSheets
                 open={step === STEP.CONDITION}
-                deviceOptions={targetServices}
+                deviceOptions={targetOptions}
                 send={send}
+                hideAttr={cid => readsOwnChange(draft?.cluster_cid, changesOf(draft), cid)}
                 titles={{
                     device: t('interlock.pick_device'),
                     attr:   t('interlock.pick_attr'),
@@ -326,6 +410,7 @@ export default function InterlockSection({ service, devices, send, active, membe
                 onDone={condition => save({
                     ...draft,
                     target_cid:          condition.target_cid,
+                    target_type:         condition.target_type ?? 'cluster',
                     comparison_operator: condition.comparison_operator,
                     internal_value:      condition.internal_value,
                     threshold_value:     condition.threshold_value,

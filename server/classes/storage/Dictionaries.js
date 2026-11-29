@@ -120,6 +120,10 @@ export class Dictionaries {
             ['endpoint_type_id', 'role']);
         await this.loadDictionary('kit_type_role_cluster_dict',
             ['endpoint_type_id', 'role', 'cluster_id']);
+        // The safety interlocks a kit type builds in (migration 5027) — read
+        // through kitTypes() as `interlocks`, by Interlocks._kitRules.
+        await this.loadDictionary('kit_type_interlock_dict',
+            ['endpoint_type_id', 'sort']);
 
         await this.loadDictionary('cluster_dict',
             ['protocol', 'cluster_id']);
@@ -341,6 +345,17 @@ export class Dictionaries {
                         max_count: R_.max_count ?? null,
                         clusters:  Object.values(this.KIT_TYPE_ROLE_CLUSTER_DICT?.[id]?.[R_.role] ?? {})
                             .sort((a, b) => a.sort - b.sort).map(C_ => C_.cluster_id),
+                    })),
+                interlocks: Object.values(this.KIT_TYPE_INTERLOCK_DICT?.[id] ?? {})
+                    .sort((a, b) => a.sort - b.sort)
+                    .map(I_ => ({
+                        guard_role:          I_.guard_role,
+                        command_name:        I_.command_name,
+                        target_role:         I_.target_role,
+                        target_attribute_id: I_.target_attribute_id,
+                        comparison_operator: I_.comparison_operator,
+                        internal_value:      I_.internal_value,
+                        sort:                I_.sort,
                     })),
             };
         }).sort((a, b) => a.endpoint_type_id - b.endpoint_type_id);

@@ -19,7 +19,7 @@ import { log } from '../../../shared/Utils.js';
 import { parseId } from '../../../shared/cid.js';
 import { COMMAND_STATUS } from '../../../shared/Shared.js';
 import { CALC_KINDS, calcsFrom } from '../../../shared/Calc.js';
-import { fittingTypes, memberProblem, kitProblem, headlineCluster } from '../../../shared/KitTypes.js';
+import { fittingTypes, memberProblem, kitProblem, headlineCluster, roleOf } from '../../../shared/KitTypes.js';
 import { sweepCidReferences } from '../storage/CidReferences.js';
 import { REMOVED_HOW } from './RemovedNames.js';
 
@@ -60,6 +60,42 @@ export class Kit extends MemberContainer {
             if (Kit_) Object.assign(Kit_, _extras(r));
         }
         await this._adoptUntyped();
+        for (const kit_cid of Object.keys(this.ITEMS)) await this._refreshRoles(kit_cid);
+    }
+
+    /**
+     * Which role each member fills and by which headline cluster, kept on the
+     * kit (`Kit_.parts`, endpoint_cid → { role, cluster_id }) so a reader on the command path — the safety
+     * interlock a kit type declares — can ask without a query.
+     *
+     * ★ DERIVED, NEVER STORED: a member's role is its headline cluster's role
+     * (Kit_Types_Design.md §3.2). Recomputed on every path that changes
+     * membership — load (which every outside change, the cid sweep and a
+     * re-pair, ends in), create, addMember, removeMember — from the persisted
+     * endpoint type, so an offline member keeps its role.
+     */
+    async _refreshRoles(kit_cid) {
+        const Kit_ = this.ITEMS[kit_cid];
+        if (!Kit_) return;
+        const Type_    = this.typeOf(kit_cid);
+        const clusters = await this._clustersOf(Kit_.members);
+        Kit_.parts = {};
+        Kit_.members.forEach((endpoint_cid, i) => {
+            const role = roleOf(Type_, clusters[i])?.role;
+            if (role) Kit_.parts[endpoint_cid] = { role, cluster_id: clusters[i] };
+        });
+    }
+
+    /**
+     * The members filling one role of a kit, in display order.
+     *
+     * @param {string} kit_cid
+     * @param {string} role
+     * @returns {string[]} endpoint_cids
+     */
+    membersInRole(kit_cid, role) {
+        const Kit_ = this.ITEMS[kit_cid];
+        return (Kit_?.members ?? []).filter(cid => Kit_.parts?.[cid]?.role === role);
     }
 
     /**
@@ -145,6 +181,7 @@ export class Kit extends MemberContainer {
             }
         });
         this.ITEMS[kit_cid] = { kit_cid, name, members: [...members], ..._extras({ endpoint_type_id: type_id }) };
+        await this._refreshRoles(kit_cid);
         await this.syncCalcs(kit_cid);
         return this.ITEMS[kit_cid];
     }
@@ -161,11 +198,13 @@ export class Kit extends MemberContainer {
         const problem = memberProblem(Type_, await this._clustersOf(Kit_.members), cluster_id);
         if (problem) throw new KitProblem(problem);
         await super.addMember(kit_cid, endpoint_cid);
+        await this._refreshRoles(kit_cid);
         await this.syncCalcs(kit_cid);
     }
 
     async removeMember(kit_cid, endpoint_cid) {
         await super.removeMember(kit_cid, endpoint_cid);
+        await this._refreshRoles(kit_cid);
         await this.syncCalcs(kit_cid);
     }
 

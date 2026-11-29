@@ -43,9 +43,128 @@ import { useT }    from '../context/I18nContext.jsx';
 import { comparisonWords } from '../utils/labels.js';
 import { watchAttrLabel } from '../utils/attributes.js';
 
-const STEP = { NONE: 0, DEVICE: 1, ATTR: 2, VALUE: 3, OPERATOR: 4, NUMBER: 5, MEMBERS: 6 };
+const STEP = { NONE: 0, DEVICE: 1, ATTR: 2, VALUES: 3, MEMBERS: 4 };
 
 // A numeric reading offers every comparison, in the shared table's order.
+const ALL_OPERATORS = COMPARISONS.map(({ op }) => op);
+
+// The value step's own sheets. OPERATOR is skipped when there is only one
+// operator and no "Any value" to choose instead.
+const VSTEP = { NONE: 0, OPERATOR: 1, VALUE: 2, NUMBER: 3 };
+const ANY   = '__any';
+
+/**
+ * THE VALUE STEP — what a reading must be (or what a setting is being set to),
+ * as one, two or three sheets: the comparison, then a value from a list or a
+ * typed number. One copy for every walk that asks it: the condition walk below
+ * (a routine's If, an interlock's condition) and an interlock's "When it's set
+ * to…" (migration 5027), which asks the identical question of the guarded side.
+ *
+ * @param {object}   props
+ * @param {boolean}  props.open
+ * @param {string}   props.title
+ * @param {Array<{value: *, label: string}>|null} props.options
+ *                   - the named values to pick from, or null for a typed number
+ * @param {string[]} props.operators  - which comparisons to offer (COMPARISONS ops)
+ * @param {string}   [props.anyLabel] - offer "Any value" first; choosing it
+ *                                      answers onDone(null)
+ * @param {object}   [props.initial]  - { comparison_operator, internal_value,
+ *                                      threshold_value } being changed, marked on
+ *                                      each sheet; comparison_operator null marks
+ *                                      "Any value"
+ * @param {boolean}  [props.doneSaves] - the number form's button is the floppy
+ * @param {Function} props.onDone   - (condition | null) => void
+ * @param {Function} props.onCancel
+ */
+export function ValueSheets({ open, title, options, operators, anyLabel = null, initial = null, doneSaves = false, onDone, onCancel }) {
+    const { t } = useT();
+    const [step,  setStep]  = useState(VSTEP.NONE);
+    const [draft, setDraft] = useState({});
+
+    const askOperator = !!anyLabel || operators.length > 1;
+    const afterOperator = options ? VSTEP.VALUE : VSTEP.NUMBER;
+
+    useEffect(() => {
+        if (!open) { setStep(VSTEP.NONE); return; }
+        if (askOperator) {
+            setDraft({});
+            setStep(VSTEP.OPERATOR);
+        } else {
+            // One operator: the values the condition already holds stay typed.
+            setDraft({ comparison_operator: operators[0],
+                       internal_value:  initial?.internal_value  ?? null,
+                       threshold_value: initial?.threshold_value ?? null });
+            setStep(afterOperator);
+        }
+    }, [open]); // eslint-disable-line
+
+    function cancel() { setStep(VSTEP.NONE); onCancel?.(); }
+    function done(condition) { setStep(VSTEP.NONE); onDone(condition); }
+
+    const numberReady = draft.internal_value != null && draft.internal_value !== ''
+        && (!isRangeOperator(draft.comparison_operator)
+            || (draft.threshold_value != null && draft.threshold_value !== ''));
+
+    const sameOp = initial && draft.comparison_operator === initial.comparison_operator;
+    const markOperator = initial
+        ? (initial.comparison_operator == null ? (anyLabel ? ANY : undefined) : initial.comparison_operator)
+        : undefined;
+
+    return (
+        <>
+            <Sheet
+                open={step === VSTEP.OPERATOR} title={title}
+                options={[
+                    ...(anyLabel ? [{ value: ANY, label: anyLabel }] : []),
+                    ...operators.map(op => ({ value: op, label: comparisonWords(t)(op) })),
+                ]}
+                value={markOperator}
+                onSelect={op => {
+                    if (op === ANY) { done(null); return; }
+                    const keep = initial && op === initial.comparison_operator;
+                    setDraft({ comparison_operator: op,
+                               internal_value:  keep ? initial.internal_value  : null,
+                               threshold_value: keep ? initial.threshold_value : null });
+                    setStep(afterOperator);
+                }}
+                onClose={() => {}} onCancel={cancel} />
+
+            <Sheet
+                open={step === VSTEP.VALUE} title={title}
+                options={options ?? []}
+                value={sameOp ? initial.internal_value : undefined}
+                onSelect={v => done({ comparison_operator: draft.comparison_operator, internal_value: v, threshold_value: null })}
+                onClose={() => {}} onCancel={cancel} />
+
+            <Sheet
+                open={step === VSTEP.NUMBER} title={title}
+                onClose={() => {}} onCancel={cancel}>
+                <div className="drawer-item drawer-item--spread">
+                    <input className="input" type="number" inputMode="decimal"
+                           placeholder={t('interlock.value_placeholder')}
+                           value={draft.internal_value ?? ''}
+                           onChange={e => setDraft(d => ({ ...d, internal_value: e.target.value }))} />
+                    {isRangeOperator(draft.comparison_operator) && (
+                        <input className="input" type="number" inputMode="decimal"
+                               placeholder={t('interlock.value_placeholder_upper')}
+                               value={draft.threshold_value ?? ''}
+                               onChange={e => setDraft(d => ({ ...d, threshold_value: e.target.value }))} />
+                    )}
+                    <button className="btn btn-icon shrink-0"
+                            title={doneSaves ? t('common.save') : t('common.done')}
+                            disabled={!numberReady}
+                            onClick={() => done({
+                                comparison_operator: draft.comparison_operator,
+                                internal_value:      draft.internal_value,
+                                threshold_value: isRangeOperator(draft.comparison_operator) ? draft.threshold_value : null,
+                            })}>
+                        {doneSaves ? <SaveIcon /> : <CheckIcon />}
+                    </button>
+                </div>
+            </Sheet>
+        </>
+    );
+}
 
 /**
  * @param {object}   props
@@ -66,8 +185,11 @@ const STEP = { NONE: 0, DEVICE: 1, ATTR: 2, VALUE: 3, OPERATOR: 4, NUMBER: 5, ME
  * @param {Function} [props.pickedThrough] - endpoint cid → the option it is picked
  *                                         through (a kit member's kit), so the
  *                                         walk reopens on it; identity by default
+ * @param {Function} [props.hideAttr]    - attribute cid → true to leave that
+ *                                         reading out of the list (an interlock
+ *                                         hides what its own action changes)
  */
-export default function ConditionSheets({ open, deviceOptions, send, allowMembers = false, titles, onDone, onCancel, doneSaves = false, initial = null, pickedThrough = cid => cid }) {
+export default function ConditionSheets({ open, deviceOptions, send, allowMembers = false, titles, onDone, onCancel, doneSaves = false, initial = null, pickedThrough = cid => cid, hideAttr = null }) {
     const { t } = useT();
     const [step,  setStep]  = useState(STEP.NONE);
     const [attrs, setAttrs] = useState([]);
@@ -115,15 +237,15 @@ export default function ConditionSheets({ open, deviceOptions, send, allowMember
     const seen = new Set();
     const attrOptions = attrs
         .filter(a => { if (seen.has(a.attribute_cid)) return false; seen.add(a.attribute_cid); return true; })
+        .filter(a => !hideAttr?.(a.attribute_cid))
         .map(a => ({ value: a.attribute_cid, label: watchAttrLabel(a, t) }));
 
     const valueOptions = attrs
         .filter(a => a.attribute_cid === draft.target_cid && a.internal_value !== null)
         .map(a => ({ value: a.internal_value, label: a.display_name || a.internal_value }));
-
-    const numberReady = draft.internal_value != null && draft.internal_value !== ''
-        && (!isRangeOperator(draft.comparison_operator)
-            || (draft.threshold_value != null && draft.threshold_value !== ''));
+    // A discrete reading ends at its value — one tap says "Closed", the
+    // operator is `eq` and never asked. A numeric one spells the comparison out.
+    const discrete = valueOptions.length > 0;
 
     return (
         <>
@@ -145,56 +267,18 @@ export default function ConditionSheets({ open, deviceOptions, send, allowMember
                     // condition as a sentence without a dictionary of its own.
                     const picked = attrs.find(a => a.attribute_cid === v);
                     setDraft(d => ({ ...d, target_cid: v, attribute_name: picked?.attribute_name ?? null }));
-                    const discrete = attrs.some(a => a.attribute_cid === v && a.internal_value !== null);
-                    setStep(discrete ? STEP.VALUE : STEP.OPERATOR);
+                    setStep(STEP.VALUES);
                 }}
                 onClose={() => {}} onCancel={cancel} />
 
-            <Sheet
-                open={step === STEP.VALUE} title={titles.value}
-                options={valueOptions}
-                value={sameReading ? Was_.internal_value : undefined}
-                onSelect={v => finish({ ...draft, comparison_operator: 'eq', internal_value: v, threshold_value: null })}
-                onClose={() => {}} onCancel={cancel} />
-
-            <Sheet
-                open={step === STEP.OPERATOR} title={titles.value}
-                options={COMPARISONS.map(({ op }) => ({ value: op, label: comparisonWords(t)(op) }))}
-                value={sameReading ? Was_.comparison_operator : undefined}
-                onSelect={op => {
-                    const keep = sameReading && op === Was_.comparison_operator;
-                    setDraft(d => ({ ...d, comparison_operator: op,
-                                     internal_value:  keep ? Was_.internal_value  : null,
-                                     threshold_value: keep ? Was_.threshold_value : null }));
-                    setStep(STEP.NUMBER);
-                }}
-                onClose={() => {}} onCancel={cancel} />
-
-            <Sheet
-                open={step === STEP.NUMBER} title={titles.value}
-                onClose={() => {}} onCancel={cancel}>
-                <div className="drawer-item drawer-item--spread">
-                    <input className="input" type="number" inputMode="decimal"
-                           placeholder={t('interlock.value_placeholder')}
-                           value={draft.internal_value ?? ''}
-                           onChange={e => setDraft(d => ({ ...d, internal_value: e.target.value }))} />
-                    {isRangeOperator(draft.comparison_operator) && (
-                        <input className="input" type="number" inputMode="decimal"
-                               placeholder={t('interlock.value_placeholder_upper')}
-                               value={draft.threshold_value ?? ''}
-                               onChange={e => setDraft(d => ({ ...d, threshold_value: e.target.value }))} />
-                    )}
-                    <button className="btn btn-icon shrink-0"
-                            title={doneSaves ? t('common.save') : t('common.done')}
-                            disabled={!numberReady}
-                            onClick={() => finish({
-                                ...draft,
-                                threshold_value: isRangeOperator(draft.comparison_operator) ? draft.threshold_value : null,
-                            })}>
-                        {doneSaves ? <SaveIcon /> : <CheckIcon />}
-                    </button>
-                </div>
-            </Sheet>
+            <ValueSheets
+                open={step === STEP.VALUES} title={titles.value}
+                options={discrete ? valueOptions : null}
+                operators={discrete ? ['eq'] : ALL_OPERATORS}
+                initial={sameReading ? Was_ : null}
+                doneSaves={doneSaves}
+                onDone={c => finish({ ...draft, ...c })}
+                onCancel={cancel} />
 
             <Sheet
                 open={step === STEP.MEMBERS} title={t('condition.members_title')}

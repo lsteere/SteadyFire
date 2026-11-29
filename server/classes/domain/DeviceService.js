@@ -1938,7 +1938,7 @@ export class DeviceService {
         // ★ App.Interlocks is called WITHOUT ?. — a missing interlock component
         // must fail the command, never wave it through unguarded.
         for (const Guard_ of await this.app.Interlocks.guards(cluster_cid, command_name, value, resolved)) {
-            const refusal = await this.app.Interlocks.refusal(Guard_.cluster_cid, 'command', Guard_.op, initiated_by, context);
+            const refusal = await this.app.Interlocks.refusal(Guard_.cluster_cid, 'command', Guard_.op, null, initiated_by, context);
             if (refusal) {
                 log(this.app, 'INFO', 'DeviceService.processClusterCommand',
                     `Command "${command_name}" on ${cluster_cid} — ${refusal.message}`);
@@ -2327,8 +2327,11 @@ export class DeviceService {
         // Asked before the node-offline throw on purpose: both end the call, and
         // "the door is open" is a more useful answer than "that device is
         // unreachable" when the rule would have refused either way.
+        //
+        // The VALUE goes too (migration 5027): a rule may guard only some of
+        // what an attribute can be set to — mode Heat, not mode Off.
         const writeRefusal = await this.app.Interlocks.refusal(
-            cluster_cid, 'attribute', String(attribute_id), initiated_by, context);
+            cluster_cid, 'attribute', String(attribute_id), value, initiated_by, context);
         if (writeRefusal) {
             log(this.app, 'INFO', 'DeviceService.writeClusterAttribute',
                 `Write of attribute ${attribute_id} on ${cluster_cid} — ${writeRefusal.message}`);

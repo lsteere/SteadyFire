@@ -411,7 +411,9 @@ export const CID_REFERENCES = Object.freeze([
     //     boot audit now refuses that combination for exactly that reason.
     { table: 'service_interlock', column: 'target_cid',
       owner: 'interlock_cid',
-      policy: 'keep', accepts: ['endpoint'],
+      // A GROUP target (migration 5027) is "<group cid>:<attribute id>"; a
+      // deleted group reads as no members and REFUSES, like a deleted sensor.
+      policy: 'keep', accepts: ['endpoint', 'group'],
       // ★★ BLOCKS A RE-PAIR, and the reason is the same one that makes this
       // `keep` rather than `delete`: an interlock decides WHETHER a command is
       // allowed, and a guard that is not there looks exactly like a guard that

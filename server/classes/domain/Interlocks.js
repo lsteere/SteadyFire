@@ -35,9 +35,9 @@
 // ============================================================================
 
 import { ORIGIN, COMMAND_STATUS } from '../../../shared/Shared.js';
-import { evaluateInterlocks, interlockKey, guardOp } from '../../../shared/Interlock.js';
+import { evaluateInterlocks, interlockKey, guardOp, guardApplies, readsOwnChange } from '../../../shared/Interlock.js';
 import { log, buildCid, cidName, enabledFlag } from '../../../shared/Utils.js';
-import { ENTITY, parseId, isKitCid, buildId } from '../../../shared/cid.js';
+import { ENTITY, parseId, isKitCid, buildId, splitAttrSuffix, isGroupCid } from '../../../shared/cid.js';
 
 export class Interlocks {
     constructor(app) {
@@ -51,7 +51,9 @@ export class Interlocks {
     async load() {
         const rows = await this.app.Database.all(
             `SELECT interlock_cid, cluster_cid, guard_kind, command_name, attribute_id,
-                    target_cid, comparison_operator, internal_value, threshold_value, enabled
+                    guard_operator, guard_value, guard_threshold,
+                    target_cid, target_type, comparison_operator, internal_value,
+                    threshold_value, enabled
                FROM service_interlock
               ORDER BY evaluation_order, interlock_cid`,
             []
@@ -82,7 +84,94 @@ export class Interlocks {
     has(endpoint_cid) {
         const prefix = `${endpoint_cid}.`;
         return Object.values(this.RULES ?? {})
-            .some(rows => rows.some(r => r.cluster_cid === endpoint_cid || r.cluster_cid?.startsWith(prefix)));
+            .some(rows => rows.some(r => r.cluster_cid === endpoint_cid || r.cluster_cid?.startsWith(prefix)))
+            || this._kitRules(endpoint_cid).length > 0;
+    }
+
+    /**
+     * The interlocks this service's KIT TYPE builds in (kit_type_interlock_dict,
+     * migration 5027) — a Door + Lock's lock does not lock while its door is
+     * open. In service_interlock row shape, marked `built_in`.
+     *
+     * ★★ BUILT WHEN ASKED, NEVER STORED OR CACHED. A row written at kit creation
+     * could be deleted or switched off, and its target is `keep` by design, so
+     * a dissolved kit would leave the lock refusing because of a contact that is
+     * no longer this door's. Built from Kit's own record of its members
+     * (`Kit_.parts`), the rule lives and dies with the kit, and there is no
+     * second map to keep in step when membership changes.
+     *
+     * ★ A TARGET ROLE WITH NO MEMBER STILL MAKES A RULE — target_cid null, which
+     * reads as nothing and REFUSES. A Door + Lock whose contact was deleted keeps
+     * its lock guarded, and the incomplete-kit issue says what is missing.
+     *
+     * @param {string} endpoint_cid - the GUARDED member
+     * @returns {object[]}
+     */
+    _kitRules(endpoint_cid) {
+        const Kit  = this.app.Kit;
+        const Kit_ = endpoint_cid ? Kit?.kitOf(endpoint_cid) : null;
+        const Part_ = Kit_?.parts?.[endpoint_cid];
+        if (!Part_) return [];
+        const decl = (Kit.typeOf(Kit_.kit_cid)?.interlocks ?? []).filter(I_ => I_.guard_role === Part_.role);
+
+        const rules = [];
+        for (const I_ of decl) {
+            const targets = Kit.membersInRole(Kit_.kit_cid, I_.target_role)
+                .map(cid => buildId(cid, Kit_.parts[cid].cluster_id, I_.target_attribute_id));
+            for (const target_cid of targets.length ? targets : [null]) {
+                rules.push({
+                    interlock_cid: null, built_in: true,
+                    kit_cid: Kit_.kit_cid, kit_name: Kit_.name, target_role: I_.target_role,
+                    cluster_cid:  buildId(endpoint_cid, Part_.cluster_id),
+                    guard_kind:   'command', command_name: I_.command_name, attribute_id: null,
+                    guard_operator: null, guard_value: null, guard_threshold: null,
+                    target_cid, target_type: 'cluster',
+                    comparison_operator: I_.comparison_operator,
+                    internal_value:      I_.internal_value,
+                    threshold_value:     null,
+                    enabled: 1, evaluation_order: I_.sort,
+                });
+            }
+        }
+        return rules;
+    }
+
+    /**
+     * What a guarded action CHANGES on its cluster — the attribute ids, or null
+     * when that cannot be told (readsOwnChange then treats the whole cluster as
+     * changed). A write changes its attribute; a command changes the attribute
+     * its dictionary row declares as its result (LockDoor → LockState).
+     *
+     * @param {string} cluster_cid
+     * @param {string} guard_kind - 'command' | 'attribute'
+     * @param {string} op         - the command's name, or the attribute's id
+     * @returns {number[]|null}
+     */
+    changesOf(cluster_cid, guard_kind, op) {
+        if (guard_kind === 'attribute') return [Number(op)];
+        const { protocol, cluster_id } = parseId(cluster_cid);
+        const Cmd_ = Object.values(this.app.Dictionaries?.CLUSTER_COMMAND_DICT?.[protocol]?.[cluster_id] ?? {})
+            .find(C_ => C_.name === op);
+        return Cmd_?.result_attribute_id == null ? null : [Cmd_.result_attribute_id];
+    }
+
+    /**
+     * Why a GROUP target cannot be saved for this rule, or null. The shared rule
+     * (invalidInterlockReason) cannot see a group's members; this can.
+     *
+     * ★ Judged NOW. A member added later is read like any member, before the
+     * command runs — a group a service joins later cannot be refused at a save
+     * that already happened.
+     */
+    async invalidGroupTarget(rule, changes) {
+        if ((rule.target_type ?? 'cluster') !== 'group') return null;
+        for (const reading_cid of this.app.Group?.memberReadings(rule.target_cid) ?? []) {
+            if (readsOwnChange(rule.cluster_cid, changes, reading_cid)) {
+                const name = await cidName(this.app, parseId(reading_cid).endpoint_cid);
+                return `A rule cannot read what its own action changes — ${name} is in that group`;
+            }
+        }
+        return null;
     }
 
     /**
@@ -91,12 +180,14 @@ export class Interlocks {
      * both the exact cid and anything under it are its own.
      */
     async getFor(endpoint_cid) {
-        return await this.app.Database.all(
+        const stored = await this.app.Database.all(
             `SELECT * FROM service_interlock
               WHERE cluster_cid = ? OR cluster_cid LIKE ? || '.%'
               ORDER BY evaluation_order, interlock_cid`,
             [endpoint_cid, endpoint_cid]
         );
+        // A kit's built-in rules first: they are the ones nobody wrote here.
+        return [...this._kitRules(endpoint_cid), ...stored];
     }
 
     /**
@@ -118,14 +209,18 @@ export class Interlocks {
         await this.app.Database.run(
             `INSERT INTO service_interlock
                  (interlock_cid, cluster_cid, guard_kind, command_name, attribute_id,
+                  guard_operator, guard_value, guard_threshold,
                   target_cid, target_type, comparison_operator, internal_value,
                   threshold_value, enabled, evaluation_order, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT (interlock_cid) DO UPDATE SET
                  cluster_cid         = excluded.cluster_cid,
                  guard_kind          = excluded.guard_kind,
                  command_name        = excluded.command_name,
                  attribute_id        = excluded.attribute_id,
+                 guard_operator      = excluded.guard_operator,
+                 guard_value         = excluded.guard_value,
+                 guard_threshold     = excluded.guard_threshold,
                  target_cid          = excluded.target_cid,
                  target_type         = excluded.target_type,
                  comparison_operator = excluded.comparison_operator,
@@ -135,6 +230,7 @@ export class Interlocks {
                  evaluation_order    = excluded.evaluation_order`,
             [interlock_cid, row.cluster_cid, row.guard_kind ?? 'command',
              row.command_name ?? null, row.attribute_id ?? null,
+             row.guard_operator ?? null, _text(row.guard_value), _text(row.guard_threshold),
              row.target_cid, row.target_type ?? 'cluster',
              row.comparison_operator ?? 'eq', row.internal_value ?? null,
              row.threshold_value ?? null, enabledFlag(row.enabled),
@@ -177,25 +273,34 @@ export class Interlocks {
      * @param {string} cluster_cid  - PRE-swap cluster, matching how rules are keyed
      * @param {string} guard_kind   - 'command' | 'attribute'
      * @param {string} op           - the command's name, or the attribute's id
+     * @param {*}      value        - the value being written (an attribute write);
+     *                                null for a command — a rule guarding SOME
+     *                                values guards only writes (invalidInterlockReason)
      * @param {string} initiated_by - ORIGIN.*, who asked for this
      * @param {object} [context]    - the caller's; a run's carries its report
      * @returns {Promise<{status: string, message: string}|null>} null when permitted
      */
-    async refusal(cluster_cid, guard_kind, op, initiated_by = ORIGIN.ROUTINE, context = null) {
-        const rules = this.RULES?.[interlockKey(cluster_cid, guard_kind, op)];
-        if (!rules?.length) return null;
+    async refusal(cluster_cid, guard_kind, op, value = null, initiated_by = ORIGIN.ROUTINE, context = null) {
+        const key   = interlockKey(cluster_cid, guard_kind, op);
+        const built = this._kitRules(parseId(cluster_cid).endpoint_cid)
+            .filter(R_ => interlockKey(R_.cluster_cid, R_.guard_kind, guardOp(R_)) === key);
+        const rules = [...built, ...(this.RULES?.[key] ?? [])].filter(R_ => guardApplies(R_, value));
+        if (!rules.length) return null;
 
-        const verdict = evaluateInterlocks(rules, cid => this.app.DeviceService.readConditionValue(cid).value ?? null);
+        const DS = this.app.DeviceService;
+        const verdict = evaluateInterlocks(rules, R_ => R_.target_cid == null ? []
+            : DS.readConditionValues(R_.target_cid, R_.target_type)
+                .map(X_ => ({ cid: X_.cid, value: X_.value ?? null })));
         if (!verdict.blocked) return null;
 
         // A kit's rule names the state it was asked to reach — "Closed on" a
         // door reads as nonsense, "to Closed" does not.
         const message = isKitCid(cluster_cid)
             ? `Moving ${await cidName(this.app, cluster_cid)} to ${op} was refused — ` +
-              `${await this._reason(verdict.target_cid)}`
-            : `${await this._opLabel(cluster_cid, guard_kind, op)} on ` +
+              `${await this._reason(verdict)}`
+            : `${await this._opLabel(cluster_cid, guard_kind, op, value)} on ` +
               `${await cidName(this.app, parseId(cluster_cid).endpoint_cid)} was refused — ` +
-              `${await this._reason(verdict.target_cid)}`;
+              `${await this._reason(verdict)}`;
 
         if (initiated_by !== ORIGIN.UI && !context?.report) {
             // ⚠ NOT AWAITED, DELIBERATELY. The refusal is the answer to a command
@@ -327,11 +432,11 @@ export class Interlocks {
      * A command is its own label; an attribute is an id, and an id in a sentence
      * a person reads is a cid by another name.
      */
-    async _opLabel(cluster_cid, guard_kind, op) {
+    async _opLabel(cluster_cid, guard_kind, op, value = null) {
         if (guard_kind !== 'attribute') return op;
         const { protocol, cluster_id } = parseId(cluster_cid);
         const name = this.app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[op]?.name;
-        return `Setting ${name ?? op}`;
+        return value == null ? `Setting ${name ?? op}` : `Setting ${name ?? op} to ${value}`;
     }
 
     /**
@@ -343,9 +448,26 @@ export class Interlocks {
      * door is open" send a person to two different places, and a message that
      * collapsed them would send them to the wrong one half the time.
      */
-    async _reason(target_cid) {
-        const name  = await cidName(this.app, parseId(target_cid).endpoint_cid);
-        const { value } = this.app.DeviceService.readConditionValue(target_cid);
-        return value == null ? `${name} is not reporting` : `${name} is ${value}`;
+    async _reason(verdict) {
+        const R_    = verdict.rule;
+        const group = R_.target_type === 'group' ? splitAttrSuffix(R_.target_cid).cid : null;
+        const groupName = group && isGroupCid(group) ? await cidName(this.app, group) : null;
+
+        // Nothing to read at all: an empty (or deleted) group, or a kit with no
+        // member in the role its built-in rule reads.
+        if (verdict.empty) {
+            if (group)       return `${groupName ?? 'The group'} has no members`;
+            if (R_.built_in) return `${R_.kit_name} has no ${R_.target_role}`;
+        }
+
+        const name  = await cidName(this.app, parseId(verdict.target_cid).endpoint_cid);
+        const where = groupName ? `${name} (in ${groupName})` : name;
+        const { value } = this.app.DeviceService.readConditionValue(verdict.target_cid);
+        return value == null ? `${where} is not reporting` : `${where} is ${value}`;
     }
+}
+
+/** A guard value as stored: text, or null for none. */
+function _text(v) {
+    return v === null || v === undefined || v === '' ? null : String(v);
 }
