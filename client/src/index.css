@@ -351,6 +351,9 @@
     --reminder-soon-border:  var(--palette-yellow);
     --reminder-due-border:   var(--palette-red-bright);
     --reminder-ended-opacity: 0.4;                        /* over: faded, no hue */
+    /* What a dragged item's CONTENTS show at while it is under the finger
+       (.drag-clone). Dimmed by light, never by hue. */
+    --drag-content-opacity:   0.5;
 
     /* ── Thermostat setpoints (heat/cool — a red/blue pair, never red/green) ── */
     --setpoint-heat:    var(--palette-red-bright);
@@ -489,6 +492,8 @@
        resolved into the distinct rungs below. */
     --z-sticky-card: 5;
     --z-undobar:     6;
+    --z-drag-veil:   7;      /* inside a drag clone only (.drag-clone): over
+                                the clone's own sticky header and undo bar */
     --z-header:      10;
     --z-dropdown:    100;    /* .drawer-panel (hamburger, filter menus)   */
     --z-page:        200;    /* .drawer-container--fullscreen (nav pages) */
@@ -1524,6 +1529,24 @@ h1 img {
     user-select: none;
     -webkit-user-select: none;
     cursor: grab;
+}
+
+/* The floating copy useDragReorder drags (every reorderable list): its
+   CONTENTS dim, its surface and shadow do not, so it reads as one solid thing
+   picked up rather than a see-through smudge over the rows sliding beneath.
+   A veil in the clone's own surface colour, laid over everything in it, does
+   that for any structure — fading the children instead would fade a card's
+   own background with them, and text colour (.dim) never reaches an icon or
+   an image. Content at --drag-content-opacity = a veil at 1 minus it. */
+.drag-clone::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: var(--z-drag-veil);
+    border-radius: inherit;
+    background: var(--surface2);
+    opacity: calc(1 - var(--drag-content-opacity));
+    pointer-events: none;
 }
 
 /* Long-press targets: useLongPress adds .pressing on touchstart, and useSwipeRow

@@ -129,6 +129,10 @@ export default function NoteEditPage({ open, entry_id, focus = false, onClose, s
                         minRows={12}
                         value={card.body || ''}
                         placeholder={t('fab.body_placeholder')}
+                        // No field box: the page IS the note, so the text sits
+                        // on it directly (user, 2026-11-29). .editable-text is
+                        // the borderless text the to-do rows already use.
+                        className="editable-text"
                         onChange={e => organizer.patchEntry(card.entry_id, { body: e.target.value })}
                     />
                 </div>

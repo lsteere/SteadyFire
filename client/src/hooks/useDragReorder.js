@@ -162,6 +162,9 @@ export function useDragReorder(dataAttr, onReorder) {
 
         const clone = rowEl.cloneNode(true);
         clone.removeAttribute(`data-${dataAttr}`);
+        // Its contents dim while it is held (.drag-clone in index.css): the
+        // sign that the hold took and the item is now moving.
+        clone.classList.add('drag-clone');
         clone.style.cssText = [
             `position:fixed`,
             `top:${rect.top}px`,
