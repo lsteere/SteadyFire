@@ -66,7 +66,10 @@ export default function CardMenu({ title, btnStyle, children }) {
                 <MenuIcon />
             </button>
             {isOpen && (
-                <div ref={panelRef} className="card-menu-panel" style={pos}>
+                // data-no-activate: the panel is rendered INSIDE the card header,
+                // and its rows are not buttons — without it a pick would also
+                // fold the card (cardActivate) or start its slide (useSwipeRow).
+                <div ref={panelRef} className="card-menu-panel" style={pos} data-no-activate="">
                     {children(() => setIsOpen(false))}
                 </div>
             )}

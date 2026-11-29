@@ -1533,6 +1533,7 @@
   "notes.move": "Mover a otra lista",
   "notes.move_to": "Mover a lista",
   "notes.mark_all_complete": "Marcar todo como completado",
+  "notes.favorite": "Favorito",
   "notes.mark_all_complete_confirm": "¿Marcar todos los elementos de esta lista como completados?",
   "notes.card_delete_blocked": "¡No se pueden eliminar las tarjetas de tareas hasta que todos los elementos se quiten de la tarjeta o se marquen como completados!",
   "notes.archive_delete_owner_only": "Solo el propietario de la nota puede eliminarla",

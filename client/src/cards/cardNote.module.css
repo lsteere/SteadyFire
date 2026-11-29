@@ -145,11 +145,19 @@
     padding-inline: var(--space-sm);
 }
 
-/* The list's actions (All, Add): out to the note edge like the rows they act
-   on, so Add lines up under the header's icons. */
-.listActions {
-    margin-inline: var(--note-edge);
-    margin-bottom: var(--space-xs);
+/* The title's shared / favourite pips, side by side. Geometry is .status-pip's;
+   only what differs is here: in the flow rather than on an icon's corner, a
+   disc sized to hold an ICON_SIZE_SM glyph (glyph + two rings, the rule
+   .status-pip states), and a cutout in the header rather than a filled disc,
+   so the glyph's own tone carries the state. */
+.notePips {
+    --gap: var(--space-xs);
+}
+.notePips :global(.status-pip) {
+    position: static;
+    --pip-size: calc(var(--icon-size-sm) + 2 * var(--pip-ring-w));
+    --pip-bg:   var(--card-bg, var(--surface));
+    --pip-ring: var(--card-bg, var(--surface));
 }
 
 /* Read until a double tap (cardNote.jsx): no caret and no text cursor while the

@@ -31,9 +31,10 @@ import AutoTextarea         from '../parts/inputTextarea.jsx';
 import {
     ShareIcon, AddIcon, CircleIcon, CircleCheckIcon,
     UnsyncedIcon, StarIcon, StarFilledIcon,
-    DragIcon, ArchiveIcon, MoveIcon, EditIcon, FavoriteButton,
-    NotesIcon, TodoListIcon, ICON_SIZE_SM,
+    DragIcon, ArchiveIcon, MoveIcon, EditIcon, FavoriteIcon, FavoriteFilledIcon,
+    NotesIcon, TodoListIcon, SaveIcon, ICON_SIZE_SM,
 } from '../utils/Icons.jsx';
+import CardMenu             from '../parts/cardMenu.jsx';
 import styles from './cardNote.module.css';
 
 // ── TodoItem ─────────────────────────────────────────────────────────────────
@@ -171,12 +172,38 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
                 </button>
                 <div className="card-flow-text clearfix">
                     {!item.text && <span className={styles.todoPlaceholder} aria-hidden="true">{t('notes.todo_placeholder')}</span>}
-                    {/* Move · star · drag, floated to the top-right so the editable text
+                    {/* Edit · move · star · drag, floated to the top-right so the editable text
                         below wraps around them (drag sits rightmost). These live OUTSIDE
                         the contentEditable: with no non-editable node inside the editable,
                         the caret model only ever sees the text, so new rows place the caret
                         correctly in Chrome/Samsung/Firefox. */}
+                    {/* Editing: Save is the only icon (its mousedown keeps the
+                        text focused, so the click ends the edit rather than the
+                        blur unmounting the button first). The text is kept as
+                        it is typed; Save is the way out. Otherwise: Edit ·
+                        Move · star · drag. */}
+                    {editing ? (
                     <span className="row-actions card-flow-actions">
+                        <button
+                            className="btn btn-icon"
+                            onMouseDown={_noFocus}
+                            onPointerDown={e => e.stopPropagation()}
+                            onClick={() => taRef.current?.blur()}
+                            title={t('common.save')}
+                        >
+                            <SaveIcon />
+                        </button>
+                    </span>
+                    ) : (
+                    <span className="row-actions card-flow-actions">
+                        <button
+                            className="btn btn-icon"
+                            onClick={() => _beginItemEdit(taRef.current, null, setEditing)}
+                            onPointerDown={e => e.stopPropagation()}
+                            title={t('common.edit')}
+                        >
+                            <EditIcon />
+                        </button>
                         {onMove && (
                             <button
                                 className="btn btn-icon"
@@ -208,6 +235,7 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
                             ><DragIcon /></span>
                         )}
                     </span>
+                    )}
                     <div
                         ref={taRef}
                         className={`editable-text ${styles.todoInput} ${styles.readText}${item.done ? ` dim ${styles.todoInputDone}` : ''}`}
@@ -301,6 +329,27 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
 
     const shared  = card.shared_with != null;
     const synced  = !card.dirty;
+    const isFavorite = !!favorites?.has(card.entry_id);
+    // The pips' tooltip names them in words — the glyphs are aria-hidden.
+    const pipLabel = [
+        shared     && t(isOwner ? 'notes.sharing' : 'notes.shared_with_you'),
+        isFavorite && t('notes.favorite'),
+    ].filter(Boolean).join(' · ');
+
+    // The ⋮ menu, in this order; each row exists only while its action does.
+    const menuItems = [
+        onTitle && { key: 'rename', run: startEdit,
+            icon: <EditIcon />, label: t('notes.rename') },
+        onToggleFavorite && { key: 'favorite', run: () => onToggleFavorite(card.entry_id),
+            icon: isFavorite ? <FavoriteFilledIcon tone="accent-amber" /> : <FavoriteIcon />,
+            label: t(isFavorite ? 'common.remove_favorite' : 'common.add_favorite') },
+        card.type === 'todo' && todoItems.length > 0 && onMarkAllComplete && { key: 'all',
+            run: () => setConfirmAllOpen(true),
+            icon: <CircleCheckIcon />, label: t('notes.mark_all_complete') },
+        isOwner && onShare && { key: 'share', run: onShare,
+            icon: <ShareIcon tone={shared ? 'accent-amber' : undefined} />,
+            label: t(shared ? 'notes.sharing' : 'notes.share') },
+    ].filter(Boolean);
 
     // Recipients of a shared card just view it — no swipe. Attach the gesture
     // whenever either direction is enabled for this owned card.
@@ -366,31 +415,52 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                         {card.type === 'todo' && (
                             <span className="count-badge">{todoItems.length}</span>
                         )}
+                        {/* The card's STATE, never an action (those are in the ⋮
+                            menu): shared then favourite, side by side after the
+                            count pill — or the name, on a text note. */}
+                        {pipLabel && (
+                            <span className={`row-inline shrink-0 ${styles.notePips}`} title={pipLabel} aria-label={pipLabel} role="img">
+                                {shared && (
+                                    <span className="status-pip" aria-hidden="true">
+                                        <ShareIcon size={ICON_SIZE_SM} tone={isOwner ? 'accent-amber' : 'accent'} />
+                                    </span>
+                                )}
+                                {isFavorite && (
+                                    <span className="status-pip" aria-hidden="true">
+                                        <FavoriteFilledIcon size={ICON_SIZE_SM} tone="accent-amber" />
+                                    </span>
+                                )}
+                            </span>
+                        )}
                     </span>
                 )}
 
+                {/* Renaming: the name's own Save is the only thing beside it
+                    (a floppy — this press keeps the name). Its mousedown keeps
+                    the input focused, so the click commits rather than the
+                    blur unmounting the button first. Enter still keeps it,
+                    Escape still leaves it. */}
+                {editing ? (
                 <div className="row-actions">
-                    {!editing && onTitle && (
-                        <button className="btn btn-icon" title={t('notes.rename')} onClick={startEdit}><EditIcon /></button>
+                    <button className="btn btn-icon" title={t('common.save')}
+                            onMouseDown={_noFocus} onClick={commitTitle}><SaveIcon /></button>
+                </div>
+                ) : (
+                <div className="row-actions">
+                    {card.type === 'todo' && onAddItem && (
+                        <button className="btn btn-icon" title={t('fab.add_item')} onClick={onAddItem}><AddIcon /></button>
                     )}
-                    <FavoriteButton cid={card.entry_id} favorites={favorites} onToggle={onToggleFavorite} />
 
-                    {isOwner && onShare ? (
-                        <button
-                            className="btn btn-icon shrink-0"
-                            title={shared ? t('notes.sharing') : t('notes.share')}
-                            onClick={onShare}
-                            onPointerDown={e => e.stopPropagation()}
-                        >
-                            <ShareIcon tone={shared ? 'accent-amber' : undefined} />
-                        </button>
-                    ) : shared && (
-                        <span
-                            className="row-inline shrink-0"
-                            title={isOwner ? t('notes.sharing') : t('notes.shared_with_you')}
-                        >
-                            <ShareIcon tone="accent" />
-                        </span>
+                    {/* The card's actions. A handler left null (Home) takes its
+                        row with it, and an empty menu takes the ⋮ with it. */}
+                    {menuItems.length > 0 && (
+                        <CardMenu>
+                            {close => menuItems.map(m => (
+                                <div key={m.key} className="drawer-item" onClick={() => { close(); m.run(); }}>
+                                    {m.icon}{m.label}
+                                </div>
+                            ))}
+                        </CardMenu>
                     )}
 
                     {canReorderCards && (
@@ -404,6 +474,7 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                         ><DragIcon /></span>
                     )}
                 </div>
+                )}
             </div>
 
             {!collapsed && (
@@ -424,19 +495,6 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                     />
                 ) : (
                     <div className="field">
-                        {/* The list's own actions, apart from the header's card
-                            actions: All at the start (once there is something to
-                            mark), Add at the end (always — an empty list needs it). */}
-                        <div className={`row ${styles.listActions}`} onPointerDown={e => e.stopPropagation()}>
-                            {todoItems.length > 0 && (
-                                <button
-                                    className="btn btn-icon"
-                                    title={t('notes.mark_all_complete')}
-                                    onClick={() => setConfirmAllOpen(true)}
-                                ><CircleCheckIcon /></button>
-                            )}
-                            <button className="btn btn-icon ml-auto" title={t('fab.add_item')} onClick={onAddItem}><AddIcon /></button>
-                        </div>
                         {(card.items || []).map((item, i) => (
                             <TodoItem
                                 key={item.item_id}
