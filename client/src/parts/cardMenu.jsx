@@ -5,9 +5,16 @@
 // cardMenu.jsx — Card kebab menu (shared)
 // ============================================================================
 // The "⋮" options menu on a collapsed card. Renders the watch button and a
-// fixed-position panel anchored to it (fixed escapes the card's overflow and
-// scroll containers). Flips above the button when there isn't room below, so
-// cards near the bottom of the screen don't clip the menu.
+// fixed-position panel anchored to it, flipped above the button when there
+// isn't room below, so cards near the bottom of the screen don't clip it.
+//
+// ★ The panel is PORTALLED to <body>, as Sheet's overlay is. Drawn inside the
+//   card it was trapped in the card header's stacking context (the sticky
+//   header's z-index), so every card BELOW painted over the menu whatever
+//   --z-card-menu said — and a transform on any ancestor (the nav pane's
+//   slide) would make that ancestor the panel's containing block too. React
+//   events still bubble through the portal to the card; data-no-activate is
+//   what keeps a pick from folding the card or starting its slide.
 //
 // Props:
 //   title    — button tooltip (default 'Actions')
@@ -22,6 +29,7 @@
 //   </CardMenu>
 
 import { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { MenuIcon } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
@@ -65,13 +73,15 @@ export default function CardMenu({ title, btnStyle, children }) {
             <button ref={btnRef} className="btn btn-icon" title={title ?? t('common.actions')} style={btnStyle} onClick={toggle}>
                 <MenuIcon />
             </button>
-            {isOpen && (
-                // data-no-activate: the panel is rendered INSIDE the card header,
-                // and its rows are not buttons — without it a pick would also
-                // fold the card (cardActivate) or start its slide (useSwipeRow).
+            {isOpen && createPortal(
+                // data-no-activate: the panel's rows are not buttons, and React
+                // bubbles their events up to the card the menu belongs to —
+                // without it a pick would also fold the card (cardActivate) or
+                // start its slide (useSwipeRow).
                 <div ref={panelRef} className="card-menu-panel" style={pos} data-no-activate="">
                     {children(() => setIsOpen(false))}
-                </div>
+                </div>,
+                document.body,
             )}
         </>
     );
