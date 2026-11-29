@@ -100,6 +100,7 @@ const UserEditPage         = lazyPage(() => import('./pages/pageUserEdit.jsx'));
 const ModeEditPage         = lazyPage(() => import('./pages/pageModeEdit.jsx'));
 const OrganizerPage        = lazyPage(() => import('./pages/pageOrganizer.jsx'));
 const OrganizerArchivedPage = lazyPage(() => import('./pages/pageOrganizerArchived.jsx'));
+const NoteEditPage          = lazyPage(() => import('./pages/pageNoteEdit.jsx'));
 
 import { applyClusterStateToDevices, applyCalcValueToDevices, applyBandToDevices, applyPlacementsToDevices } from './utils/clusterState.js';
 import { nodeCidOf, firstServiceEpFilter, containerHoldsDevice } from './utils/helpers.js';
@@ -1286,6 +1287,11 @@ export default function App() {
         if (Route_) pushPage({ ...Route_ });
     };
 
+    // A text note's editor (pageNoteEdit.jsx), from the Organizer page or Home.
+    // `focus` — a note just created opens ready to type (once: not on a reload).
+    const openNote = (entry_id, { focus = false } = {}) =>
+        pushPage({ page: 'note_edit', entry_id, ...(focus ? { once: { focus: true } } : {}) });
+
     // ---- Mode actions ------------------------------------------------------
 
     const openModeEdit = (mode = null) => pushPage({ page: 'mode_edit', mode, _editKey: Date.now() });
@@ -1558,6 +1564,7 @@ export default function App() {
                         onNavigateToCid={navigateToCid}
                         onOpenSubsystem={openSubsystem}
                         onOpenDates={(open_date = null) => pushPage({ page: 'organizer', view: 'dates', ...(open_date ? { once: { open_date } } : {}) })}
+                        onOpenNote={openNote}
                         user={user}
                         discovered={discovered}
                         onAddDiscovered={canRun(user, COMMANDS.DISCOVERY_COMMISSION) ? (device) => pushPage({ page: 'commission', target: { discovery_id: device.discovery_id, display_name: device.display_name } }) : undefined}
@@ -1997,11 +2004,16 @@ export default function App() {
                 return <OrganizerPage open connected={connected} user={user} onClose={popPage} showToast={showToast}
                                   favorites={favorites} onToggleFavorite={toggleFavorite}
                                   initialView={d.view} openDate={d.once?.open_date}
-                                  onOpenArchived={kind => pushPage({ page: 'organizer_archived', kind })} />;
+                                  onOpenArchived={kind => pushPage({ page: 'organizer_archived', kind })}
+                                  onOpenNote={openNote} />;
 
             case 'organizer_archived':
                 return <OrganizerArchivedPage open send={send} connected={connected} user={user} kind={d.kind}
                                               onClose={popPage} showToast={showToast} />;
+
+            case 'note_edit':
+                return <NoteEditPage open entry_id={d.entry_id} focus={!!d.once?.focus} onClose={popPage}
+                                     showToast={showToast} favorites={favorites} onToggleFavorite={toggleFavorite} />;
 
             case 'server_config':
                 return (

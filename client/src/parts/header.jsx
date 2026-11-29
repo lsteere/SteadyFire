@@ -5,7 +5,10 @@
 // pageHeader.jsx
 // ============================================================================
 // Home header:    <Header connected onAdd modes activeModeCid onModeActivate onModeDeactivate />
-// Sub-screen:     <Header title onClose onAdd={optional} actions={optional} titleIcon={optional} />
+// Sub-screen:     <Header title onClose onAdd={optional} actions={optional} titleIcon={optional} menu={optional} />
+//
+// `menu` false leaves the app's hamburger off a sub-screen (the note editor:
+// a page for writing, whose own ⋮ is the only menu it shows).
 
 import { useRef, useLayoutEffect } from 'react';
 import MenuHamburger from './menuHamburger.jsx';
@@ -16,7 +19,7 @@ import { useT } from '../context/I18nContext.jsx';
 import { useUser } from '../context/UserContext.js';
 import { NAME as BRAND } from '../../../shared/Brand.js';
 
-export default function Header({ title, titleIcon, onClose, actions, onAdd }) {
+export default function Header({ title, titleIcon, onClose, actions, onAdd, menu = true }) {
     const { onFavorites } = useNav();
     const { t } = useT();
     // The server's name, when it has one (Server Name card): which server
@@ -57,7 +60,7 @@ export default function Header({ title, titleIcon, onClose, actions, onAdd }) {
                     <ConnectionPill />
                     {actions}
                     {onAdd && <button className="btn btn-icon" onClick={onAdd} title={t('common.add')}><AddIcon/></button>}
-                    <MenuHamburger />
+                    {menu && <MenuHamburger />}
                 </div>
             </div>
         );

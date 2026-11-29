@@ -18,16 +18,16 @@
 //   reminders alike. Off, nothing can be ADDED; what this person already has
 //   stays listed and editable (OrganizerContext `create` / `shown`).
 //
-//   • Add a text note or a to-do checklist
-//   • Long-press a card title to rename it
-//   • Card header → Share (owner only)
-//   • To-do items: tap the box to check, swipe left to remove
+//   • Add a text note (opens its editor, pageNoteEdit.jsx) or a to-do checklist
+//   • Tap a text note's text to open its editor
+//   • Card ⋮ → Rename, Favorite, Share (owner only)
+//   • To-do items: tap the box to check, Edit to change, swipe left to remove
 
 import { useState, useEffect, useMemo } from 'react';
 import { useDragReorder }   from '../hooks/useDragReorder.js';
 import { useFilterFlash }     from '../hooks/useFilterFlash.js';
 import { filterEntries, NOTE_FILTERS, ORGANIZER_FILTERS_KEY,
-         shareValuesOf, toggleShareValue, sharedWithOf, shareOptionsFor } from '../utils/organizer.js';
+         shareOptionsFor } from '../utils/organizer.js';
 import { loadFilters, saveFilters } from '../utils/localPrefs.js';
 import Page          from '../parts/page.jsx';
 import Sheet, { CLEAR_FILTERS_VALUE, clearFiltersOption, newItemOption } from '../parts/sheet.jsx';
@@ -36,6 +36,7 @@ import BarTabs       from '../parts/barTabs.jsx';
 import { useOrganizer }  from '../context/OrganizerContext.jsx';
 import { useUser }   from '../context/UserContext.js';
 import NoteCard      from '../cards/cardNote.jsx';
+import SheetNoteShare from '../parts/sheetNoteShare.jsx';
 import HighPriorityCard, { HP_COLLAPSE_KEY } from '../cards/cardHighPriority.jsx';
 import { AddIcon, NotesIcon, TodoListIcon } from '../utils/Icons.jsx';
 import ArchivedButton    from '../parts/buttonArchived.jsx';
@@ -54,7 +55,7 @@ import { useT }      from '../context/I18nContext.jsx';
 const MOVE_TO_NEW_LIST = '__new_list__';
 
 export default function OrganizerPage({ open, connected, user, onClose, showToast, favorites, onToggleFavorite,
-                                       initialView, openDate, onOpenArchived }) {
+                                       initialView, openDate, onOpenArchived, onOpenNote }) {
     const { t, tError } = useT();
     const user_id = user?.user_id;
     const organizer = useOrganizer();
@@ -76,8 +77,8 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
 
     const [typeSheetOpen,   setTypeSheetOpen]   = useState(false);
     const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+    // The card whose sharing is being chosen (SheetNoteShare), or null.
     const [shareCardId,    setShareCardId]    = useState(null);
-    const [shareValues,    setShareValues]    = useState([]);
     // The to-do item awaiting a move: { entry_id, item }. Opens the target picker.
     const [moveTarget,     setMoveTarget]     = useState(null);
     // id (entry_id or item_id) of a just-created note/item that should grab focus.
@@ -157,8 +158,12 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
         organizer.refreshDateNotices();
     }, [open, connected]); // eslint-disable-line react-hooks/exhaustive-deps
 
+    // A new text note opens straight into its editor; a new to-do list names
+    // itself in its card.
     function addEntry(type) {
-        setFocusId(organizer.addEntry(type).entry_id);
+        const entry = organizer.addEntry(type);
+        if (type === 'text') onOpenNote?.(entry.entry_id, { focus: true });
+        else setFocusId(entry.entry_id);
     }
 
     // Route a target pick from the move sheet, then dismiss it. A fresh list
@@ -191,17 +196,7 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
         setFilterSheetOpen(false);
     }
 
-    // ── Share picker ──────────────────────────────────────────────────────────
-
-    function openShare(card) {
-        setShareCardId(card.entry_id);
-        setShareValues(shareValuesOf(card.shared_with));
-    }
-    function commitShare() {
-        patchEntry(shareCardId, { shared_with: sharedWithOf(shareValues) });
-        setShareCardId(null);
-    }
-
+    // The reminder sheet's share choices (a reminder shares like a note).
     const shareOptions = shareOptionsFor(users, user_id, t);
 
     // ── Render ────────────────────────────────────────────────────────────────
@@ -285,7 +280,7 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
                         reorderEnabled={!filtersActive}
                         isOwner={card.owner_user_id === user_id}
                         onTitle={title => patchEntry(card.entry_id, { title })}
-                        onBody={body => patchEntry(card.entry_id, { body })}
+                        onOpen={card.type === 'text' ? () => onOpenNote?.(card.entry_id) : null}
                         onAddItem={() => {
                             // A collapsed card hides its body, so the new item would never
                             // mount to receive focus — expand it first, then add + focus.
@@ -300,7 +295,7 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
                         onBlockedArchiveItem={() => showToast?.(t('notes.item_archive_blocked'))}
                         onReorderItems={(from, to) => organizer.reorderItems(card.entry_id, from, to)}
                         onMoveItem={item => setMoveTarget({ entry_id: card.entry_id, item })}
-                        onShare={() => openShare(card)}
+                        onShare={() => setShareCardId(card.entry_id)}
                         onDelete={() => organizer.deleteEntry(card.entry_id)}
                         onArchive={() => organizer.archiveEntryById(card.entry_id)}
                         favorites={favorites}
@@ -373,17 +368,8 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
             />
 
             {/* Per-card share picker */}
-            <Sheet
-                open={shareCardId != null}
-                title={t('notes.share_with')}
-                multiSelect
-                doneSaves
-                options={shareOptions}
-                values={shareValues}
-                onSelect={v => setShareValues(prev => toggleShareValue(prev, v))}
-                onClose={commitShare}
-                onCancel={() => setShareCardId(null)}
-            />
+            <SheetNoteShare card={shareCardId ? visible.find(c => c.entry_id === shareCardId) ?? null : null}
+                            onClose={() => setShareCardId(null)} />
 
             {/* Move-item target picker: pick another to-do list, or spin up a new one */}
             <Sheet

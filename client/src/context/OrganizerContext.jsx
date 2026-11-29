@@ -61,6 +61,10 @@ export function OrganizerProvider({ send, connected, children }) {
     }, [connected, user_id]); // eslint-disable-line react-hooks/exhaustive-deps
     // A write before hydration would replace the stored set with an empty one.
     const hydratedRef = useRef(false);
+    // The same fact for renders: `entries` is a placeholder until the device
+    // store has been read. A reader that treats "not in the list" as gone (the
+    // note editor) must wait for this.
+    const [hydrated, setHydrated] = useState(false);
     const syncTimer   = useRef(null);
 
     // ── Sync ────────────────────────────────────────────────────────────────
@@ -109,6 +113,7 @@ export function OrganizerProvider({ send, connected, children }) {
             if (cancelled) return;
             hydratedRef.current = true;
             setEntries(loaded);
+            setHydrated(true);
             // Hydrating may have moved an older client's collapse map to its new key.
             setCollapsed(loadCollapsed(ORGANIZER_COLLAPSED_KEY));
             setDateNotices(loadDateNotices(user_id));
@@ -297,7 +302,7 @@ export function OrganizerProvider({ send, connected, children }) {
     const notices = useMemo(() => create ? dateNotices : { ...dateNotices, house: [] }, [create, dateNotices]);
 
     const value = {
-        entries, visible, highPriority, user_id, create, shown, users,
+        entries, hydrated, visible, highPriority, user_id, create, shown, users,
         dates, dateNotices: notices, setDateNotice, refreshDateNotices,
         sync,
         patchEntry, patchItems, patchItem, toggleItemField,

@@ -23,6 +23,7 @@ import { useSubscribeNotificationEvents } from '../context/NotificationEventsCon
 import { useUser } from '../context/UserContext.js';
 import { useOrganizer } from '../context/OrganizerContext.jsx';
 import NoteCard from '../cards/cardNote.jsx';
+import SheetNoteShare from '../parts/sheetNoteShare.jsx';
 import HighPriorityCard, { HP_COLLAPSE_KEY } from '../cards/cardHighPriority.jsx';
 import ComingUpCard, { COMING_UP_COLLAPSE_KEY } from '../cards/cardComingUp.jsx';
 import { dateRows, comingUpRows, overlapPairs, overlapNotes, nextReminderEdge } from '../utils/dates.js';
@@ -145,6 +146,7 @@ export default function HomePage({
     onNavigateToCid,
     onOpenSubsystem,
     onOpenDates,
+    onOpenNote,
     user,
     discovered,
     onAddDiscovered,
@@ -324,6 +326,8 @@ export default function HomePage({
     useWakeAt(nextReminderEdge(allDates, now), now);
     // id of a just-added to-do item that should grab focus.
     const [noteFocusId, setNoteFocusId] = useState(null);
+    // The favourited note whose sharing is being chosen (SheetNoteShare), or null.
+    const [shareNoteId, setShareNoteId] = useState(null);
 
     // ── Local ordered arrays for in-progress reorder ──────────────────────────
 
@@ -1072,9 +1076,10 @@ export default function HomePage({
             )}
 
             {/* ── Favourited Notes ──
-                For USING a list, not managing it: check off, add, edit, star
-                and clear finished items here; rename, share, delete or archive
-                the card, and move items between lists, on the Organizer page — the
+                The card's ⋮ menu is the Organizer page's (user, 2026-11-29):
+                Rename, Favorite, Mark all complete, Share. Still for USING a
+                list rather than managing it otherwise — delete or archive the
+                card, and move items between lists, on the Organizer page; the
                 null handlers below are what take those controls away. */}
             {(showHighPriority || orderedFavNotes.length > 0) && (
                 <>
@@ -1099,8 +1104,8 @@ export default function HomePage({
                             canReorderCards={orderedFavNotes.length > 1}
                             reorderEnabled
                             isOwner={card.owner_user_id === organizer.user_id}
-                            onTitle={null}
-                            onBody={body => organizer.patchEntry(card.entry_id, { body })}
+                            onTitle={title => organizer.patchEntry(card.entry_id, { title })}
+                            onOpen={card.type === 'text' ? () => onOpenNote?.(card.entry_id) : null}
                             onAddItem={() => {
                                 // A collapsed card would never mount the new row to focus it.
                                 if (organizer.collapsed[card.entry_id]) organizer.toggleCollapsed(card.entry_id);
@@ -1114,18 +1119,20 @@ export default function HomePage({
                             onBlockedArchiveItem={() => showToast?.(t('notes.item_archive_blocked'))}
                             onReorderItems={(from, to) => organizer.reorderItems(card.entry_id, from, to)}
                             onMoveItem={null}
-                            onShare={null}
+                            onShare={() => setShareNoteId(card.entry_id)}
                             onDelete={null}
                             onArchive={null}
                             onItemStar={item_id => organizer.toggleItemField(card.entry_id, item_id, 'high_priority')}
                             favorites={favorites}
-                            onToggleFavorite={null}
+                            onToggleFavorite={onToggleFavorite}
                             collapsed={!!organizer.collapsed[card.entry_id]}
                             onToggleCollapsed={() => organizer.toggleCollapsed(card.entry_id)}
                             focusId={noteFocusId}
                             clearFocus={() => setNoteFocusId(null)}
                         />
                     ))}
+                    <SheetNoteShare card={shareNoteId ? orderedFavNotes.find(c => c.entry_id === shareNoteId) ?? null : null}
+                                    onClose={() => setShareNoteId(null)} />
                 </>
             )}
 

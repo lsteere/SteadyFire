@@ -10,16 +10,19 @@
 // changes themselves are OrganizerContext's). That is what lets Home draw the same
 // card as the Organizer page.
 //
-// Home is for USING a list, not managing it: a card-level handler left null
-// (onTitle, onShare, onDelete, onArchive, onMoveItem, onToggleFavorite) takes
-// its control with it — no pencil, no share button, no card slide, no move.
+// A card-level handler left null takes its control with it — Home leaves
+// onDelete, onArchive and onMoveItem null (no card slide, no move); its ⋮ menu
+// is the Organizer page's.
+//
+// A text note's body is READ in the card and WRITTEN in its editor page
+// (pageNoteEdit.jsx): one tap on the text opens it (onOpen). A to-do list is
+// worked in the card itself.
 //
 // TodoItem is exported because the High Priority card draws the same rows,
 // gathered from every list rather than from one.
 // ============================================================================
 
 import { useState, useEffect, useRef } from 'react';
-import { useDoubleTap }     from '../hooks/useDoubleTap.js';
 import { useSlideGroups, followOf } from '../hooks/useSwipeRow.js';
 import { useDragReorder }   from '../hooks/useDragReorder.js';
 import { cardActivate }     from '../utils/helpers.js';
@@ -27,7 +30,6 @@ import { useT }             from '../context/I18nContext.jsx';
 import { CollapseChevron }  from '../parts/cardCollapse.jsx';
 import ModalConfirm         from '../parts/modalConfirm.jsx';
 import SwipeRow             from '../parts/rowSwipe.jsx';
-import AutoTextarea         from '../parts/inputTextarea.jsx';
 import {
     ShareIcon, AddIcon, CircleIcon, CircleCheckIcon,
     UnsyncedIcon, StarIcon, StarFilledIcon,
@@ -52,76 +54,38 @@ function _ceSetText(el, text) {
 }
 
 // ── Read until asked ─────────────────────────────────────────────────────────
-// A to-do item and a text note's body are READ-ONLY until a double tap, so a
-// thumb working the list (scrolling, sliding, stopping a fling) never drops a
-// caret in and raises the keyboard. The editable state is switched on the DOM
-// element itself, synchronously, before focus — iOS raises a keyboard only for
-// a focus made inside the user's own gesture, and waiting for React's render
-// would put it outside. React's prop then agrees on the next render.
+// A to-do item is READ-ONLY until its Edit button is pressed, so a thumb
+// working the list (scrolling, sliding, stopping a fling) never drops a caret
+// in and raises the keyboard. (Double tap to edit is gone, user 2026-11-29:
+// on both kinds of card.) The editable state is switched on the DOM element
+// itself, synchronously, before focus — iOS raises a keyboard only for a focus
+// made inside the user's own gesture, and waiting for React's render would put
+// it outside. React's prop then agrees on the next render.
 
-// Caret where the second tap landed; the end of the text when that point is not
-// inside the editable (a tap in its padding) or the browser cannot say.
-function _caretAt(el, x, y) {
-    let range = null;
-    if (x != null && document.caretPositionFromPoint) {
-        const p = document.caretPositionFromPoint(x, y);
-        if (p && el.contains(p.offsetNode)) {
-            range = document.createRange();
-            range.setStart(p.offsetNode, p.offset);
-        }
-    } else if (x != null && document.caretRangeFromPoint) {
-        const r = document.caretRangeFromPoint(x, y);
-        if (r && el.contains(r.startContainer)) range = r;
-    }
-    if (range) range.collapse(true);
-    else {
-        range = document.createRange();
-        range.selectNodeContents(el);
-        range.collapse(false);
-    }
-    const sel = window.getSelection();
-    sel.removeAllRanges();
-    sel.addRange(range);
-}
-
-// Begin editing a to-do item's contentEditable. `e` is the double tap, or null
-// when the row opens editable on its own (a freshly added item).
-function _beginItemEdit(el, e, setEditing) {
+// Begin editing a to-do item's contentEditable, caret at the end of its text.
+function _beginItemEdit(el, setEditing) {
     if (!el) return;
     el.contentEditable = 'true';
     el.focus();
-    _caretAt(el, e?.clientX, e?.clientY);
-    setEditing(true);
-}
-
-// Begin editing a text note's body, caret where the second tap landed. For a
-// textarea, caretPositionFromPoint answers with the textarea itself and an
-// offset into its value; anywhere it cannot say, the caret goes to the end.
-function _beginBodyEdit(el, e, setEditing) {
-    if (!el) return;
-    el.readOnly = false;
-    el.focus();
-    let at = el.value.length;
-    if (e && document.caretPositionFromPoint) {
-        const p = document.caretPositionFromPoint(e.clientX, e.clientY);
-        if (p?.offsetNode === el) at = p.offset;
-    }
-    el.setSelectionRange(at, at);
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    range.collapse(false);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
     setEditing(true);
 }
 
 // While read-only, a press must not focus the text: focus is what drops a
 // blinking caret in, which looks exactly like editing. Stopping the mousedown
-// (touch sends one too) stops the focus. NOT the double tap's word selection:
-// that mousedown arrives after editing has begun — useDoubleTap suppresses it.
+// (touch sends one too) stops the focus. Save presses use it too, so the text
+// keeps focus until the click ends the edit.
 const _noFocus = (e) => e.preventDefault();
 
 export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onText, onRemove, onArchive, onBlockedArchive, onStar, onMove, onSlide, follow, focusId, clearFocus }) {
     const { t } = useT();
     const taRef = useRef(null);
     const [editing, setEditing] = useState(false);
-    const editTap = useDoubleTap(e => _beginItemEdit(taRef.current, e, setEditing),
-                                 { enabled: !editing });
 
     // contentEditable is uncontrolled: the browser owns the typed text nodes so
     // the text can flow around the floated icons (a textarea can't wrap around a
@@ -138,7 +102,7 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
     // caret at the text start in every browser — no caret juggling needed.
     useEffect(() => {
         if (focusId === item.item_id) {
-            _beginItemEdit(taRef.current, null, setEditing);
+            _beginItemEdit(taRef.current, setEditing);
             clearFocus();
         }
     }, [focusId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -198,7 +162,7 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
                     <span className="row-actions card-flow-actions">
                         <button
                             className="btn btn-icon"
-                            onClick={() => _beginItemEdit(taRef.current, null, setEditing)}
+                            onClick={() => _beginItemEdit(taRef.current, setEditing)}
                             onPointerDown={e => e.stopPropagation()}
                             title={t('common.edit')}
                         >
@@ -243,7 +207,6 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
                         suppressContentEditableWarning
                         role="textbox"
                         aria-readonly={!editing}
-                        {...editTap}
                         onMouseDown={editing ? undefined : _noFocus}
                         onBlur={() => setEditing(false)}
                         onInput={e => onText(_ceText(e.currentTarget))}
@@ -266,15 +229,11 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
 
 // ── NoteCard ─────────────────────────────────────────────────────────────────
 
-export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabled, onTitle, onBody, onAddItem, onMarkAllComplete, onItem, onRemoveItems, onArchiveItems, onBlockedArchiveItem, onReorderItems, onMoveItem, onShare, onDelete, onArchive, onItemStar, onBlockedDelete, favorites, onToggleFavorite, collapsed, onToggleCollapsed, focusId, clearFocus }) {
+export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabled, onTitle, onOpen, onAddItem, onMarkAllComplete, onItem, onRemoveItems, onArchiveItems, onBlockedArchiveItem, onReorderItems, onMoveItem, onShare, onDelete, onArchive, onItemStar, onBlockedDelete, favorites, onToggleFavorite, collapsed, onToggleCollapsed, focusId, clearFocus }) {
     const { t } = useT();
     const [editing,   setEditing]   = useState(false);
     const [titleDraft, setTitleDraft] = useState(card.title);
     const [confirmAllOpen, setConfirmAllOpen] = useState(false);
-    const bodyRef = useRef(null);
-    const [bodyEditing, setBodyEditing] = useState(false);
-    const bodyTap = useDoubleTap(e => _beginBodyEdit(bodyRef.current, e, setBodyEditing),
-                                 { enabled: !bodyEditing });
 
     // To-do item drag-reorder (1D vertical list). The data attribute is scoped to
     // this card so dragging never crosses into another card's list.
@@ -318,12 +277,12 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
     // Whichever completed row is being slid leads; the others travel with it.
     const { groups: slideGroups, report: reportSlide } = useSlideGroups();
 
-    // A freshly added card grabs focus: a text note focuses its body; a new
-    // to-do card (no items yet) opens its title in rename mode so it can be named.
+    // A freshly added to-do card (no items yet) opens its title in rename mode so
+    // it can be named. A new text note opens its editor page instead (the page
+    // that adds it does that), so it never asks here.
     useEffect(() => {
         if (focusId !== card.entry_id) return;
-        if (card.type === 'text') _beginBodyEdit(bodyRef.current, null, setBodyEditing);
-        else startEdit();
+        if (card.type === 'todo') startEdit();
         clearFocus();
     }, [focusId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -480,19 +439,12 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
             {!collapsed && (
             <div className="card-body">
                 {card.type === 'text' ? (
-                    <AutoTextarea
-                        ref={bodyRef}
-                        minRows={3}
-                        value={card.body}
-                        placeholder={t('fab.body_placeholder')}
-                        readOnly={!bodyEditing}
-                        className={`${styles.noteBody} ${styles.readText}`}
-                        {...bodyTap}
-                        onMouseDown={bodyEditing ? undefined : _noFocus}
-                        onPointerDown={e => { e.stopPropagation(); bodyTap.onPointerDown(e); }}
-                        onBlur={() => setBodyEditing(false)}
-                        onChange={e => onBody(e.target.value)}
-                    />
+                    // Read here, written in the editor: a single tap opens it
+                    // (pageNoteEdit.jsx). Without onOpen it is only read.
+                    <div className={`${styles.noteBody}${onOpen ? ' pointer' : ''}${card.body ? '' : ' dim'}`}
+                         onClick={onOpen ?? undefined}>
+                        {card.body || t('fab.body_placeholder')}
+                    </div>
                 ) : (
                     <div className="field">
                         {(card.items || []).map((item, i) => (

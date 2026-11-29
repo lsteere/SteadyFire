@@ -143,6 +143,10 @@
     margin-inline: var(--note-edge);
     width: calc(100% - 2 * var(--note-edge));
     padding-inline: var(--space-sm);
+    /* Read-only text now (the editor page writes it): keep the writer's line
+       breaks, and break a long word rather than overflow the card. */
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 
 /* The title's shared / favourite pips, side by side. Geometry is .status-pip's;
@@ -160,10 +164,10 @@
     --pip-ring: var(--card-bg, var(--surface));
 }
 
-/* Read until a double tap (cardNote.jsx): no caret and no text cursor while the
-   text is read-only, so a single tap cannot look like it started editing.
-   :read-only matches a readonly textarea and a contenteditable="false" div
-   alike, and stops matching the moment either becomes editable. */
+/* Read until Edit (cardNote.jsx): no caret and no text cursor while a to-do
+   item is read-only, so a tap cannot look like it started editing.
+   :read-only matches a contenteditable="false" div and stops matching the
+   moment it becomes editable. */
 .readText:read-only {
     caret-color: transparent;
     cursor: default;
