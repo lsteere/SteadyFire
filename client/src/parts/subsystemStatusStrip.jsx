@@ -434,8 +434,8 @@ export default function SubsystemStatusStrip({
 
                        The pip is the same .count-badge the location cards use for
                        their device counts — one visual grammar for "how many are
-                       in here" across the app. Never colored by state: a count of
-                       switched-off things is not good or bad, it is just true.
+                       in here" across the app. Above zero it takes the error
+                       scheme (.count-badge--error, see SummaryPart).
 
                        `wrap` is the narrow-phone escape hatch only. inline-flex
                        defaults to nowrap, which would push the third reading off
@@ -555,11 +555,14 @@ function SubsystemPip({ Row_, name, onOpenSubsystem, user, t }) {
 
 // One labelled number on the summary line. Rendered even at zero — see the file
 // header on why the line keeps its shape.
+// Above zero the pill wears the error scheme (user, 2026-11-28): each of the
+// three is something that is not working as set up.
 function SummaryPart({ label, count }) {
+    const n = count ?? 0;
     return (
         <span className="row-inline gap-xs">
             <span>{label}</span>
-            <span className="count-badge">{count ?? 0}</span>
+            <span className={n > 0 ? 'count-badge count-badge--error' : 'count-badge'}>{n}</span>
         </span>
     );
 }

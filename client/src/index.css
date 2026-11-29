@@ -3403,6 +3403,14 @@ button.badge-warning { font-family: inherit; cursor: pointer; }
     align-items: center;
     justify-content: center;
 }
+/* A count that is itself a fault — the Service Status card's offline, broken
+   and disabled readings above zero. The --danger pair .btn-danger already
+   proves readable in both themes; the number carries the meaning, so hue is
+   never the only cue. */
+.count-badge--error {
+    background: var(--danger);
+    color: var(--text-on-accent);
+}
 
 /* ============================================================
    MODALS
