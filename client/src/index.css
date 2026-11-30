@@ -2426,7 +2426,9 @@ h1 img {
     gap: var(--space-xs);
     width: 100%;
     max-width: 30rem;
-    margin: var(--space-xs) 0 var(--space-sm);
+    /* No bottom margin: the timestamp below carries its own (mt-sm), so its
+       space does not vanish on a service with no chips. */
+    margin: var(--space-xs) 0 0;
 }
 .reading-tags .reading-tag {
     display: flex;

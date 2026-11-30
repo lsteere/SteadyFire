@@ -84,7 +84,7 @@ export function KitSummary({ kit, send }) {
                     )}
                 </ServiceArtwork>
                 <ReadingTags items={placements(svc, { pictureSlot: hasPictureSlot(svc) }).chips} />
-                {lastChanged && <span className="font-md dim">{lastChanged}</span>}
+                {lastChanged && <span className="font-md dim mt-sm">{lastChanged}</span>}
             </div>
         </div>
         {/* The kit's one toggle — a garage door's open/close, a lock's

@@ -301,7 +301,8 @@ export function EndpointIcon({ svc, onToggle, overlayText, iconHeight = CARD_ICO
 // than the chips below it on a page, so it still reads as the main value (on a
 // card, which has no chips below, it runs a rung down — .card-flow-icon
 // .reading-tag). Centred, so a value that wraps stays under the picture. The placed
-// reading's value in its band's shade, or the worst band — by its own name, in
+// reading's value in its band's shade, followed by that band's name when it
+// has one, or the worst band — by its own name, in
 // its level's shade (a level is a number and says nothing on its own). Nothing when nothing is placed there, or it has nothing to say.
 // Shared by EndpointIcon and any custom control that draws only the picture
 // (the thermometer), so every slot under a picture is the same chip. `variant`
@@ -327,11 +328,17 @@ export function PictureChip({ svc, online = true, variant = 'detail' }) {
     if (!text) return null;
     // With no Range attached it is a caption, in the card's own shade
     // (--band-caption-*); a Range makes it a graded chip like any other.
+    // ★ A Range on it also NAMES the band in force here — "1 lux · Dim"
+    // (2026-11-29, user decision). The chips below stay word-free (the shade
+    // says it), but this is the one line the picture owns, as the worst
+    // level's word is on a level picture; and a Range that only sorts —
+    // every band level 0, one white shade — says nothing by shade at all.
+    // PAGE ONLY (same day, user): on a card the word is too much.
+    const word = variant !== 'card' && r.band?.band_id != null ? r.band.name : null;
     return (
         <TagChip reading={r} open={open}
                  className="reading-tag font-md text-center" data-level={r.band?.band_id != null ? r.band.level : undefined}
-                 data-caption={r.band ? undefined : ''}
-                 title={r.band?.name ?? undefined}>{text}</TagChip>
+                 data-caption={r.band ? undefined : ''}>{word ? `${text} · ${word}` : text}</TagChip>
     );
 }
 

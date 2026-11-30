@@ -1273,7 +1273,7 @@ export default function ServiceDetailPage({
                                         <ReadingTags items={placements(liveSvc, { pictureSlot: hasPictureSlot(liveSvc) }).chips} />
 
                                         {lastChanged && (
-                                            <span className="font-md dim">
+                                            <span className="font-md dim mt-sm">
                                                 {lastChanged}
                                             </span>
                                         )}
