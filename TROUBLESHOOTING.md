@@ -8,7 +8,7 @@ do about it.
 - [Sensors and buttons report late; plugs and bulbs are instant](#slow-or-delayed-device-reports-firewall)
 - [Every Thread device went offline after the USB radio was unplugged or bumped](#the-whole-thread-network-went-dark-after-the-usb-radio-was-unplugged)
 - [One sleepy Thread sensor stays offline after a border-router outage](#a-sleepy-thread-sensor-stays-offline-after-an-outage)
-- [A device you deleted in the YoLink app shows as offline forever](#a-device-deleted-in-the-yolink-app-shows-as-offline-forever)
+- [A device you deleted in the YoLink app is still listed](#a-device-deleted-in-the-yolink-app-is-still-listed)
 
 **Adding devices**
 - [Bluetooth is on, but adding a device finds nothing](#bluetooth-is-on-but-adding-a-device-finds-nothing)
@@ -146,20 +146,25 @@ server so it reconnects to every device:
 sudo systemctl restart steadyfire-server
 ```
 
-### A device deleted in the YoLink app shows as offline forever
+### A device deleted in the YoLink app is still listed
 
 **Symptom:** you removed a device in the YoLink app, but SteadyFire still lists
-it, always offline.
+it. Until the server next restarts it may even show its last state as if
+nothing happened; after a restart it shows as offline.
 
 **Cause:** SteadyFire keeps a device's record (its name, room, watches, group
 memberships) until you remove it, so that a device which merely loses its
 connection doesn't lose its setup. A device deleted at YoLink simply stops
-being reported, which looks the same as offline.
+being reported, and SteadyFire reads YoLink's device list only when it starts.
 
-**Fix:** open the device and use **Remove**. SteadyFire first checks that
-YoLink no longer has the device. If YoLink still lists it, you'll be told to
-remove it in the YoLink app first; otherwise it is removed here, and any watch
-that pointed at it is flagged so you can point it at something else.
+**Fix:** open the device and use **Remove** — no restart needed. SteadyFire
+first asks YoLink whether it still has the device:
+
+- **YoLink no longer has it:** it is removed here, and any watch that pointed
+  at it is flagged so you can point it at something else.
+- **YoLink still has it:** you're told to remove it in the YoLink app first.
+- **YoLink can't be reached right now:** nothing is removed, and you're asked
+  to try again in a minute.
 
 ---
 

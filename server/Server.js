@@ -97,6 +97,7 @@ import { Firmware }           from './classes/monitor/Firmware.js';
 import { Backup }             from './classes/host/Backup.js';
 import { OsUpdates }          from './classes/host/OsUpdates.js';
 import { Upkeep }             from './classes/host/Upkeep.js';
+import { switchRadioOnAtStart } from './classes/host/BluetoothChoice.js';
 import { TelemetryPoller }    from './classes/log/TelemetryPoller.js';
 import { Discovery }          from './classes/managers/Discovery.js';
 import { FavoriteService }   from './classes/managers/FavoriteService.js';
@@ -511,6 +512,11 @@ class AutoServer {
             // missed while the server was down are skipped).
             this.ScheduleDoEngine = new ScheduleDoEngine(this);
             await this.ScheduleDoEngine.load();
+
+            // A radio a person switched on while Matter held it goes on HERE,
+            // before any protocol connects and so before the Bluetooth library
+            // is loaded (BluetoothChoice.switchRadioOnAtStart).
+            await switchRadioOnAtStart(this);
 
             // Initialize the Matter protocol adapter and connect.
             // connect() creates the Fabric domain object and calls start_listening.

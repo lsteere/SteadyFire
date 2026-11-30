@@ -2325,6 +2325,7 @@
   "error.UNKNOWN_COMMAND": "Comando desconocido.",
   "error.NODE_NOT_FOUND": "No se encontró ese dispositivo.",
   "error.PAIRED_ELSEWHERE": "Este dispositivo sigue en la cuenta donde se configuró. Quítalo primero en esa app y luego quítalo aquí.",
+  "error.PAIRING_UNCHECKED": "{brand} no pudo comprobar si la cuenta del dispositivo aún lo tiene. No se quitó nada. Inténtalo de nuevo en un minuto.",
   "error.ENDPOINT_NOT_FOUND": "No se encontró ese servicio.",
   "error.ENDPOINT_IS_GROUP": "Ese servicio es un grupo.",
   "error.MODE_NOT_FOUND": "No se encontró ese modo.",

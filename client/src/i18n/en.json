@@ -2324,6 +2324,7 @@
   "error.UNKNOWN_COMMAND": "Unknown command.",
   "error.NODE_NOT_FOUND": "That device could not be found.",
   "error.PAIRED_ELSEWHERE": "This device is still in the account it was set up in. Remove it in that app first, then remove it here.",
+  "error.PAIRING_UNCHECKED": "{brand} couldn't check whether the device's account still has it. Nothing was removed. Try again in a minute.",
   "error.ENDPOINT_NOT_FOUND": "That service could not be found.",
   "error.ENDPOINT_IS_GROUP": "That service is a group.",
   "error.MODE_NOT_FOUND": "That mode could not be found.",

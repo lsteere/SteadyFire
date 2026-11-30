@@ -1049,6 +1049,9 @@ export const ERRORS = {
     // Remove refused: the device is still in the vendor account it was paired
     // in, which would only sync it back (NODE_REMOVE).
     PAIRED_ELSEWHERE:       'PAIRED_ELSEWHERE',
+    // Remove refused because the vendor could not be asked whether it still has
+    // the device (NODE_REMOVE): never read as gone.
+    PAIRING_UNCHECKED:      'PAIRING_UNCHECKED',
     FORBIDDEN: 'forbidden',
     // Sign-in refused for a while after repeated failures (LoginThrottle).
     LOGIN_THROTTLED:        'LOGIN_THROTTLED',

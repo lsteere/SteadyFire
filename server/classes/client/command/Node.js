@@ -311,12 +311,10 @@ export function nodeHandlers(app) {
             // Probe mode — return impacts without modifying anything
             if (!force) {
                 // ★ Asked in the PROBE too, so a device its vendor still has is
-                // refused before the confirm dialog rather than after it. And a
-                // device the vendor no longer has is recorded as gone now: it was
-                // only ever found at the next full sync, which is a restart.
+                // refused before the confirm dialog rather than after it. Asking
+                // changes nothing: the probe stays a read.
                 if (adapter && !adapter.can_remove_node) {
-                    if (await _stillPaired(app, adapter, node, params.node_cid)) throw _pairedElsewhere(node);
-                    await app.SyncService.markUnlisted(params.node_cid);
+                    _refuseUnlessGone(await _pairing(app, adapter, node, params.node_cid), node);
                 }
 
                 // Prefix: nothing aims at a node cid directly — every watch and
@@ -370,7 +368,7 @@ export function nodeHandlers(app) {
                     `No adapter registered for protocol: ${node.protocol}`);
             }
 
-            const still_paired = await _stillPaired(app, adapter, node, params.node_cid);
+            const pairing = await _pairing(app, adapter, node, params.node_cid);
 
             // Refuse BEFORE touching the database. A protocol that doesn't own
             // pairing can't be unpaired from here, and deleting our records
@@ -384,14 +382,17 @@ export function nodeHandlers(app) {
             // had already done — the only exit from a device that could be seen,
             // could not work, and could not be deleted. Removing it here is then
             // purely forgetting our own records, which is exactly what is wanted.
-            if (still_paired && !adapter.can_remove_node) throw _pairedElsewhere(node);
+            //
+            // A protocol that CAN unpair treats "could not ask" as still paired
+            // and unpairs, as before.
+            if (!adapter.can_remove_node) _refuseUnlessGone(pairing, node);
 
             // A person is removing it, so it is DELETED — on record before the
             // unpair, because the protocol's node-removed event can arrive while
             // that call is still out, and that path can only say 'missing'.
             await app.Device.recordNodeRemoval(params.node_cid, REMOVED_HOW.DELETED);
 
-            if (still_paired) {
+            if (pairing !== 'gone') {
                 await adapter.removeNode(node.node_id);
             } else {
                 log(app, 'INFO', 'NODE_REMOVE',
@@ -582,33 +583,46 @@ export function nodeHandlers(app) {
 }
 
 /**
- * Is the node STILL on its protocol's fabric? getNodeInfo() is the adapter-
- * agnostic answer — both adapters return null for a node that is gone, and it
- * is the same call syncNodeById uses to conclude one has left — so this asks the
- * vendor rather than trusting our cache.
+ * Is the node STILL on its protocol's fabric: 'paired', 'gone', or 'unknown'.
+ * getNodeInfo() is the adapter-agnostic answer — both adapters return null for
+ * a node that is gone, and it is the same call syncNodeById uses to conclude one
+ * has left — so this asks the vendor rather than trusting our cache.
  *
- * ⚠ FAILS CLOSED, and that is the whole safety of it. Not being able to ask is
- * not evidence the node is gone: a disconnected transport, a fabric mid-sync, or
- * one rate-limited list call must all read as "still paired", or a YoLink hiccup
- * becomes a deletion that takes the device's watches and group memberships with
- * it.
+ * ⚠ 'unknown' IS NEVER 'gone', and that is the whole safety of it. Not being
+ * able to ask is not evidence the node is gone: a disconnected transport, a
+ * fabric mid-sync, or one rate-limited list call must never become a deletion
+ * that takes the device's watches and group memberships with it. It is kept
+ * apart from 'paired' only so the person is told the truth: "could not check",
+ * not "remove it in the vendor's app" to someone who just did.
+ *
+ * @returns {Promise<'paired'|'gone'|'unknown'>}
  */
-async function _stillPaired(app, Adapter, node, node_cid) {
-    if (!Adapter.isConnected() || app.SyncService.isSyncingProtocol(node.protocol)) return true;
+async function _pairing(app, Adapter, node, node_cid) {
+    if (!Adapter.isConnected() || app.SyncService.isSyncingProtocol(node.protocol)) return 'unknown';
     try {
-        return (await Adapter.getNodeInfo(node.node_id)) != null;
+        return (await Adapter.getNodeInfo(node.node_id)) != null ? 'paired' : 'gone';
     } catch (error) {
-        log(app, 'WARN', 'NODE_REMOVE',
-            `Could not confirm whether ${node_cid} is still paired — treating it as paired: ${error.message}`);
-        return true;
+        log(app, 'WARN', 'NODE_REMOVE', `Could not check whether ${node_cid} is still paired: ${error.message}`);
+        return 'unknown';
     }
 }
 
-// A protocol that pairs in its own account, still holding the device: deleting
-// our records would not remove it — the next sync rebuilds it from the vendor
-// account, and its watches and routines come back pointing at nothing.
-function _pairedElsewhere(node) {
-    return new CommandError(ERRORS.PAIRED_ELSEWHERE,
-        `${node.protocol} devices are paired in the ${node.protocol} account, ` +
-        `not here — remove it in the ${node.protocol} app instead.`);
+/**
+ * For a protocol that pairs in its own account: only a device the vendor no
+ * longer has can be removed here. While it still has it, deleting our records
+ * would not remove the device — the next sync rebuilds it, and its watches and
+ * routines come back pointing at nothing.
+ *
+ * @param {'paired'|'gone'|'unknown'} pairing
+ */
+function _refuseUnlessGone(pairing, node) {
+    if (pairing === 'paired') {
+        throw new CommandError(ERRORS.PAIRED_ELSEWHERE,
+            `${node.protocol} devices are paired in the ${node.protocol} account, ` +
+            `not here — remove it in the ${node.protocol} app instead.`);
+    }
+    if (pairing === 'unknown') {
+        throw new CommandError(ERRORS.PAIRING_UNCHECKED,
+            `Could not check with ${node.protocol} whether it still has this device — try again in a minute.`);
+    }
 }

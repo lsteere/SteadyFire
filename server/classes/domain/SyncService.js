@@ -224,22 +224,6 @@ export class SyncService {
         return this._unlisted.has(node_cid);
     }
 
-    /**
-     * The protocol has just said it no longer has this node, between full
-     * syncs (NODE_REMOVE asks it live). Records what a full sync records for a
-     * node its list left out — unlisted, and offline if it still read online —
-     * so the device shows as gone without waiting for the next restart.
-     *
-     * @param {string} node_cid
-     */
-    async markUnlisted(node_cid) {
-        if (this._unlisted.has(node_cid)) return;
-        this._unlisted.add(node_cid);
-        await this.ensureNodeIndexed(node_cid);
-        if (this.App.DeviceService.getNode(node_cid)?.status === 1) await this._handleNodeOffline(node_cid);
-        this.App.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, {});
-    }
-
     // ========================================================================
     // FULL SYNC
     // ========================================================================

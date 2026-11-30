@@ -668,14 +668,13 @@ export class Config {
      * Run under something other than systemd (a bare `node Server.js`), this
      * exits and stays exited — correct, because there is nothing to restart it.
      *
-     * `before_exit` runs after the shutdown, inside the same time limit: for a
-     * change that must not happen under the running server (switching the
-     * Bluetooth radio on — see SYSTEM_BT_POWER_ON). Its failure is logged and
-     * the restart goes ahead.
-     *
-     * @param {{ before_exit?: Function }} [Options_]
+     * ★ ONCE. A second request while one is under way — two Saves in a row, a
+     * radio change during a save — would run the whole shutdown twice at once.
      */
-    async restart({ before_exit = null } = {}) {
+    async restart() {
+        if (this._restarting) return;
+        this._restarting = true;
+
         this.App.broadcastEvent(EVENTS.SYSTEM_GOING_DOWN, { action: 'restart' });
         log(this.App, 'INFO', 'Config', 'Restarting server...');
         // ★ Shut down rather than just exit: Matter's store is open in this process,
@@ -686,13 +685,6 @@ export class Config {
                 await this.App.shutdown();
             } catch (error) {
                 console.error('ERROR: Shutdown error:', error.message);
-            }
-            if (before_exit) {
-                try {
-                    await before_exit();
-                } catch (error) {
-                    console.error('ERROR: Before restarting:', error.message);
-                }
             }
             process.exit(0);
         }, 500);

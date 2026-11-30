@@ -8,8 +8,8 @@
 import { CommandError, requireParams, USER_AGENT } from './_shared.js';
 import { sudoersRule } from '../../host/Host.js';
 import { currentTimezone, isValidTimezone, isDebugForced, RUNTIME_SECRETS } from '../../Config.js';
-import { listAdapters, findAdapter, readBlock, powerOn } from '../../host/Bluetooth.js';
-import { chooseBluetoothAdapter, bluetoothHeld, restartForBluetooth } from '../../host/BluetoothChoice.js';
+import { listAdapters } from '../../host/Bluetooth.js';
+import { chooseBluetoothAdapter, bluetoothHeld, restartForBluetooth, radioPlan, switchRadioOn } from '../../host/BluetoothChoice.js';
 import { isBleGap, orderGaps } from '../../../../shared/CommissionReadiness.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { log } from '../../../../shared/Utils.js';
@@ -323,57 +323,33 @@ export function systemConfigHandlers(app) {
             return { success: true, restarting };
         },
 
-        // Switch the radio pairing uses back on: the chosen one, or every radio
-        // when none is chosen yet. rfkill's switch needs root (Host); powering
-        // the controller up does not (Bluetooth.powerOn).
+        // Switch the radio pairing uses back on (BluetoothChoice.radioPlan picks
+        // which). rfkill's switch needs root (Host); powering the controller up
+        // does not (Bluetooth.powerOn).
         //
-        // ★★ WHILE A PROTOCOL HAS THE RADIO OPEN, IT IS SWITCHED ON BY A
-        // RESTART, after the shutdown, never under the running server. The
-        // Bluetooth library starts its socket again when it sees the radio come
-        // up, and that restart is what hung prd on 2026-11-29 and the dev Pi on
-        // 2026-10-25 (BluetoothChoice.js has the mechanism). Taking the radio
-        // again afterwards, as this used to, came too late: the library had
-        // already seen the radio come up. Permission is checked before the
-        // answer, so the one failure a person can fix is still theirs to see.
-        //
-        // ★ With nothing holding the radio it is switched on here and READ BACK,
-        // not answered with "done": BlueZ can take the request and still leave
-        // the radio off, and the card should say what happened.
+        // ★★ WHILE A PROTOCOL HOLDS THE RADIO, IT GOES ON AT THE NEXT START,
+        // never under the running server: the Bluetooth library starts its
+        // socket again when it sees the radio come up, and that is what hung prd
+        // on 2026-11-29 and the dev Pi on 2026-10-25 (BluetoothChoice.js has the
+        // mechanism, and why the stopping server is no safer). So the request is
+        // stored and the server restarts; switchRadioOnAtStart does it before any
+        // protocol connects. Permission is checked before the answer, so the one
+        // failure a person can fix is still theirs to see.
         [COMMANDS.SYSTEM_BT_POWER_ON]: async (_params, user) => {
-            const adapters = await listAdapters();
-            if (!adapters?.length) throw new Error('No Bluetooth adapter on this server');
-            const Chosen_  = findAdapter(app.config.bluetooth_adapter ?? null, adapters);
-            const Targets_ = Chosen_ ? [Chosen_] : adapters;
-
-            const Blocks_ = await Promise.all(Targets_.map(Adapter_ => readBlock(Adapter_.hci_id)));
-            if (Blocks_.some(Block_ => Block_?.hard)) {
-                throw new Error('The Bluetooth radio is switched off by a hardware switch');
-            }
-            const blocked = Blocks_.some(Block_ => Block_?.soft);
-            if (!blocked && Targets_.every(Adapter_ => Adapter_.up)) return { powered: true };
-            if (blocked) await app.Host.requireBluetoothUnblock();
-
-            const switchOn = async () => {
-                if (blocked) await app.Host.unblockBluetooth();
-                for (const Adapter_ of Targets_) await powerOn(Adapter_.hci_id);
-            };
-            const names = Targets_.map(Adapter_ => Adapter_.name).join(', ');
-            const who   = user?.email || user?.user_id || 'unknown';
+            const Plan_ = await radioPlan(app);
+            if (Plan_.on) return { powered: true };
+            if (Plan_.blocked) await app.Host.requireBluetoothUnblock();
+            const who = user?.email || user?.user_id || 'unknown';
 
             if (await bluetoothHeld(app)) {
-                await restartForBluetooth(app, `Bluetooth turned on (${names}) by ${who}`, switchOn);
+                await app.Config.write({ bluetooth_switch_on: true });
+                await restartForBluetooth(app, `${who} asked for Bluetooth on (${Plan_.names})`);
                 return { restarting: true };
             }
 
-            await switchOn();
-            log(app, 'INFO', 'SystemConfig', `Bluetooth turned on (${names}) by ${who}`);
-
-            // Read back by NUMBER: a radio blocked since boot has only now read
-            // its address, so the address it was found by may not match yet.
-            const After_ = await listAdapters();
-            const up     = Targets_.every(Adapter_ =>
-                After_?.find(Now_ => Now_.hci_id === Adapter_.hci_id)?.up === true);
-            return { powered: up };
+            const powered = await switchRadioOn(app, Plan_);
+            log(app, 'INFO', 'SystemConfig', `Bluetooth turned on (${Plan_.names}) by ${who}`);
+            return { powered };
         },
 
         // ── System power ────────────────────────────────────────────────────
