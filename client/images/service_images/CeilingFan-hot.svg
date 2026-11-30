@@ -23,7 +23,7 @@
      showgrid="true"
      inkscape:zoom="4.6395349"
      inkscape:cx="75.977443"
-     inkscape:cy="126.95238"
+     inkscape:cy="71.989975"
      inkscape:window-width="2560"
      inkscape:window-height="1026"
      inkscape:window-x="0"
@@ -75,7 +75,7 @@
        fx="200"
        fy="150"
        gradientUnits="userSpaceOnUse"
-       gradientTransform="matrix(1.3157895,0,0,1.3157895,-51.157902,-45.368422)">
+       gradientTransform="matrix(1.3157895,0,0,1.3157895,-51.157902,-44.937344)">
       <stop
          offset="0%"
          stop-color="#ef5a4a"
@@ -120,7 +120,7 @@
   </defs>
   <circle
      cx="212"
-     cy="152"
+     cy="152.43109"
      fill="url(#spinG)"
      id="circle5"
      style="fill:url(#spinG);stroke-width:1.31579"
@@ -132,27 +132,32 @@
      stroke-linejoin="round"
      stroke-linecap="round"
      id="g9"
-     transform="matrix(1.3157895,0,0,1.3157895,-51.157901,-45.368421)">
+     transform="matrix(1.3157895,0,0,1.3157895,-51.157901,-44.937343)">
     <path
        d="m 196,136 -5,-56 q 9,-9 18,0 l -5,56 q -4,6 -8,0 z"
        transform="rotate(36,200,150)"
-       id="path5" />
+       id="path5"
+       style="stroke-width:2.32788;stroke-dasharray:none" />
     <path
        d="m 196,136 -5,-56 q 9,-9 18,0 l -5,56 q -4,6 -8,0 z"
        transform="rotate(108,200,150)"
-       id="path6" />
+       id="path6"
+       style="stroke-width:2.32788;stroke-dasharray:none" />
     <path
        d="m 196,136 -5,-56 q 9,-9 18,0 l -5,56 q -4,6 -8,0 z"
        transform="rotate(180,200,150)"
-       id="path7" />
+       id="path7"
+       style="stroke-width:2.32788;stroke-dasharray:none" />
     <path
        d="m 196,136 -5,-56 q 9,-9 18,0 l -5,56 q -4,6 -8,0 z"
        transform="rotate(-108,200,150)"
-       id="path8" />
+       id="path8"
+       style="stroke-width:2.32788;stroke-dasharray:none" />
     <path
        d="m 196,136 -5,-56 q 9,-9 18,0 l -5,56 q -4,6 -8,0 z"
        transform="rotate(-36,200,150)"
-       id="path9" />
+       id="path9"
+       style="stroke-width:2.32788;stroke-dasharray:none" />
   </g>
   <circle
      cx="188"
@@ -162,6 +167,6 @@
      stroke="none"
      filter="url(#glow)"
      id="circle12"
-     transform="matrix(3.2894497,0,0,3.2894466,-406.66808,-268.82512)"
+     transform="matrix(3.2894497,0,0,3.2894466,-406.66808,-268.39404)"
      style="mix-blend-mode:normal;fill:#ef5a4a;fill-opacity:1;stroke:#5dc6b2;stroke-opacity:1;filter:url(#glow)" />
 </svg>

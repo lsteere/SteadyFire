@@ -33,10 +33,10 @@
      id="defs4">
     <filter
        id="glow"
-       x="-0.26700001"
-       y="-0.26700001"
-       width="1.534"
-       height="1.534">
+       x="-0.25202044"
+       y="-0.25202044"
+       width="1.5040409"
+       height="1.5040409">
       <feGaussianBlur
          stdDeviation="2.4"
          result="b"
@@ -83,7 +83,8 @@
      stroke="#5dc6b2"
      stroke-width="5.44222"
      stroke-linejoin="round"
-     id="path4" />
+     id="path4"
+     style="stroke-width:3.042;stroke-dasharray:none" />
   <circle
      cx="206.91771"
      cy="113.45486"
@@ -91,7 +92,8 @@
      fill="none"
      stroke="#5dc6b2"
      stroke-width="6.67773"
-     id="circle4" />
+     id="circle4"
+     style="stroke-width:4.078;stroke-dasharray:none" />
   <circle
      cx="206.91771"
      cy="113.45486"
@@ -110,5 +112,6 @@
      stroke-width="4.5"
      filter="url(#glow)"
      id="rect5"
-     transform="matrix(1.6694314,0,0,1.6694314,-94.342123,-26.777381)" />
+     transform="matrix(1.6694314,0,0,1.6694314,-94.342123,-26.777381)"
+     style="stroke-width:3.60122614;stroke-dasharray:none" />
 </svg>

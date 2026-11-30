@@ -29,7 +29,7 @@
      inkscape:window-x="0"
      inkscape:window-y="0"
      inkscape:window-maximized="1"
-     inkscape:current-layer="svg12">
+     inkscape:current-layer="g9">
     <inkscape:grid
        id="grid13"
        units="px"
@@ -126,32 +126,32 @@
      stroke-linecap="round"
      id="g9"
      transform="matrix(1.3642244,0,0,1.3642244,-60.84488,-65.06435)"
-     style="fill:#b3f9ce;fill-opacity:0">
+     style="fill:#b3f9ce;fill-opacity:0;stroke-width:3.70686817;stroke-dasharray:none">
     <path
        d="m 196,136 -5,-56 q 9,-9 18,0 l -5,56 q -4,6 -8,0 z"
        transform="rotate(36,200,150)"
        id="path5"
-       style="fill:#b3f9ce;fill-opacity:0" />
+       style="fill:#b3f9ce;fill-opacity:0;stroke-width:2.24083369;stroke-dasharray:none" />
     <path
        d="m 196,136 -5,-56 q 9,-9 18,0 l -5,56 q -4,6 -8,0 z"
        transform="rotate(108,200,150)"
        id="path6"
-       style="fill:#b3f9ce;fill-opacity:0" />
+       style="fill:#b3f9ce;fill-opacity:0;stroke-width:2.24083369;stroke-dasharray:none" />
     <path
        d="m 196,136 -5,-56 q 9,-9 18,0 l -5,56 q -4,6 -8,0 z"
        transform="rotate(180,200,150)"
        id="path7"
-       style="fill:#b3f9ce;fill-opacity:0" />
+       style="fill:#b3f9ce;fill-opacity:0;stroke-width:2.24083369;stroke-dasharray:none" />
     <path
        d="m 196,136 -5,-56 q 9,-9 18,0 l -5,56 q -4,6 -8,0 z"
        transform="rotate(-108,200,150)"
        id="path8"
-       style="fill:#b3f9ce;fill-opacity:0" />
+       style="fill:#b3f9ce;fill-opacity:0;stroke-width:2.24083369;stroke-dasharray:none" />
     <path
        d="m 196,136 -5,-56 q 9,-9 18,0 l -5,56 q -4,6 -8,0 z"
        transform="rotate(-36,200,150)"
        id="path9"
-       style="fill:#b3f9ce;fill-opacity:0" />
+       style="fill:#b3f9ce;fill-opacity:0;stroke-width:2.24083369;stroke-dasharray:none" />
   </g>
   <circle
      cx="188"
@@ -162,5 +162,5 @@
      filter="url(#glow)"
      id="circle12"
      transform="matrix(3.4105362,0,0,3.4105329,-429.44158,-296.74661)"
-     style="mix-blend-mode:normal;fill:#5bc5b1;fill-opacity:1;stroke:#5dc6b2;stroke-opacity:1;filter:url(#glow)" />
+     style="mix-blend-mode:normal;fill:#5bc5b1;fill-opacity:0.70085567;stroke:#5dc6b2;stroke-opacity:1;filter:url(#glow)" />
 </svg>

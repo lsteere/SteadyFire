@@ -21,7 +21,7 @@
      inkscape:pagecheckerboard="0"
      inkscape:deskcolor="#d1d1d1"
      inkscape:zoom="3.99"
-     inkscape:cx="180.45113"
+     inkscape:cx="180.32581"
      inkscape:cy="129.32331"
      inkscape:window-width="2560"
      inkscape:window-height="1026"
@@ -83,7 +83,7 @@
      stroke="#5dc6b2"
      stroke-width="5"
      id="circle4"
-     style="stroke:#5dc6b2;stroke-opacity:1;fill:#b3f9ce;fill-opacity:0" />
+     style="stroke:#5dc6b2;stroke-opacity:1;fill:#b3f9ce;fill-opacity:0;stroke-width:3;stroke-dasharray:none" />
   <!-- Raised button -->
   <!-- Press mark -->
   <circle
