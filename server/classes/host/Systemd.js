@@ -86,19 +86,34 @@ export function parseMainPid(stdout) {
  * systemd tell which unit sent it after it exits (the unit's NotifyAccess=all).
  * One short child process every 30 seconds.
  *
+ * ★★ NO OTHER CHILD MAY SEE NOTIFY_SOCKET, so it is taken out of the process
+ * environment here, first thing, and handed to systemd-notify alone.
+ * NotifyAccess=all makes systemd believe ANY process in the unit, and
+ * `bluetoothctl` (BlueZ's shell) sends STOPPING=1 as it exits whenever it finds
+ * the socket. The health check runs `bluetoothctl show`, so on prd
+ * (2026-11-29, v0.11.0) systemd took every health check for the server saying
+ * it was stopping, waited 90 seconds for an exit that never came, and killed it
+ * — a restart every two and a half minutes. Done even when there is no
+ * watchdog, since no child of ours has any business with the socket.
+ *
  * @param {object} app
  */
 export function startWatchdog(app) {
-    const usec = Number(process.env.WATCHDOG_USEC);
-    if (!(usec > 0)) return;
-    // WATCHDOG_PID names the process systemd meant; a child that inherited the
-    // environment must not beat for it.
-    const pid = Number(process.env.WATCHDOG_PID);
+    const notify_socket = process.env.NOTIFY_SOCKET;
+    const usec          = Number(process.env.WATCHDOG_USEC);
+    const pid           = Number(process.env.WATCHDOG_PID);
+    delete process.env.NOTIFY_SOCKET;
+    delete process.env.WATCHDOG_USEC;
+    delete process.env.WATCHDOG_PID;
+
+    if (!notify_socket || !(usec > 0)) return;
+    // WATCHDOG_PID names the process systemd meant.
     if (pid > 0 && pid !== process.pid) return;
 
     const interval_ms = Math.max(1000, Math.floor(usec / 1000 / 4));
+    const Options_    = { timeout: interval_ms, env: { ...process.env, NOTIFY_SOCKET: notify_socket } };
     let warned = false;
-    const beat = () => execFile('systemd-notify', ['WATCHDOG=1'], { timeout: interval_ms }, error => {
+    const beat = () => execFile('systemd-notify', ['WATCHDOG=1'], Options_, error => {
         // Once: a beat that fails every time is one fault, and the restart that
         // follows when they all fail is what the log line explains.
         if (!error || warned) return;
