@@ -26,8 +26,19 @@
 // On the health check because a dongle unplugged and plugged back comes back
 // under a new number while the server runs, and nothing else would notice
 // until the next reboot. ⚠ Deliberately NOT before a protocol's first connect
-// in Server.js: a reopen there would fail that connect, and the boot sync it
-// awaits is what override holds are restored from.
+// in Server.js: listing the radios needs bluetoothd, which may not be up yet,
+// and the boot sync that connect awaits is what override holds are restored from.
+//
+// ★★ A NEW RADIO, OR THE RADIO SWITCHED ON, IS TAKEN BY A RESTART
+// (restartForBluetooth), never by letting go of the radio and taking it again
+// inside the running server. The Bluetooth library is loaded once per process:
+// noble reads its hci number when it is first loaded, so taking the radio again
+// in process kept pairing on the OLD radio. And its socket
+// (@stoprocent/bluetooth-hci-socket 2.3.0) keeps the descriptor number it has
+// already closed, so starting it again reads whatever that number names next.
+// On prd (2026-11-29) that was the netlink socket Node's network-interface
+// lookup was waiting on. The main thread waited forever and the house was down
+// until someone restarted it. Only a new process gets a new library.
 // ============================================================================
 
 import { listAdapters, findAdapter, resolveAdapterChoice } from './Bluetooth.js';
@@ -39,11 +50,37 @@ export function bluetoothConsumers(App) {
 }
 
 /**
- * A person chose a radio. Stage it, keep it, reopen every protocol that pairs
- * over Bluetooth onto it. Always reopens, even when the number is unchanged: a
- * person pressing Apply after a reopen that failed must get one this time.
+ * Does a protocol have the radio open in this process? Then switching the radio
+ * on underneath it is what hangs the server, and a restart has to do it.
+ */
+export async function bluetoothHeld(App) {
+    for (const Consumer of bluetoothConsumers(App)) {
+        if (await Consumer.bluetoothAdapterInUse() !== null) return true;
+    }
+    return false;
+}
+
+/**
+ * Restart so every protocol pairing over Bluetooth takes the radio fresh — the
+ * only way it can (see the header). `before_exit` runs once the server has
+ * shut down and the library has let go of the radio.
+ *
+ * @param {string}        why          for the log line
+ * @param {Function|null} before_exit
+ */
+export async function restartForBluetooth(App, why, before_exit = null) {
+    log(App, 'WARN', 'BluetoothChoice', `${why} — restarting the server to use it`);
+    await App.Config.restart({ before_exit });
+}
+
+/**
+ * A person chose a radio. Stage it, keep it, restart so every protocol that
+ * pairs over Bluetooth takes it. Always restarts, even when the number is
+ * unchanged: a person pressing Apply after one that failed must get one this
+ * time.
  *
  * @param {string} address  the radio's address, as listAdapters() reports it
+ * @returns {Promise<boolean>} whether the server is restarting
  */
 export async function chooseBluetoothAdapter(App, address) {
     const adapters = await listAdapters();
@@ -58,7 +95,9 @@ export async function chooseBluetoothAdapter(App, address) {
     const Consumers_ = bluetoothConsumers(App);
     for (const Consumer of Consumers_) await Consumer.prepareBluetoothAdapter(Adapter_.hci_id);
     await App.Config.write({ bluetooth_adapter: Adapter_.address });
-    for (const Consumer of Consumers_) await Consumer.reopenBluetooth();
+    if (Consumers_.length === 0) return false;
+    await restartForBluetooth(App, `${Adapter_.name} (${Adapter_.address}) chosen for pairing`);
+    return true;
 }
 
 /**
@@ -94,11 +133,16 @@ export async function reconcileBluetoothChoice(App) {
             }
         }
 
+        // Each is told first and one restart covers them all. The number is
+        // stored, so the restarted server opens the new radio and its first
+        // pass finds nothing to change.
+        let changed = false;
         for (const Consumer of Consumers_) {
-            if (!await Consumer.prepareBluetoothAdapter(Adapter_.hci_id)) continue;
-            log(App, 'INFO', 'BluetoothChoice',
-                `${Consumer.protocol} now pairs through ${Adapter_.name}${Adapter_.address ? ` (${Adapter_.address})` : ''} — reopening it`);
-            await Consumer.reopenBluetooth();
+            if (await Consumer.prepareBluetoothAdapter(Adapter_.hci_id)) changed = true;
+        }
+        if (changed) {
+            await restartForBluetooth(App,
+                `Pairing now goes through ${Adapter_.name}${Adapter_.address ? ` (${Adapter_.address})` : ''}`);
         }
     } catch (err) {
         log(App, 'WARN', 'BluetoothChoice', 'Could not apply the chosen Bluetooth adapter', err);

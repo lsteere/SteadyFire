@@ -613,11 +613,14 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
     // ---- Save handlers ------------------------------------------------------
 
     // Switch the pairing radio on. The answer is the radio read back, so a
-    // request BlueZ took and did not act on says so instead of "done".
+    // request BlueZ took and did not act on says so instead of "done" — or,
+    // while Matter has the radio open, that the server is restarting to switch
+    // it on, which the health check after the restart reads back.
     async function turnBtOn() {
         setBtPowering(true); setBtError(''); setBtPermErr(false);
         try {
             const r = await send(COMMANDS.SYSTEM_BT_POWER_ON);
+            if (r?.restarting) { showToast?.(t('serverconfig.bt_on_restarting')); return; }
             if (!r?.powered) { setBtError(t('serverconfig.bt_still_off')); return; }
             // The gap list is the health check's, which runs on its own clock;
             // the radio was just read back on, so this card stops saying off.
@@ -636,8 +639,9 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
     async function saveBtAdapter() {
         setBtSaving(true); setBtError(''); setBtPermErr(false);
         try {
-            await send(COMMANDS.SYSTEM_SET_BT_ADAPTER, { adapter: btAdapter });
+            const r = await send(COMMANDS.SYSTEM_SET_BT_ADAPTER, { adapter: btAdapter });
             setConfigRef(prev => ({ ...prev, bluetooth_adapter: btAdapter }));
+            if (r?.restarting) showToast?.(t('matter.restarting'));
         } catch (e) {
             if (e.message === 'PERMISSION_DENIED') {
                 setBtPermErr(true);

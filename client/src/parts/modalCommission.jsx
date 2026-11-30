@@ -173,7 +173,11 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
         setPowering(true);
         try {
             const r = await send(COMMANDS.SYSTEM_BT_POWER_ON);
-            if (r?.powered) setRadioOn(true);
+            if (r?.restarting) {
+                setRadioOn(true);
+                setStatusMsg(t('serverconfig.bt_on_restarting')); setStatusType('success');
+            }
+            else if (r?.powered) setRadioOn(true);
             else { setStatusMsg(t('serverconfig.bt_still_off')); setStatusType('error'); }
         } catch (err) {
             setStatusMsg(t('commission.failed', { error: err.message }));

@@ -2688,12 +2688,6 @@ export class MatterAdapter extends ProtocolAdapter {
         return true;
     }
 
-    // Reads the Bluetooth setting again by reopening the library.
-    async reopenBluetooth() {
-        await this.disconnect();
-        await this.connect();
-    }
-
     sudoCommands() {
         return [];
     }

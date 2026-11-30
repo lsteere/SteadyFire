@@ -2,9 +2,10 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// SYSTEMD — reading facts back out of the units we install
+// SYSTEMD — reading facts back out of the units we install, and the heartbeat
 // ============================================================================
-// Deployment questions with systemd answers, asked the same way every time.
+// Deployment questions with systemd answers, asked the same way every time,
+// and the one thing the server tells systemd: that it is still alive.
 // Nothing here knows which units exist or what their settings mean; callers
 // name the unit and interpret the value. That is what keeps this out of the
 // protocol adapters' way while still being one implementation.
@@ -21,8 +22,9 @@
 // import made it untestable there.
 // ============================================================================
 
-import { exec }      from 'child_process';
-import { promisify } from 'util';
+import { exec, execFile } from 'child_process';
+import { promisify }       from 'util';
+import { log }             from '../../../shared/Utils.js';
 
 const execAsync = promisify(exec);
 
@@ -66,4 +68,45 @@ export async function clockSynced({ timeout_ms = 4000 } = {}) {
 export function parseMainPid(stdout) {
     const pid = parseInt(String(stdout ?? '').trim(), 10);
     return Number.isInteger(pid) && pid > 0 ? pid : null;
+}
+
+/**
+ * Send systemd's watchdog heartbeat from the main thread for as long as the
+ * process lives. A no-op unless the unit asks for one (WatchdogSec= sets
+ * WATCHDOG_USEC), so a bare `node Server.js` and an older unit are untouched.
+ *
+ * ★ The heartbeat is a TIMER ON THE MAIN THREAD, and that is the whole point:
+ * a main thread that is stuck cannot fire it, so the beats stop and systemd
+ * restarts the server. A heartbeat from a worker or a native thread would
+ * keep a hung server looking alive.
+ *
+ * ★ `systemd-notify`, not a socket of our own: the notify socket is a unix
+ * DATAGRAM socket, which Node cannot open without a native addon. Without
+ * --no-block it waits until systemd has taken the message, which is what lets
+ * systemd tell which unit sent it after it exits (the unit's NotifyAccess=all).
+ * One short child process every 30 seconds.
+ *
+ * @param {object} app
+ */
+export function startWatchdog(app) {
+    const usec = Number(process.env.WATCHDOG_USEC);
+    if (!(usec > 0)) return;
+    // WATCHDOG_PID names the process systemd meant; a child that inherited the
+    // environment must not beat for it.
+    const pid = Number(process.env.WATCHDOG_PID);
+    if (pid > 0 && pid !== process.pid) return;
+
+    const interval_ms = Math.max(1000, Math.floor(usec / 1000 / 4));
+    let warned = false;
+    const beat = () => execFile('systemd-notify', ['WATCHDOG=1'], { timeout: interval_ms }, error => {
+        // Once: a beat that fails every time is one fault, and the restart that
+        // follows when they all fail is what the log line explains.
+        if (!error || warned) return;
+        warned = true;
+        log(app, 'WARN', 'Systemd', `Watchdog heartbeat failed: ${error.message}`);
+    });
+
+    beat();
+    setInterval(beat, interval_ms).unref();
+    log(app, 'INFO', 'Systemd', `Watchdog heartbeat every ${Math.round(interval_ms / 1000)}s (systemd restarts the server after ${Math.round(usec / 1e6)}s without one)`);
 }

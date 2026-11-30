@@ -43,6 +43,7 @@ import { unitProperty } from './Systemd.js';
 const _SYSTEMCTL = '/usr/bin/systemctl';
 const _NMCLI     = '/usr/bin/nmcli';
 const _RFKILL    = '/usr/sbin/rfkill';
+const _BT_UNBLOCK = `${_RFKILL} unblock bluetooth`;
 const _IP        = '/usr/sbin/ip';
 
 // Between taking a WiFi adapter down and bringing it back up — long enough for
@@ -129,7 +130,7 @@ export const PRIVILEGED_COMMANDS = [
     _WIFI_SCAN,
     `${_IP} link set * down`,
     `${_IP} link set * up`,
-    `${_RFKILL} unblock bluetooth`,
+    _BT_UNBLOCK,
 ];
 
 export function sudoersRule(os_user, extra = []) {
@@ -484,7 +485,16 @@ export class Host {
      * Bluetooth.powerOn.
      */
     async unblockBluetooth() {
-        await this.runPrivileged(`${_RFKILL} unblock bluetooth`);
+        await this.runPrivileged(_BT_UNBLOCK);
+    }
+
+    /**
+     * Throw PERMISSION_DENIED if sudoers rules the unblock out, without running
+     * it — for the caller that has to run it after it has answered (a restart's
+     * before_exit). Only this NO can be trusted; see _power.
+     */
+    async requireBluetoothUnblock() {
+        await this._requirePermission(_BT_UNBLOCK);
     }
 
     /**

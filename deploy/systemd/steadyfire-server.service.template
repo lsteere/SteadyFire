@@ -53,6 +53,20 @@ RestartSec=5
 # distinction: 0 = "bring me back", 69/78 = "I cannot start until a human
 # changes something". Anything else is a crash and is still retried.
 RestartPreventExitStatus=69 78
+# ★★ A HUNG SERVER IS RESTARTED. `Restart=` acts only on a process that exits,
+# and a hung one never does: on prd (2026-11-29) the main thread waited
+# forever on a netlink reply the Bluetooth library's reader thread had taken,
+# and the house was down until someone restarted it by hand. The server sends
+# a heartbeat from its main thread (Systemd.startWatchdog), so a main thread
+# that stops stops the heartbeat, and systemd kills it and `Restart=always`
+# brings it back.
+#
+# NotifyAccess=all because the heartbeat comes from a `systemd-notify` the
+# server runs, not from the server's own pid. 120s is far above the longest
+# block the server has on purpose (a boot's migrations, ~3s on prd); the
+# heartbeat goes every quarter of it.
+WatchdogSec=120
+NotifyAccess=all
 
 [Install]
 WantedBy=multi-user.target

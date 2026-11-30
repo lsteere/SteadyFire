@@ -68,8 +68,7 @@
 // Bluetooth interface -- IF this protocol pairs over the host's radio:
 //   pairs_over_bluetooth                       does it use the radio at all
 //   bluetoothAdapterInUse()                    the hci number it uses now
-//   prepareBluetoothAdapter(hci_id)            use this one from now on
-//   reopenBluetooth()                          let go of the radio and take it again
+//   prepareBluetoothAdapter(hci_id)            use this one from the next start on
 //
 // Host interface:
 //   sudoCommands()                             root commands it runs (the sudoers rule)
@@ -789,11 +788,13 @@ export class ProtocolAdapter {
     // ========================================================================
     // The radio is the host's (host/Bluetooth.js) and the choice of it is the
     // house's (host/BluetoothChoice.js); a protocol that pairs over it is told
-    // which one, by hci number, and asked to take it again when it changes.
+    // which one, by hci number, and takes it when the server next starts — a
+    // change restarts the server (BluetoothChoice.restartForBluetooth), because
+    // the radio cannot safely be taken again inside a running one.
 
     /**
      * Does this protocol pair over the host's Bluetooth radio? Only one that
-     * does is handed the chosen radio, or reopened when it is switched on.
+     * does is handed the chosen radio.
      *
      * @returns {boolean}
      */
@@ -811,9 +812,9 @@ export class ProtocolAdapter {
     }
 
     /**
-     * Pair through this radio from now on. True when that is a change — the
-     * caller then reopens it (reopenBluetooth), since it takes effect only
-     * when the radio is taken again.
+     * Pair through this radio from the next start on: KEEP the number, since a
+     * restarted server reads it back. True when that is a change — the caller
+     * then restarts the server, the only place it takes effect.
      *
      * @param {number} hci_id
      * @returns {Promise<boolean>}
@@ -821,12 +822,6 @@ export class ProtocolAdapter {
     async prepareBluetoothAdapter(hci_id) {
         return false;
     }
-
-    /**
-     * Let go of the radio and take it again: after a new choice, or after the
-     * radio was switched back on underneath it.
-     */
-    async reopenBluetooth() {}
 
     // ========================================================================
     // HOST
