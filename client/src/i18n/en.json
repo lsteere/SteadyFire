@@ -1311,6 +1311,7 @@
   "monitor.section_offline": "Offline",
   "monitor.section_broken": "Broken",
   "monitor.section_disabled": "Disabled",
+  "monitor.count_at_level": "{count} · {level}",
   "monitor.all_clear": "Nothing offline, broken or switched off",
   "monitor.gap_no_tooling": "Bluetooth tools missing — install bluez",
   "monitor.gap_no_radio": "No Bluetooth adapter on this server",

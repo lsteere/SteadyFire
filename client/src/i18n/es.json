@@ -1312,6 +1312,7 @@
   "monitor.section_offline": "Desconectado",
   "monitor.section_broken": "Averiado",
   "monitor.section_disabled": "Desactivado",
+  "monitor.count_at_level": "{count} · {level}",
   "monitor.all_clear": "Nada desconectado, averiado ni apagado",
   "monitor.gap_no_tooling": "Faltan herramientas de Bluetooth — instala bluez",
   "monitor.gap_no_radio": "No hay adaptador Bluetooth en este servidor",

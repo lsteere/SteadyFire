@@ -269,6 +269,12 @@
     --severity-1-pip:    var(--palette-gray-400);
     --severity-2-pip:    var(--palette-amber);
     --severity-3-pip:    var(--palette-red-dark);
+    /* Ink for a NUMBER drawn on a pip-coloured fill (the Service Status pills).
+       The pips were made as dots; white on amber or mid-gray does not read, so
+       dark ink until the red, where dark stops reading. */
+    --severity-1-ink:    var(--palette-gray-900);
+    --severity-2-ink:    var(--palette-gray-900);
+    --severity-3-ink:    var(--palette-white);
 
     /* ── Reading tags (design/Ranges_Design.md §1.4) ──────────────────────
        A tag is a reading shown as a small filled chip: a calculated reading on
@@ -1775,9 +1781,9 @@ h1 img {
    to a valid level 2 — the bug was invisible to inspection and survived several
    rounds of "it's still wrong". Fallbacks here are `currentColor`/`transparent`:
    plainly "unset" rather than plausibly "level 2". */
-[data-severity="1"] { --severity-color: var(--severity-1-pip); }
-[data-severity="2"] { --severity-color: var(--severity-2-pip); }
-[data-severity="3"] { --severity-color: var(--severity-3-pip); }
+[data-severity="1"] { --severity-color: var(--severity-1-pip); --severity-ink: var(--severity-1-ink); }
+[data-severity="2"] { --severity-color: var(--severity-2-pip); --severity-ink: var(--severity-2-ink); }
+[data-severity="3"] { --severity-color: var(--severity-3-pip); --severity-ink: var(--severity-3-ink); }
 
 /* Level 0 is "Ignore" and its pip is `transparent` — a real value that would
    paint text invisible, so it must not flow into anything that colors INK.
@@ -3403,7 +3409,8 @@ button.badge-warning { font-family: inherit; cursor: pointer; }
 
 /* ── Member-count badge on a group-of-services card icon ── */
 /* Inline count pill shown after a name (todo cards, location cards, and the
-   three readings on the System Monitor's Service Status card).
+   three readings on the System Monitor's Service Status card, which level it
+   — see .count-badge[data-severity] below).
 
    ★ Its two colors are TOKENS, not the literals they were, because something
    else now has to match them: the direct-disable pip in the inventory below
@@ -3426,13 +3433,16 @@ button.badge-warning { font-family: inherit; cursor: pointer; }
     align-items: center;
     justify-content: center;
 }
-/* A count that is itself a fault — the Service Status card's offline, broken
-   and disabled readings above zero. The --danger pair .btn-danger already
-   proves readable in both themes; the number carries the meaning, so hue is
-   never the only cue. */
-.count-badge--error {
-    background: var(--danger);
-    color: var(--text-on-accent);
+/* A count levelled by what it counts — the Service Status card's offline,
+   broken and disabled pills, one per level, on its summary line and on its
+   expanded section headings. The pill OWNS its level (nothing
+   around it carries one), so the attribute sits on the pill itself. Colour is
+   never the only cue: the pills stand worst first and carry the level in words
+   as their tooltip (SummaryPart). Below level 1 the attribute is omitted and the
+   plain pill above applies. */
+.count-badge[data-severity] {
+    background: var(--severity-color);
+    color: var(--severity-ink);
 }
 
 /* ============================================================

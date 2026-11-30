@@ -112,9 +112,9 @@
 
 import { useState, useEffect, Fragment } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
-import { SITUATIONS, severityOf, levelOfResponse } from '../../../shared/Severity.js';
+import { SITUATIONS } from '../../../shared/Severity.js';
 import { isBleGap } from '../../../shared/CommissionReadiness.js';
-import { brokenRowPresentation } from './_rowInventory.js';
+import { brokenRowPresentation, inventoryLevel, responseOfLevel } from './_rowInventory.js';
 import { subsystemNeedsAttention, inventoryNeedsAttention, firmwareNeedsAttention } from './monitorVisibility.js';
 import { hasSubsystemRoute } from '../utils/subsystemRoutes.js';
 import { subsystemName } from '../utils/labels.js';
@@ -434,8 +434,8 @@ export default function SubsystemStatusStrip({
 
                        The pip is the same .count-badge the location cards use for
                        their device counts — one visual grammar for "how many are
-                       in here" across the app. Above zero it takes the error
-                       scheme (.count-badge--error, see SummaryPart).
+                       in here" across the app. Above zero it wears the LEVEL of
+                       what it counts, one pill per level (see SummaryPart).
 
                        `wrap` is the narrow-phone escape hatch only. inline-flex
                        defaults to nowrap, which would push the third reading off
@@ -443,9 +443,9 @@ export default function SubsystemStatusStrip({
                        must never scroll sideways. */
                     summary={
                         <span className="row-inline gap-lg wrap">
-                            <SummaryPart label={t('monitor.section_offline')}  count={inventory.offline?.count} />
-                            <SummaryPart label={t('monitor.section_broken')}   count={inventory.broken?.count} />
-                            <SummaryPart label={t('monitor.section_disabled')} count={inventory.disabled?.count} />
+                            <SummaryPart section="offline"  label={t('monitor.section_offline')}  reading={inventory.offline}  forDevice={severityOfDevice} t={t} />
+                            <SummaryPart section="broken"   label={t('monitor.section_broken')}   reading={inventory.broken}   forDevice={severityOfDevice} t={t} />
+                            <SummaryPart section="disabled" label={t('monitor.section_disabled')} reading={inventory.disabled} forDevice={severityOfDevice} t={t} />
                         </span>
                     }
                 >
@@ -553,18 +553,64 @@ function SubsystemPip({ Row_, name, onOpenSubsystem, user, t }) {
     );
 }
 
-// One labelled number on the summary line. Rendered even at zero — see the file
-// header on why the line keeps its shape.
-// Above zero the pill wears the error scheme (user, 2026-11-28): each of the
-// three is something that is not working as set up.
-function SummaryPart({ label, count }) {
-    const n = count ?? 0;
+// One labelled reading on the summary line. Rendered even at zero — see the file
+// header on why the line keeps its shape. Its pills are levelled from the facts
+// the server tallied, through inventoryLevel — the rule the rows under it use —
+// so the line and the expanded card cannot disagree.
+function SummaryPart({ section, label, reading, forDevice, t }) {
+    const total = reading?.count ?? 0;
+    // A single unlevelled pill for zero, or for a server too old to send `tally`.
+    const pills = total === 0 || !Array.isArray(reading?.tally)
+        ? [{ level: null, count: total }]
+        : pillsByLevel(reading.tally.map(entry => ({
+              level: inventoryLevel(section, entry, forDevice),
+              count: entry.count,
+          })));
     return (
         <span className="row-inline gap-xs">
             <span>{label}</span>
-            <span className={n > 0 ? 'count-badge count-badge--error' : 'count-badge'}>{n}</span>
+            <LevelPills pills={pills} t={t} />
         </span>
     );
+}
+
+// [{ level, count }] → one entry per level, counts summed, worst first.
+function pillsByLevel(entries) {
+    const byLevel = new Map();
+    for (const { level, count } of entries) {
+        byLevel.set(level, (byLevel.get(level) ?? 0) + count);
+    }
+    return [...byLevel.entries()]
+        .sort(([a], [b]) => b - a)
+        .map(([level, count]) => ({ level, count }));
+}
+
+// The count pills of the Service Status card — on its summary line and on each
+// section heading of the expanded card. ONE PILL PER LEVEL (user, 2026-11-29;
+// was one pill in the error scheme): a switched-off porch lamp and an offline
+// freezer are not the same news.
+//
+// ★ COLOUR IS NEVER THE ONLY CUE (the owner is red/green colour impaired): the
+// pills stand in a fixed order, WORST FIRST, and each carries its level in words
+// ("2 · Notify me") as its tooltip and accessible name. A level-0 pill (Ignore)
+// is the plain pill, the same as a zero, because Ignore means "don't even
+// colour it".
+function LevelPills({ pills, t }) {
+    return pills.map(({ level, count }) => {
+        const response = level === null ? null : responseOfLevel(level);
+        const words = response
+            ? t('monitor.count_at_level', { count, level: t(`response.${response}_label`) })
+            : undefined;
+        return (
+            <span key={level ?? 'none'}
+                  className="count-badge"
+                  data-severity={level > 0 ? level : undefined}
+                  title={words}
+                  aria-label={words}>
+                {count}
+            </span>
+        );
+    });
 }
 
 // Situation → the sub-heading that says what is wrong with a broken record. The
@@ -595,10 +641,7 @@ function InventoryDetail({ detail, severityOfDevice, onOpenCid, onOpenFix, t }) 
             rows:  detail.offline.map(row => ({
                 ...row,
                 group: null,
-                // Resolved through the shared resolver from the importance the
-                // server shipped as a FACT, so a device reads the same level here
-                // as it does on its own card.
-                severity: severityOfDevice({ status: 2, importance: row.importance }).level,
+                severity: inventoryLevel('offline', row, severityOfDevice),
             })),
         },
         {
@@ -610,14 +653,7 @@ function InventoryDetail({ detail, severityOfDevice, onOpenCid, onOpenFix, t }) 
                 // They are one decision: a heading must never promise a fix the
                 // click does not deliver.
                 ...brokenRowPresentation(row, t, SITUATION_KEY),
-                // Resolved through the SHARED resolver from the two facts the
-                // server shipped — the situation and the response the record
-                // inherited from whatever broke it. Deliberately not
-                // levelOfResponse() directly: that happened to give the same
-                // answer, but it re-implemented the last step of severityOf() and
-                // would have silently disagreed with the cards the next time the
-                // model moved. It already had, once — see CONFIGURABLE_SITUATIONS.
-                severity: severityOf([row.situation], row.importance).level,
+                severity: inventoryLevel('broken', row, severityOfDevice),
             })),
         },
         {
@@ -634,21 +670,9 @@ function InventoryDetail({ detail, severityOfDevice, onOpenCid, onOpenFix, t }) 
                 group: row.level === LEVEL_RECORD
                     ? t(`monitor.fn_${row.function}`)
                     : `${t(`monitor.fn_${row.function}`)} · ${t(`monitor.lvl_${row.level}`)}`,
-                // ★ Read from the RESPONSE the server shipped, on the same ramp as
-                // the two sections above — a switched-off freezer must not look
-                // like a switched-off porch lamp in a list where every row is the
-                // same kind of true.
-                //
-                // levelOfResponse and not severityOf, and this is the one place
-                // that distinction is deliberate rather than the shortcut the
-                // Broken rows warn against: severityOf answers "how bad is what is
-                // WRONG here", and nothing is wrong here. A switched-off device
-                // reports no situation at all — by design, so that switching one
-                // off to stop it alarming cannot produce the alarm — which makes
-                // severityOf structurally incapable of levelling this list. The
-                // question these rows ask is how much it matters that this is off,
-                // and a response IS that answer.
-                severity: levelOfResponse(row.importance),
+                // Every section levels its rows through inventoryLevel — see
+                // _rowInventory.js for why this one reads the response directly.
+                severity: inventoryLevel('disabled', row, severityOfDevice),
                 // What this one switch silenced, indented beneath it — a device's
                 // services, a watch's own When and Run rows. The indent IS the
                 // explanation, so nothing here restates "off because the device
@@ -660,7 +684,7 @@ function InventoryDetail({ detail, severityOfDevice, onOpenCid, onOpenFix, t }) 
                 children: (row.children ?? []).map(child => ({
                     ...child,
                     label:    child.label || t(`monitor.lvl_${child.level}`),
-                    severity: levelOfResponse(child.importance),
+                    severity: inventoryLevel('disabled', child, severityOfDevice),
                 })),
             })),
         },
@@ -745,7 +769,10 @@ function InventorySection({ title, rows, onOpenCid, onOpenFix, t }) {
         <div className="monitor-inventory-section">
             <div className="monitor-inventory-head row-inline gap-xs">
                 <span>{title}</span>
-                <span className="count-badge">{rows.length}</span>
+                {/* The same pills as the summary line, levelled from the rows
+                    themselves — top-level rows only, which is what the count
+                    has always been (a child is part of its parent's row). */}
+                <LevelPills pills={pillsByLevel(rows.map(row => ({ level: row.severity, count: 1 })))} t={t} />
             </div>
 
             {keys.map(key => (

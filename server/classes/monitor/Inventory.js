@@ -16,7 +16,7 @@
 // alarmed about. Splitting them across three call sites is how the offline
 // count and Home's Current Issues came to disagree about Ignore devices.
 //
-//   inventoryCounts   the summary line — three numbers, on the SYSTEM_STATUS poll
+//   inventoryCounts   the summary line — three numbers, split by importance, on the SYSTEM_STATUS poll
 //   inventoryList     the expansion — every row, on demand only
 //
 // Counts and rows come from ONE read (`_read`) so the number on the line can
@@ -493,22 +493,46 @@ async function _read(App) {
 }
 
 /**
- * The summary line: three numbers, plus the acknowledged subset of the offline
- * one. Rides SYSTEM_STATUS, which the strip already polls every 12s.
+ * The summary line: three numbers, each split by the FACTS its level is read
+ * from. Rides SYSTEM_STATUS, which the strip already polls every 12s.
  *
  * The DETAIL is deliberately not here — it is fetched on expand. A list of every
  * switched-off record has no business on a 12s loop.
  *
- * @returns {Promise<{offline: {count: number}, broken: {count: number}, disabled: {count: number}}>}
+ * ★ `tally` carries facts, never levels — the same contract as the rows. The
+ * client turns each entry into a level with the very rule it uses for a detail
+ * row (_rowInventory.js `inventoryLevel`), so the pills on the summary line
+ * cannot disagree with the rows under them. A tally entry carries the row's own
+ * field names for that reason: one function reads both.
+ *   offline, disabled   { importance, count }
+ *   broken              { situation, importance, count }
+ *
+ * @returns {Promise<{offline: {count: number, tally: object[]}, broken: {count: number, tally: object[]}, disabled: {count: number, tally: object[]}}>}
  */
 export async function inventoryCounts(App) {
     const { offline, broken, disabled } = await _read(App);
 
     return {
-        offline:  { count: offline.length },
-        broken:   { count: broken.length },
-        disabled: { count: disabled.length },
+        offline:  { count: offline.length,  tally: _tally(offline,  ['importance']) },
+        broken:   { count: broken.length,   tally: _tally(broken,   ['situation', 'importance']) },
+        disabled: { count: disabled.length, tally: _tally(disabled, ['importance']) },
     };
+}
+
+// Rows → one entry per distinct combination of `fields`, with how many share it.
+function _tally(rows, fields) {
+    const byKey = new Map();
+    for (const row of rows) {
+        const key = fields.map(f => row[f] ?? '').join('\u0000');
+        let Entry_ = byKey.get(key);
+        if (!Entry_) {
+            Entry_ = { count: 0 };
+            for (const f of fields) Entry_[f] = row[f] ?? null;
+            byKey.set(key, Entry_);
+        }
+        Entry_.count++;
+    }
+    return [...byKey.values()];
 }
 
 /**
