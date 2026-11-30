@@ -64,9 +64,9 @@ export class MatterFirmware {
     }
 
     /**
-     * Fetch the image if it is not already here, and tell the device to come and get
-     * it. Returns once the device has been told: the transfer then runs for minutes
-     * and ends in a reboot.
+     * Fetch the image if it is not already here, and give the consent that lets the
+     * device take it. Returns once the update is queued; the library then tells the
+     * device, and the transfer runs for minutes and ends in a reboot.
      *
      * @param {object} Peer
      * @param {number} version - the version the person chose
