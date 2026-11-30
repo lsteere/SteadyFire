@@ -72,6 +72,7 @@ const _TABLES = {
     special_date:     { kind: 'SHARED', fresh_keys_only: true },   // the user adds dates of their own
     range_:           { kind: 'SHARED', fresh_keys_only: true },   // the user adds Ranges of their own
     range_band:       { kind: 'SHARED', fresh_keys_only: true },
+    sound:            { kind: 'SHARED', fresh_keys_only: true },   // the house records sounds of its own
 };
 
 function _stepChildren(table, rows) {
