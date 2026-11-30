@@ -193,15 +193,20 @@ export default function RangeEditPage({
         setBand(i, { level });
     }
 
-    // Insert a band after band i: it splits band i, taking over band i's old
-    // end, and band i's end is left empty — the cursor goes there, since the
-    // split point is the one number the user has to give.
+    // Insert a band after band i: band i keeps the end it has, the new band
+    // starts there, and the new band's own end is left empty — the cursor goes
+    // there, since it is the one number the user has to give. (Band i used to
+    // hand its end to the new band, which read as the number just typed being
+    // wiped.)
     function insertAfter(i) {
-        setFocusEnd(bands[i].key);
+        const added = bandForm({ name: '', level: bands[i].level }, bands.length);
+        setFocusEnd(added.key);
         setBands(prev => {
-            const level = prev[i].level;
-            const added = bandForm({ name: '', level }, prev.length);
-            return [...prev.slice(0, i + 1), added, ...prev.slice(i + 1)];
+            const next = prev[i + 1];
+            return [...prev.slice(0, i + 1),
+                    { ...added, lower_bound: next.lower_bound },
+                    { ...next,  lower_bound: '' },
+                    ...prev.slice(i + 2)];
         });
     }
     useEffect(() => {
