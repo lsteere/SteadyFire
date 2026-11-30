@@ -344,20 +344,16 @@ export function announceOffline(online, deviceOnline = false, standalone = false
  * the caller shows the reason and skips the confirm dialog entirely.
  *
  * ★ The confirm dialog is not a safe place to explain a refusal. Its copy is
- * "…from the fabric? This cannot be undone." — three claims that are all false
- * for a device we can't unpair, and the user has to read them and press Remove
- * before anything tells them otherwise. A device that can't be removed should
- * never reach that dialog, which is how bridged children already work.
+ * "…from the fabric? This cannot be undone." — claims that are false for a
+ * device that cannot be removed, read before anything says otherwise.
  *
- * Two independent reasons, deliberately not merged into one flag: they have
- * different fixes (remove the bridge vs. remove it in the vendor's app) and so
- * need different sentences.
- *
- *   bridged child → the bridge owns it; it has no pairing of its own.
- *   can_remove    → the adapter says this protocol can't unpair (see
- *                   ProtocolAdapter.can_remove_node). Only an explicit false
- *                   blocks: groups and kits are synthetic rows with no node and
- *                   no protocol, and they delete through their own commands.
+ * Only a BRIDGED CHILD is refused here: the bridge owns it, it has no pairing
+ * of its own, and that never changes. A device paired in a vendor's account
+ * (YoLink) is the SERVER's question, because the answer changes the moment the
+ * vendor drops it: NODE_REMOVE's probe asks the vendor live and refuses
+ * PAIRED_ELSEWHERE before the dialog while the vendor still has it. Answering it
+ * here, from a flag set at the last full sync, kept a device the vendor had
+ * already forgotten unremovable until the server restarted.
  *
  * @param {object} device  - device object (from DEVICE_GET_ALL)
  * @returns {string|null} i18n key for the reason, or null if removable
@@ -365,7 +361,6 @@ export function announceOffline(online, deviceOnline = false, standalone = false
 export function removeBlockReason(device) {
     if (!device) return null;
     if (device.bridge_cid && !device.is_bridge) return 'devices.bridged_child_msg';
-    if (device.node_cid && device.can_remove === false) return 'devices.vendor_paired_msg';
     return null;
 }
 

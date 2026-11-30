@@ -583,29 +583,6 @@ export class DeviceProjection {
         return { services: list, primary: list[0] ?? null };
     }
 
-    /**
-     * Whether a device on this protocol can be unpaired from here — the adapter's
-     * own answer (ProtocolAdapter.can_remove_node), shipped to the client so the
-     * UI never has to know a protocol name to decide what the swipe does.
-     *
-     * An UNREGISTERED protocol answers true, not false. The two are different
-     * failures with different fixes, and false has exactly one meaning: the
-     * adapter says this protocol cannot unpair. A device whose adapter is simply
-     * absent (e.g. Matter disabled) still goes down the remove path and gets the
-     * handler's "No adapter registered" error, rather than being told its device
-     * is paired in some vendor app.
-     *
-     * Shared by getAll() and the single-device assembler in command/Device.js so
-     * both projections carry the same answer.
-     *
-     * @param {string|null} protocol
-     * @returns {boolean}
-     */
-    canRemove(protocol) {
-        const Adapter = protocol ? this.App.adapterFor(protocol) : null;
-        return Adapter ? Adapter.can_remove_node : true;
-    }
-
     // The projection's `mesh_network`, from the adapter's one rule (networkOf):
     // { name, selected, moving, target } — target the chosen network's name,
     // what a Move would put it on.
@@ -707,11 +684,6 @@ export class DeviceProjection {
             // offline situation.
             enabled:              enabledFlag(node?.enabled),
             is_bridge:            dev.is_bridge ? 1 : 0,
-            // A protocol that pairs in its own account cannot remove from here —
-            // unless that account no longer lists it, when there is nothing left
-            // to unpair and removing is forgetting our records (NODE_REMOVE asks
-            // the vendor again before it does).
-            can_remove:           this.canRemove(protocol) || !!this.App.SyncService?.isUnlisted(dev.node_cid),
             // One of the two operands of severity (the other is `status`). Both
             // go out as FACTS — the server never stamps a level, so a policy
             // edit costs a client re-render rather than a rebroadcast.

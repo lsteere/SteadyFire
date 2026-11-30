@@ -1046,6 +1046,9 @@ export const ERRORS = {
     NOT_FOUND:              'NOT_FOUND',
     CONFLICT:               'CONFLICT',
     INVALID_OPERATION:      'INVALID_OPERATION',
+    // Remove refused: the device is still in the vendor account it was paired
+    // in, which would only sync it back (NODE_REMOVE).
+    PAIRED_ELSEWHERE:       'PAIRED_ELSEWHERE',
     FORBIDDEN: 'forbidden',
     // Sign-in refused for a while after repeated failures (LoginThrottle).
     LOGIN_THROTTLED:        'LOGIN_THROTTLED',

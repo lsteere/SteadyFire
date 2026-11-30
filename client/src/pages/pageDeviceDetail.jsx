@@ -788,7 +788,7 @@ export default function ServiceDetailPage({
     // A real device only: groups and kits open pageContainerDetail, which has
     // its own Delete. Delete is withheld by the SAME rule the devices list uses
     // for its slide gesture (removeBlockReason: a bridged child has no pairing
-    // of its own, and a vendor-paired device is unpaired in the vendor's app) —
+    // of its own; a vendor-paired device is the server probe's question) —
     // one rule, read in two places, rather than a second opinion here.
     const canDelete  = !!device && !removeBlockReason(device) && canRun(user, COMMANDS.NODE_REMOVE);
     // All typed services on this real device — the sibling tab strip that

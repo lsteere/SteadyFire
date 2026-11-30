@@ -104,11 +104,11 @@ test('a record NEVER takes its name from how many children it has', () => {
 //
 // ⚠ A GROUP AND A KIT ARE NOT PROJECTIONS OF A `device` ROW. They are device
 // SHAPED so one card renders them, but they have no node and no hardware, so
-// they carry no vendor identity, no battery, no removability — they are a
+// they carry no vendor identity, no battery, no commissioning — they are a
 // smaller object on purpose, and holding them to this shape would mean
 // inventing null hardware facts for things that have none. These two markers
 // are what tells the two apart: neither synthetic builder names either.
-const PROJECTION_MARKERS = ['can_remove:', 'vendor_name:'];
+const PROJECTION_MARKERS = ['date_commissioned:', 'vendor_name:'];
 
 test('exactly ONE function builds the device POJO', () => {
     const offenders = [];

@@ -47,9 +47,10 @@ export function useDeviceSwipe({ send, showToast }) {
     });
 
     const swipeFor = (device) => {
-        // Some devices can't be removed from here at all — a bridged child, or a
-        // protocol that doesn't own its own pairing. Swiping one explains why
-        // instead of walking it through a confirm dialog that would then fail.
+        // A bridged child can't be removed from here at all, so swiping one
+        // explains why instead of opening a confirm dialog that would fail. A
+        // vendor-paired device is refused by the server's probe, before the
+        // dialog, while its vendor still has it.
         const blocked = removeBlockReason(device);
         const isBridgeChild = !!device.bridge_cid && !device.is_bridge;
         return {

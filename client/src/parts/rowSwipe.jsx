@@ -21,8 +21,8 @@
 // `onBlockedDisable` opens the same gutter for a row that has no out-of-service
 // flag to set — the slide tracks, the commit spends itself on an explanation,
 // and the row springs back. Withholding the gesture instead made the row read as
-// broken rather than as an answer, which is the same reason an unremovable
-// device still slides left (pageDevices' removeBlockReason).
+// broken rather than as an answer, which is the same reason a bridged child
+// still slides left (removeBlockReason).
 //
 // A delete waits out the house's cancel window under an UndoBar before it fires
 // (see `undo` in useSwipeRow.js). Pass `undo={false}` when onDelete does not

@@ -163,9 +163,9 @@ export default function DeviceSummary({ device, devices = null, send, locations,
     // from one that is broken — especially now the row has to be held before it
     // will move, so the user has already been told the row IS live. So the slide
     // tracks, and the commit spends itself on an explanation instead of a
-    // deletion. Same shape as an unremovable YoLink device on the header
-    // (pageDevices' removeBlockReason), for the same reason: the answer to "why
-    // didn't that work" belongs on the gesture that asked.
+    // deletion. Same shape as a bridged child on the header (removeBlockReason),
+    // for the same reason: the answer to "why didn't that work" belongs on the
+    // gesture that asked.
     const serviceSwipe = (svc) => (rowGestures?.onToggleService && svc?.endpoint_cid) ? {
         onDelete:  rowGestures.onDeleteServiceBlocked,
         onDisable: isEnabled(svc.enabled) ? () => rowGestures.onToggleService(svc) : undefined,
