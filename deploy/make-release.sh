@@ -16,6 +16,10 @@
 #           package even though npm audit reports a high or critical advisory
 #           (or could not reach the registry). For an advisory with no fixed
 #           version yet — say why in the release notes.
+#   --skip-load-check
+#           package without opening the built client in headless Chromium
+#           (scripts/check-client-loads.mjs) — only for a machine with no
+#           Chromium. A client that does not load is never shipped knowingly.
 #
 # Produces <slug>-<version>.tar.gz (SLUG from deploy/_lib.sh) where <version> comes from
 # server/package.json at the packaged ref. The tarball contains only runtime
@@ -32,10 +36,12 @@ set -euo pipefail
 REF="HEAD"
 OUTDIR=""   # default deferred to releases/<version>/ once VERSION is known
 ALLOW_AUDIT=0
+SKIP_LOAD_CHECK=0
 while [ $# -gt 0 ]; do
     case "$1" in
         -o) OUTDIR="$2"; shift 2 ;;
         --allow-audit) ALLOW_AUDIT=1; shift ;;
+        --skip-load-check) SKIP_LOAD_CHECK=1; shift ;;
         *)  REF="$1";    shift   ;;
     esac
 done
@@ -90,6 +96,20 @@ mkdir -p "$OUTDIR"
 # --- Build the client (ships pre-built; testers never run vite) -------------
 say "Building client..."
 (cd "$STAGE/client" && npm ci --no-audit --no-fund --loglevel=error && npm run build)
+
+# --- Does the built client actually start? ----------------------------------
+# A green build can be a blank page (Vite 8 chunking, 2026-11-29: two shared
+# chunks in an import cycle killed the app before its first render, and the
+# build and tests passed). Not a test — this runs the ARTIFACT being shipped,
+# in a real browser, and it lives in scripts/ (export-ignored) so it does not
+# ship itself. See the script's header for what counts as a failure.
+if [ "$SKIP_LOAD_CHECK" -eq 1 ]; then
+    say "WARNING: packaging without the client load check (--skip-load-check)."
+else
+    say "Opening the built client in headless Chromium..."
+    node "$ROOT/scripts/check-client-loads.mjs" "$STAGE/client/dist" \
+        || fail "The built client does not load (or could not be checked — see above). Fix it, or pass --skip-load-check on a machine with no Chromium."
+fi
 
 # --- Strip the client down to the built bundle ------------------------------
 find "$STAGE/client" -mindepth 1 -maxdepth 1 \
