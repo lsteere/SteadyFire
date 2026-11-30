@@ -1562,7 +1562,7 @@ export class SyncService {
                 }
             }
 
-            // Derive active feature codes from FeatureMap (attribute 65532).
+            // Derive active feature codes from the FeatureMap.
             // Stored on the cluster record so command handlers can filter
             // feature-gated commands without any live DB queries.
             const feature_map_value = Number(Cluster.getFeatureMap() ?? 0);

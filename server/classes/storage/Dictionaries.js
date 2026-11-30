@@ -705,13 +705,9 @@ export class Dictionaries {
             // UNIVERSAL ATTRIBUTE FAN-OUT (attribute_dict only)
             // ================================================================
             // The Matter specification defines five "global" attributes that are
-            // present on EVERY cluster server:
-            //
-            //   65528 - GeneratedCommandList
-            //   65529 - AcceptedCommandList
-            //   65531 - AttributeList
-            //   65532 - FeatureMap
-            //   65533 - ClusterRevision
+            // present on EVERY cluster server — named in shared/GlobalAttributes.js
+            // (GeneratedCommandList, AcceptedCommandList, AttributeList,
+            // FeatureMap, ClusterRevision).
             //
             // Rather than storing identical rows for every cluster in the
             // database we store these attributes ONCE under the sentinel cluster_id=0. 
@@ -739,7 +735,7 @@ export class Dictionaries {
                 // use the cluster_id=0 sentinel. That stopped being true when the
                 // YoLink adapter began synthesizing a FeatureMap (migration 2013)
                 // so its cluster 6 could gate a switch's commands apart from an
-                // annunciator's: attribute 65532 arrived on six endpoints and
+                // annunciator's: its FeatureMap arrived on six endpoints and
                 // matched no dictionary row, logging MISSING_DATA on every sync.
                 //
                 // The gating kept working only by accident — a resolver miss
@@ -1002,7 +998,7 @@ export class Dictionaries {
     // ========================================================================
     // Loads cluster_bit_dict into a flat map keyed by "${protocol}_${cluster_id}"
     // → array of bit rows. Used by SyncService to derive active_features from
-    // the FeatureMap attribute (65532) on each cluster during sync.
+    // the FeatureMap attribute on each cluster during sync.
     // ========================================================================
     async loadClusterBitDict() {
         try {

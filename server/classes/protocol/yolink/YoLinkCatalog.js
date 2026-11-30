@@ -30,6 +30,7 @@ import { fileURLToPath }   from 'node:url';
 import { playCount, playLevel } from '../../../../shared/Audio.js';
 import { LEVEL }           from '../../../../shared/Severity.js';
 import { log }             from '../../../../shared/Utils.js';
+import { GLOBAL_ATTRIBUTE } from '../../../../shared/GlobalAttributes.js';
 
 // Shipped device definitions — one file per YoLink device type, the FILENAME
 // being the type key (Dimmer.json defines "Dimmer", the exact string YoLink
@@ -94,7 +95,6 @@ export class YoLinkCatalog {
     // overrides it by naming its own features.
     static ONOFF_CLUSTER_ID        = 6;
     static ONOFF_ATTRIBUTE_ID      = 0;
-    static FEATURE_MAP_ATTRIBUTE_ID = 65532;
     static ONOFF_FEATURES_DEFAULT  = ['SW'];
     static ANNUNCIATOR_FEATURE     = 'ANN';
     // playAudio's documented ceiling ("Integer(0~10)").
@@ -511,7 +511,7 @@ export class YoLinkCatalog {
         });
 
         // The synthesized FeatureMap rides along as an ordinary attribute,
-        // because that is where SyncService reads it from (65532 -> bit rows ->
+        // because that is where SyncService reads it from (FeatureMap -> bit rows ->
         // Cluster.active_features). Marked inferred: it comes from the
         // definition, so no device report can ever contradict it.
         //
@@ -530,7 +530,7 @@ export class YoLinkCatalog {
             if (!declared.has(cluster_id)) continue;   // cluster not on this endpoint
             Tuples_.push({
                 cluster_id,
-                attribute_id: YoLinkCatalog.FEATURE_MAP_ATTRIBUTE_ID,
+                attribute_id: GLOBAL_ATTRIBUTE.FEATURE_MAP,
                 value:        mask,
                 inferred:     true,
             });

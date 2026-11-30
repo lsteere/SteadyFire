@@ -53,6 +53,7 @@ import { CONFIG_PATH }            from '../../Config.js';
 import { log }                    from '../../../../shared/Utils.js';
 import { COMMISSION_TIMEOUT_MS, ERRORS, formatDurationWords } from '../../../../shared/Shared.js';
 import { buildId, parseId }       from '../../../../shared/cid.js';
+import { GLOBAL_ATTRIBUTE }       from '../../../../shared/GlobalAttributes.js';
 import { canOpenRawBluetooth }    from '../../host/Bluetooth.js';
 import { defaultRouteInterface, hasIpv6Route } from '../../host/Network.js';
 import { Fabric }                 from '../../domain/Fabric.js';
@@ -177,10 +178,6 @@ export class MatterAdapter extends ProtocolAdapter {
         SWITCH: {
             NUMBER_OF_POSITIONS: 0,  // uint8, fixed — 2 for a plain button
             MULTI_PRESS_MAX:     2,  // uint8, fixed — most presses one multi-press counts
-        },
-        UNIVERSAL: {
-            ATTRIBUTE_LIST:   65531,  // the ids of every attribute this cluster has
-            CLUSTER_REVISION: 65533,  // present on every cluster
         },
     };
 
@@ -1785,7 +1782,7 @@ export class MatterAdapter extends ProtocolAdapter {
      * is a column of numbers that says nothing the page does not.
      */
     listsProperty(cluster_id, attribute_id) {
-        return attribute_id !== MatterAdapter.ATTRIBUTE.UNIVERSAL.ATTRIBUTE_LIST;
+        return attribute_id !== GLOBAL_ATTRIBUTE.ATTRIBUTE_LIST;
     }
 
     /**
@@ -2782,7 +2779,7 @@ export class MatterAdapter extends ProtocolAdapter {
             const attributes = this._Link.clusterAttributes(Raw_Node.Peer, endpoint_id, cluster_id);
             cluster_list.push({
                 cluster_id,
-                revision:  attributes.get(MatterAdapter.ATTRIBUTE.UNIVERSAL.CLUSTER_REVISION) ?? null,
+                revision:  attributes.get(GLOBAL_ATTRIBUTE.CLUSTER_REVISION) ?? null,
                 is_server: 1,
                 attributes,
             });

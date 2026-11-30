@@ -18,19 +18,21 @@
 // JSON, and JSON.stringify throws on a bigint.
 //
 // Takes the library's attribute model as an argument, so this file imports
-// nothing and can be loaded before the library is configured.
+// nothing of the library's and can be loaded before the library is configured.
 // ============================================================================
+
+import { GLOBAL_ATTRIBUTE } from '../../../../shared/GlobalAttributes.js';
 
 const _METATYPE_BITMAP = 'bitmap';
 
 // Every cluster has these, and the library keeps them apart from its own attributes.
-const _FEATURE_MAP_ID = 65532;
+// The library's state names for them:
 const _GLOBAL_ATTRIBUTES = [
-    { id: 65528, name: 'generatedCommandList' },
-    { id: 65529, name: 'acceptedCommandList' },
-    { id: 65531, name: 'attributeList' },
-    { id: _FEATURE_MAP_ID, name: 'featureMap' },
-    { id: 65533, name: 'clusterRevision' },
+    { id: GLOBAL_ATTRIBUTE.GENERATED_COMMAND_LIST, name: 'generatedCommandList' },
+    { id: GLOBAL_ATTRIBUTE.ACCEPTED_COMMAND_LIST,  name: 'acceptedCommandList' },
+    { id: GLOBAL_ATTRIBUTE.ATTRIBUTE_LIST,         name: 'attributeList' },
+    { id: GLOBAL_ATTRIBUTE.FEATURE_MAP,            name: 'featureMap' },
+    { id: GLOBAL_ATTRIBUTE.CLUSTER_REVISION,       name: 'clusterRevision' },
 ];
 
 /**
@@ -182,7 +184,7 @@ export function clusterValues(State_, Cluster_) {
     }
     for (const { id, name } of _GLOBAL_ATTRIBUTES) {
         if (!(name in State_)) continue;
-        Values.set(id, id === _FEATURE_MAP_ID ? _packFeatures(State_[name], Cluster_.features) : toAppValue(State_[name]));
+        Values.set(id, id === GLOBAL_ATTRIBUTE.FEATURE_MAP ? _packFeatures(State_[name], Cluster_.features) : toAppValue(State_[name]));
     }
     return Values;
 }

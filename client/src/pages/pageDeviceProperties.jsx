@@ -9,6 +9,7 @@
 import { useState, useEffect } from 'react';
 import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
+import { GLOBAL_ATTRIBUTE } from '../../../shared/GlobalAttributes.js';
 import { formatDate, formatValue, formatAttributeValue } from '../utils/display.js';
 import { applyClusterStateToNodes } from '../utils/clusterState.js';
 import { STATUS_LABELS } from '../utils/helpers.js';
@@ -33,7 +34,7 @@ function AttributeRow({ attr, cluster_cid, commands, settings }) {
     const rawVal = formatted === null && attr.display_name != null &&
                    normalize(rawStr) !== normalize(attr.display_name) &&
                    !attr.display_name.includes(rawStr) ? rawStr : null;
-    const isCommandList = (attr.attribute_id === 65528 || attr.attribute_id === 65529)
+    const isCommandList = (attr.attribute_id === GLOBAL_ATTRIBUTE.GENERATED_COMMAND_LIST || attr.attribute_id === GLOBAL_ATTRIBUTE.ACCEPTED_COMMAND_LIST)
                           && Array.isArray(attr.value);
     const cmdById = isCommandList
         ? Object.fromEntries((commands || []).map(c => [c.command_id, c.system_name]))

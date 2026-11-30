@@ -22,6 +22,7 @@
 // ============================================================================
 
 import { parseId } from '../../../shared/cid.js';
+import { GLOBAL_ATTRIBUTE } from '../../../shared/GlobalAttributes.js';
 
 export class Cluster {
     constructor(Data = {}) {
@@ -168,11 +169,11 @@ export class Cluster {
     getPrimaryActive()      { return this.getActiveState(0); }
     hasPrimaryAttribute()   { return this.hasAttribute(0); }
 
-    /** attribute_id 65532 — the universal Matter FeatureMap attribute */
-    getFeatureMap()         { return this.getAttribute(65532); }
+    /** FeatureMap — the bitmap of features this cluster supports */
+    getFeatureMap()         { return this.getAttribute(GLOBAL_ATTRIBUTE.FEATURE_MAP); }
 
     /**
-     * attribute_id 65529 — AcceptedCommandList: the command ids THIS DEVICE says
+     * AcceptedCommandList: the command ids THIS DEVICE says
      * it accepts on this cluster, as opposed to the ones its endpoint type
      * declares in the catalog. The device's own answer, and the more specific of
      * the two.
@@ -181,7 +182,7 @@ export class Cluster {
      * caller must read as "no opinion" rather than "accepts nothing".
      */
     getAcceptedCommandIds() {
-        const ids = this.getAttribute(65529);
+        const ids = this.getAttribute(GLOBAL_ATTRIBUTE.ACCEPTED_COMMAND_LIST);
         return Array.isArray(ids) ? ids : null;
     }
 

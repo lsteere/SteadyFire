@@ -3,6 +3,7 @@
 
 import { CommandError, requireParams, _buildArgList, _liveAttrBounds, nodeLastSeen, danglingIfDeleted, discardsIfDeleted } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
+import { GLOBAL_ATTRIBUTE } from '../../../../shared/GlobalAttributes.js';
 import { log, cidName } from '../../../../shared/Utils.js';
 import { REMOVED_HOW } from '../../managers/RemovedNames.js';
 
@@ -74,7 +75,7 @@ export function nodeHandlers(app) {
                                 .map(([attribute_id, value]) => {
                                     const ad = epAttrDict[attribute_id];
                                     let feature_names = null;
-                                    if (attribute_id === 65532 && bitRows.length > 0) {
+                                    if (attribute_id === GLOBAL_ATTRIBUTE.FEATURE_MAP && bitRows.length > 0) {
                                         const mask = Number(value ?? 0);
                                         feature_names = bitRows
                                             .slice()

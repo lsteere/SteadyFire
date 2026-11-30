@@ -25,6 +25,7 @@
 import { Periodic }    from '../../Periodic.js';
 import { clockSynced } from '../../host/Systemd.js';
 import { log }         from '../../../../shared/Utils.js';
+import { GLOBAL_ATTRIBUTE } from '../../../../shared/GlobalAttributes.js';
 
 const _PASS_SECONDS   = 60 * 60;
 const _SEND_EVERY_MS  = 24 * 60 * 60 * 1000;
@@ -36,7 +37,6 @@ const _ROOT_ENDPOINT  = 0;
 const _ATTR_GRANULARITY     = 1;
 const _ATTR_TIME_ZONE_MAX   = 10;
 const _ATTR_DST_MAX         = 11;
-const _ATTR_FEATURE_MAP     = 65532;
 const _FEATURE_TIME_ZONE    = 1;
 const _EVENT_TIME_FAILURE   = 3;
 const _GRANULARITY_MILLISECONDS = 3;
@@ -206,7 +206,7 @@ export class MatterTime {
         this._SENT.set(node_id, now_ms);
         log(this.app, 'INFO', 'MatterTime', `Told device ${node_id} the time`);
 
-        const has_zone = (Attributes.get(_ATTR_FEATURE_MAP) ?? 0) & _FEATURE_TIME_ZONE;
+        const has_zone = (Attributes.get(GLOBAL_ATTRIBUTE.FEATURE_MAP) ?? 0) & _FEATURE_TIME_ZONE;
         if (!has_zone || Attributes.get(_ATTR_TIME_ZONE_MAX) === 0) return;
 
         // The time above stands whatever happens to the zone.
