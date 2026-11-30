@@ -10,14 +10,14 @@
     "start": "node Server.js"
   },
   "dependencies": {
-    "@matter/dcl-data": "2026.11.7",
+    "@matter/dcl-data": "2026.11.27",
     "@matter/main": "0.18.0",
     "@matter/nodejs-ble": "0.18.0",
     "bcrypt": "^6.0.0",
     "dotenv": "^17.4.2",
-    "mqtt": "^5.10.1",
-    "nodemailer": "^10.2.1",
-    "pg": "^8.13.3",
-    "ws": "^8.21.0"
+    "mqtt": "^5.16.1",
+    "nodemailer": "^10.6.1",
+    "pg": "^8.23.1",
+    "ws": "^8.23.1"
   }
 }
