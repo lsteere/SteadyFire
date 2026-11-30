@@ -14,45 +14,65 @@ SteadyFire server is designed to run on a Raspberry Pi 4 or 5 — running the **
 | OS | **Raspberry Pi OS, 64-bit only** — the only OS SteadyFire has been tested on. Other 64-bit Linux will probably work, but hasn't been tested. The installer refuses to run on a 32-bit system. |
 | Node.js | **22+ required, 24.x recommended — install this before installing SteadyFire** |
 
-Check your Pi before you start — this must print `aarch64`:
-
-```bash
-uname -m
-```
-
 > **⚠️ Raspberry Pi owners, read this one.** A Pi 3, 4, 5 or Zero 2 W is 64-bit *hardware* — but Raspberry Pi Imager will happily write the **32-bit** Raspberry Pi OS onto it, and then `uname -m` prints `armv7l` and SteadyFire won't install. Choose a **64-bit** image (in Raspberry Pi Imager, look under *Raspberry Pi OS (other)* if the 64-bit build isn't offered as the default). There is no way to convert an existing 32-bit install — it needs a fresh card.
-
-Install Node.js 24 if you don't have it (Debian-family):
-
-```bash
-curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
-sudo apt install -y nodejs git curl
-```
 
 ## Install
 
-Download the install script from the latest release and run it:
+1. **Check the Pi is 64-bit.** This must print `aarch64` (see the warning above if it doesn't):
+
+   ```bash
+   uname -m
+   ```
+
+2. **Install Node.js 24** if you don't have it (Debian-family):
+
+   ```bash
+   curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
+   sudo apt install -y nodejs git curl
+   ```
+
+3. **Download the install script** from the latest release:
+
+   ```bash
+   curl -fsSL https://github.com/lsteere/SteadyFire/releases/latest/download/install.sh -o install.sh
+   ```
+
+4. **Run it:**
+
+   ```bash
+   sudo bash install.sh
+   ```
+
+   It checks the machine meets the requirements, installs the latest release to `/opt/steadyfire/`, creates the database, and starts the `steadyfire-server` service. Matter is included; if you only use YoLink, run `sudo bash install.sh --no-matter` instead.
+
+5. **Note the setup code** printed at the end of the install. It proves you are the person who installed the server, so nobody else on your network can claim it first. Lost it? Run `sudo cat /opt/steadyfire/setup-code`; the file is deleted once the admin account exists.
+
+6. **Open `http://<your-server-ip>:8443`** in a browser and create the admin account: enter your email and the setup code, then choose your password. Additional users are added later by invitation from **User Admin**.
+
+### Running the server
 
 ```bash
-curl -fsSL https://github.com/lsteere/SteadyFire/releases/latest/download/install.sh -o install.sh
-sudo bash install.sh
+sudo systemctl stop steadyfire-server      # shut it down
+sudo systemctl start steadyfire-server     # start it again
+sudo systemctl restart steadyfire-server   # stop and start in one step
+systemctl status steadyfire-server         # is it running?
 ```
 
-The script checks your machine meets the requirements, downloads the latest release to `/opt/steadyfire/`, creates the SQLite database, and sets up and starts the `steadyfire-server` systemd service.
+The service starts by itself at boot, so `stop` only lasts until the next restart. To keep it off across reboots, use `sudo systemctl disable --now steadyfire-server` instead.
 
-**Matter is included by default.** It runs inside the server, through the [@matter/main](https://github.com/matter-js/matter.js) library, so there is nothing else to install. If you only use YoLink, install with `sudo bash install.sh --no-matter`.
+To watch the server's log live (Ctrl+C to quit):
 
-After the install completes, open `http://<your-server-ip>:8443` in a browser. **The first login creates the admin account** — enter your email and the **setup code** printed at the end of the install, then choose your password. The code proves you are the person who installed the server, so nobody else on your network can claim it first. Lost it? Run `sudo cat /opt/steadyfire/setup-code` on the server; the file is deleted once the account exists. Additional users are added later by invitation from **User Admin**.
+```bash
+journalctl -u steadyfire-server -f -o cat
+```
+
+See [Reading the service logs](TROUBLESHOOTING.md#reading-the-service-logs) for more.
 
 ### Keep it on your home network
 
 > **⚠️ Never port-forward SteadyFire to the internet.** The app is served over plain HTTP, so anything sent to it — passwords included — crosses the network unencrypted, and it controls devices such as locks and valves. It is built to be reached only from inside your home network.
 
 To use the app away from home, connect to your home network through a VPN first — [Tailscale](https://tailscale.com) or [WireGuard](https://www.wireguard.com) are both free and simple to set up. To encrypt the connection inside the house too, see [Securing your install](SECURITY.md#securing-your-install).
-
-## YoLink devices
-
-In the app: **System Settings → Protocol Adapters → YoLink** — switch on **Enable YoLink**, enter your **User Access ID (UAID)** and **Secret Key**, and save (the server restarts to connect). Credentials come from the YoLink app: Settings → Account → Advanced Settings → User Access Credentials.
 
 ## Updating
 
@@ -69,6 +89,28 @@ The update takes care of everything, including Matter. The new version is unpack
 A server that has missed several updates may need to pass through an intermediate release first. The update does this by itself, restarting once for each release in between; if a step can't be done (no internet connection, say), it stops on the last release it reached and prints the commands to finish by hand.
 
 To go back to the previous release, see [Rolling back an update](TROUBLESHOOTING.md#rolling-back-an-update).
+
+## Matter devices
+
+Matter is on after a normal install. If you installed with `--no-matter`, start at step 1; otherwise start at step 2.
+
+1. **Switch Matter on.** In the app, open **System Settings → Protocol Adapters → Matter**, switch on **Enable Matter**, and press **Save**. The server restarts.
+2. **Wi-Fi devices only: enter your Wi-Fi details.** On the same page, under **Wi-Fi Credentials**, press **Set**, enter your network name and password, and save. A new Wi-Fi device is given these when it is added.
+3. **Thread devices only: set up a Thread border router.** See [Thread devices](OPTIONAL-FEATURES.md#thread-devices-openthread-border-router).
+4. **Put the device in pairing mode** (see its instructions). A new device is usually added over Bluetooth — the server's, not your phone's — so keep it within about 3 m (10 ft) of the server; the same room is best.
+5. **Add it.** Press **+** (**Add Device**) on Home or on the Devices page, then scan the device's Matter QR code or type its setup code. A device that is found by itself shows up on Home under **Newly Discovered Devices** — press **Add** there instead. Most devices finish in under a minute; battery locks can take several.
+6. **Name it.** The device appears on Home under **Newly Commissioned Devices**, where you give it a name and a location.
+
+Scanning a QR code needs the camera, which a browser only allows over HTTPS; over plain HTTP, use **Enter Code**.
+
+## YoLink devices
+
+1. **Get your YoLink credentials.** In the YoLink phone app, go to **Settings → Account → Advanced Settings → User Access Credentials** and create a set. Note the **User Access ID (UAID)** and the **Secret Key**.
+2. **Open the YoLink page** in SteadyFire: **System Settings → Protocol Adapters → YoLink**.
+3. **Switch on Enable YoLink.**
+4. **Enter the UAID and the Secret Key** under **Account Credentials**.
+5. **Press Save.** The server restarts and connects to your YoLink account.
+6. **Name your devices.** Every device in your YoLink account appears on Home under **Newly Commissioned Devices**, where you give each one a name and a location. A device you add to the YoLink app later appears there after the server next restarts — press **Restart SteadyFire Service** on the **Power** card of the **System Maintenance** page, or run `sudo systemctl restart steadyfire-server`.
 
 ## Operating system updates
 
