@@ -9,7 +9,12 @@
 // HTTP LAN users never reach this file.
 //
 // Strategy:
-//   • navigations  → network-first, fall back to the cached shell (offline boot)
+//   • navigations  → network-first, fall back to the cached shell (offline boot).
+//                    Only the app itself is kept as the shell: a successful
+//                    answer for / or /index.html. Before, ANY page navigated
+//                    to was stored as the shell — a 404, or a standalone page
+//                    such as a test page — and the phone then booted THAT
+//                    offline instead of the app.
 //   • /assets/*     → cache-first (Vite content-hashes these names = immutable)
 //   • other GETs    → stale-while-revalidate (icons, manifest, root files)
 //
@@ -23,8 +28,9 @@
 // Named from the FROZEN slug in shared/Brand.js, not the brand — public/ is
 // copied verbatim (no build step reaches it), so this literal cannot import.
 // A rename must never land here: it would silently orphan every cached entry.
-const CACHE = 'auto-v3';        // bump this string to purge every cached entry
+const CACHE = 'auto-v4';        // bump this string to purge every cached entry
 const SHELL = '/index.html';
+const SHELL_PATHS = new Set(['/', SHELL]);   // the only navigations that are the app
 
 // On install, precache the shell AND the assets it references (entry bundle,
 // vendor chunk, CSS) by parsing index.html. This makes the app work offline
@@ -68,9 +74,10 @@ self.addEventListener('fetch', (event) => {
     if (req.mode === 'navigate') {
         event.respondWith((async () => {
             try {
-                const res   = await fetch(req);
-                const cache = await caches.open(CACHE);
-                cache.put(SHELL, res.clone());
+                const res = await fetch(req);
+                if (res.ok && res.type === 'basic' && SHELL_PATHS.has(url.pathname)) {
+                    (await caches.open(CACHE)).put(SHELL, res.clone());
+                }
                 return res;
             } catch {
                 return (await caches.match(SHELL)) || Response.error();
