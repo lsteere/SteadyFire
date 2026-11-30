@@ -53,20 +53,12 @@ RestartSec=5
 # distinction: 0 = "bring me back", 69/78 = "I cannot start until a human
 # changes something". Anything else is a crash and is still retried.
 RestartPreventExitStatus=69 78
-# ★★ A HUNG SERVER IS RESTARTED. `Restart=` acts only on a process that exits,
-# and a hung one never does: on prd (2026-11-29) the main thread waited
-# forever on a netlink reply the Bluetooth library's reader thread had taken,
-# and the house was down until someone restarted it by hand. The server sends
-# a heartbeat from its main thread (Systemd.startWatchdog), so a main thread
-# that stops stops the heartbeat, and systemd kills it and `Restart=always`
-# brings it back.
-#
-# NotifyAccess=all because the heartbeat comes from a `systemd-notify` the
-# server runs, not from the server's own pid. 120s is far above the longest
-# block the server has on purpose (a boot's migrations, ~3s on prd); the
-# heartbeat goes every quarter of it.
-WatchdogSec=120
-NotifyAccess=all
+# ★ NO WatchdogSec, by decision (2026-11-29). v0.11.0 had one and it caused a
+# restart loop on prd: NotifyAccess=all let `bluetoothctl` (run by the health
+# check) tell systemd the server was stopping. A watchdog also kills a server
+# that is only busy (a long migration), on every boot. A hung server is
+# restarted by hand; what hung prd (the Bluetooth radio switched on under the
+# running server) now restarts the server instead (BluetoothChoice.js).
 
 [Install]
 WantedBy=multi-user.target

@@ -97,7 +97,6 @@ import { Firmware }           from './classes/monitor/Firmware.js';
 import { Backup }             from './classes/host/Backup.js';
 import { OsUpdates }          from './classes/host/OsUpdates.js';
 import { Upkeep }             from './classes/host/Upkeep.js';
-import { startWatchdog }      from './classes/host/Systemd.js';
 import { TelemetryPoller }    from './classes/log/TelemetryPoller.js';
 import { Discovery }          from './classes/managers/Discovery.js';
 import { FavoriteService }   from './classes/managers/FavoriteService.js';
@@ -987,8 +986,6 @@ class AutoServer {
 const server = new AutoServer(fileConfig);
 
 async function main() {
-    // First, so a boot that hangs is restarted too, not only a running server.
-    startWatchdog(server);
     try {
         await server.initialize();
     } catch (error) {
