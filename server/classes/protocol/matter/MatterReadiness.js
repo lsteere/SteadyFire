@@ -137,6 +137,16 @@ function _bleGaps(Facts) {
 }
 
 /**
+ * Matter's Bluetooth gaps alone, in report order: for a caller with no link or
+ * credentials to read — deploy/Verify.js, at the end of an install or update.
+ *
+ * @returns {string[]}
+ */
+export function matterBleGaps(Facts = {}) {
+    return _ordered(_bleGaps(Facts));
+}
+
+/**
  * Resolve Matter commissioning readiness.
  *
  * @param  {object} Facts

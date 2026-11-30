@@ -39,15 +39,20 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT  = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ROOTS = [path.join(ROOT, 'client', 'src'), path.join(ROOT, 'shared')];
+// Rule 1 reads the server and the deploy scripts too: deploy/Verify.js imported
+// a function that had moved, and every install and update of 0.11.0 would have
+// skipped its checks. Rule 2's heuristic is client-shaped (App.Watch reads as a
+// bare Watch), so it stays on ROOTS.
+const IMPORT_ROOTS = [...ROOTS, path.join(ROOT, 'server'), path.join(ROOT, 'deploy')];
 
-function sourceFiles() {
+function sourceFiles(roots = ROOTS) {
     const out = [];
-    for (const root of ROOTS) {
+    for (const root of roots) {
         if (!fs.existsSync(root)) continue;
         (function walk(dir) {
             for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
                 const p = path.join(dir, e.name);
-                if (e.isDirectory()) walk(p);
+                if (e.isDirectory()) { if (e.name !== 'node_modules') walk(p); }
                 else if (/\.(jsx?|mjs)$/.test(e.name)) out.push(p);
             }
         })(root);
@@ -92,8 +97,8 @@ const strip = (s) => stripComments(s)
 const IMPORT_RE = /^\s*import[\s\S]*?;/gm;
 const rel       = (f) => path.relative(ROOT, f);
 
-function readAll() {
-    const files = sourceFiles();
+function readAll(roots) {
+    const files = sourceFiles(roots);
     const raw   = new Map(files.map(f => [f, fs.readFileSync(f, 'utf8')]));
     const specs = new Map([...raw].map(([f, s]) => [f, stripComments(s)]));
     const src   = new Map([...raw].map(([f, s]) => [f, strip(s)]));
@@ -109,7 +114,7 @@ function readAll() {
 }
 
 test('every named import resolves to a real export', () => {
-    const { specs: src } = readAll();
+    const { specs: src } = readAll(IMPORT_ROOTS);
 
     // Re-derive per-file export sets, including `export { … }` and defaults,
     // which the name index above deliberately ignores.

@@ -49,7 +49,8 @@ import { prefixOf, serviceOwns, runLib } from './Install.js';
 import { canOpenRawBluetooth, listAdapters, resolveAdapterChoice, readRadio } from '../server/classes/host/Bluetooth.js';
 import { unitProperty, parseMainPid }                   from '../server/classes/host/Systemd.js';
 import { SLUG }                                          from '../shared/Brand.js';
-import { bleReadiness, matterBleGaps }                   from '../shared/CommissionReadiness.js';
+import { bleReadiness }                                  from '../shared/CommissionReadiness.js';
+import { matterBleGaps }                                 from '../server/classes/protocol/matter/MatterReadiness.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
