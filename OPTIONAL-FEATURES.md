@@ -21,12 +21,57 @@ Matter-over-WiFi/Ethernet devices work out of the box. Matter-over-**Thread**
 devices additionally need a Thread border router, either on this machine or on
 another machine on the same network.
 
-**On this machine.** You need a Thread radio (USB dongle, e.g. nRF52840).
-Setting up OTBR is hardware-specific and not automated by the installer — follow
-the official guide at <https://openthread.io/guides/border-router> and make sure
-`otbr-agent` runs as a systemd service so it survives reboots and dongle
-re-plugs. Then open **System Settings → Protocol Adapters → Matter → Thread
-Network** and choose its network with **Join this network**.
+**On this machine.** You need a USB Thread radio running OpenThread RCP
+firmware. The SONOFF Dongle Lite MG21 is the one this is tested with. Plug it
+in, then run:
+
+```bash
+sudo bash /opt/steadyfire/current/deploy/setup-otbr.sh
+```
+
+The **Thread Network** card shows this same line while the server has no
+border router of its own.
+
+The script builds OpenThread Border Router from upstream, at a pinned version,
+and runs it as `otbr-agent.service`, which systemd restarts if it stops. The
+first run takes about 25 minutes on a Raspberry Pi 3 (less on anything newer)
+and about 1GB of disk. The server is stopped while it runs and started again at
+the end.
+
+It isn't part of the installer because it changes the machine's networking:
+IPv6 forwarding, router advertisements, firewall and NAT rules. A server that
+uses another machine's border router needs none of that. OTBR's own setup also
+installs bind9 and rsyslog; the script removes them again unless they were
+there before.
+
+It finds the radio by itself when the radio is the only USB serial device
+plugged in. Otherwise, or for a radio that runs at a different speed:
+
+| Option | What it sets |
+|---|---|
+| `--radio PATH` | The radio. Use its `/dev/serial/by-id/…` path, which survives a replug. |
+| `--baud N` | The radio's speed (default 460800). |
+| `--infra IF` | The LAN interface (default: the one with the default route). |
+| `--no-start` | Install, but leave the border router off. |
+
+Running it again rebuilds only if the pinned version has changed, so it is also
+how you switch to a different radio, or start the border router after plugging
+a radio in. If the radio doesn't answer within 30 seconds, the script leaves the
+border router off and prints its log. The usual causes are the wrong firmware
+or the wrong `--baud`.
+
+When it finishes, open **System Settings → Protocol Adapters → Matter → Thread
+Network**:
+
+- **A new radio** is running with no network yet. Press **Start a new Thread
+  network**, then **Join this network** beside it so new devices are paired
+  onto it.
+- **To move it onto a network you already have**, press **Join this network**
+  beside that network, then **Switch border router**. Devices already paired
+  stay on their old network until you **Move** them, and the border router
+  can't switch while any of them still need it.
+- **A radio that was already in use here** comes back on the network it was
+  on, since that network's settings are kept on this machine, not in the radio.
 
 **On another machine.** No radio or OTBR is needed here. On the same page, press
 **Join this network** beside that border router's network and paste its
