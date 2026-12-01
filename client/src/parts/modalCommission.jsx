@@ -26,14 +26,16 @@
 // started a pairing that fought the one still running.
 //
 // ★ THIS PHONE CAN LEND ITS BLUETOOTH (design/Phone_Bluetooth_Design.md), for a
-// device out of the server's range. ★★ WHERE BOTH CAN, THE PERSON CHOOSES FIRST
-// (user, 2026-11-30): once the code is known the sheet asks which Bluetooth
-// should reach the device — This phone / Server — and Commission appears only
-// after the choice, and for the phone only after a device is picked. A button
-// beside Commission was missed the first time it was offered. Where only the
-// server can, nothing is asked. "This phone" opens the browser's own list in
-// the same tap (it opens only within a few seconds of one), so the list's
-// options are fetched BEFORE it (BLUETOOTH_PICKER). A "cancelled" from the list
+// device out of the server's range. Where both can, the sheet shows which
+// Bluetooth will reach the device — This phone / Server — and ★★ THIS PHONE IS
+// THE DEFAULT (user, 2026-11-30): whoever reads a code off a device, or scans
+// it, is standing next to it, while a device the server merely HEARD may be too
+// far to pair (a pairing at the edge of range ran 15 minutes and failed). With
+// the phone chosen the main button is "Pick device": it opens the browser's own
+// list (which opens only within a few seconds of a tap, so the list's options
+// are fetched BEFORE it — BLUETOOTH_PICKER) and the pairing starts as soon as a
+// device is picked. "Server" is one tap away. Where only the server can,
+// nothing is asked. A "cancelled" from the list
 // faster than a person could press Cancel is the browser refusing without
 // showing it; that is said once and the phone is not offered again in this
 // browser. A failed or stopped pairing asks again.
@@ -501,12 +503,13 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
     }
 
     /**
-     * "This phone": the browser's own list — opened straight from the tap,
-     * since it opens only within one. EVERY device is listed: a maker may name
-     * it after the product (see MatterCommissioning.bluetoothPicker), so the
-     * sheet says what to look for instead. The pick waits for Commission.
+     * "Pick device": the browser's own list — opened straight from the tap,
+     * since it opens only within one — then the pairing, at once: the pick is
+     * the go-ahead. EVERY device is listed: a maker may name it after the
+     * product (see MatterCommissioning.bluetoothPicker), so the sheet says what
+     * to look for. A wrong pick fails at the code, as a wrong code does.
      */
-    async function pickOnPhone() {
+    async function pickAndPair() {
         if (!picker || busy) return;
         setPath('phone');
         const started = performance.now();
@@ -523,14 +526,10 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
             return;   // otherwise a person cancelled: nothing to say
         }
         setPicked(Device);
-    }
-
-    /** Pair through the picked device, lent to the pairing until it ends. */
-    async function commissionOnPhone() {
-        if (!picked || busy) return;
-        const release = lendBluetooth(picked, send);
+        // The picked device is lent to the pairing until it ends.
+        const release = lendBluetooth(Device, send);
         try {
-            await handleCommission({ name: picked.name ?? null });
+            await handleCommission({ name: Device.name ?? null });
         } finally {
             release();
         }
@@ -601,7 +600,10 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
     const confirmLabel = busy ? t('commission.commissioning') : t('commission.commission');
     // Both Bluetooths can reach a device for this code: the person chooses.
     const askPath      = entering && !!picker;
-    const pathReady    = askPath ? path === 'server' || (path === 'phone' && !!picked) : !pickerPending;
+    // This phone unless Server was chosen; a failed pairing comes back to it.
+    const chosen       = path ?? 'phone';
+    const viaPhone     = askPath && chosen === 'phone';
+    const pathReady    = askPath || !pickerPending;
     const offerLast    = !!lastCode && !busy && (activeTab === 'scan' ? !scannedCode
         : activeTab === 'manual' && manualCode.trim() !== lastCode);
     const lastButton   = offerLast && (
@@ -622,12 +624,11 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                     </p>
                 )}
 
-                {/* Range — the SERVER's radio has to reach the device, unless
-                    this phone can lend its own. */}
-                {entering && needsRadio && (
-                    <p className="font-md dim my-0">
-                        {t(phoneCapable ? 'commission.ble_range_phone' : 'commission.ble_range')}
-                    </p>
+                {/* Range — the SERVER's radio has to reach the device. Where this
+                    phone can lend its own, the This phone / Server question says
+                    the range of each instead. */}
+                {entering && needsRadio && !phoneCapable && (
+                    <p className="font-md dim my-0">{t('commission.ble_range')}</p>
                 )}
 
                 {/* Bluetooth cannot pair — said before the attempt, not after. */}
@@ -757,21 +758,21 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                         <p className="font-md my-0">{t('commission.path_question')}</p>
                         <div className="row gap-sm" role="group" aria-label={t('commission.path_question')}>
                             <button
-                                className={`btn ${path === 'phone' ? 'btn-primary' : 'btn-secondary'}`}
-                                aria-pressed={path === 'phone'}
-                                onClick={pickOnPhone}
+                                className={`btn ${chosen === 'phone' ? 'btn-primary' : 'btn-secondary'}`}
+                                aria-pressed={chosen === 'phone'}
+                                onClick={() => { setPath('phone'); setPicked(null); }}
                                 disabled={busy}
                             >{t('commission.path_phone')}</button>
                             <button
-                                className={`btn ${path === 'server' ? 'btn-primary' : 'btn-secondary'}`}
-                                aria-pressed={path === 'server'}
+                                className={`btn ${chosen === 'server' ? 'btn-primary' : 'btn-secondary'}`}
+                                aria-pressed={chosen === 'server'}
                                 onClick={() => { setPath('server'); setPicked(null); }}
                                 disabled={busy}
                             >{t('commission.path_server')}</button>
                         </div>
                         <p className="font-md dim my-0">{t('commission.path_hint')}</p>
                         {/* The list shows every device nearby: say which is this one. */}
-                        {path === 'phone' && picked ? (
+                        {chosen === 'phone' && (picked ? (
                             <p className="font-md my-0">
                                 {t('commission.path_picked', { name: picked.name || t('commission.path_unnamed') })}
                             </p>
@@ -779,7 +780,7 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                             <p className="font-md dim my-0">
                                 {t('commission.phone_look_for', { name: picker.look_for })}
                             </p>
-                        )}
+                        ))}
                     </div>
                 )}
 
@@ -819,10 +820,10 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                             {canCommit && !stillPairing && pathReady && (
                                 <button
                                     className="btn btn-primary"
-                                    onClick={() => (askPath && path === 'phone' ? commissionOnPhone() : handleCommission())}
+                                    onClick={() => (viaPhone ? pickAndPair() : handleCommission())}
                                     disabled={busy}
                                 >
-                                    {confirmLabel}
+                                    {viaPhone && !busy ? t('commission.pick_device') : confirmLabel}
                                 </button>
                             )}
                         </>
