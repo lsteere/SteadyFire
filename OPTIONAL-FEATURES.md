@@ -118,7 +118,7 @@ change, such as "The garage door is open", a recording does the same job with
 nothing to install. Piper is worth it only when the words change from one
 alert to the next, such as a device's name or a temperature.
 
-One command sets it up:
+One command sets up Piper if you want TTS;
 
 ```bash
 sudo bash /opt/steadyfire/current/deploy/setup-tts.sh
