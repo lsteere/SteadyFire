@@ -106,16 +106,26 @@ Notifications can be spoken aloud through a connected speaker using
 [piper1-gpl](https://github.com/OHF-Voice/piper1-gpl), a local neural TTS
 engine. Nothing leaves the machine — synthesis is entirely on-device.
 
-It isn't installed by default, because a headless server may have no audio
-output at all. One command sets it up:
+It isn't installed by default. A headless server may have no audio output at
+all, and Piper is heavy for what it does: a Python environment with a
+neural-network runtime and a voice model, about 260MB of disk, and a service
+that holds around 200MB of memory the whole time it runs.
+
+**You may not need it.** A notification can play a sound instead, including a
+message you record yourself in the app: open a speaker's device page, then
+**Sounds → Record** (up to 30 seconds). For an announcement whose words never
+change, such as "The garage door is open", a recording does the same job with
+nothing to install. Piper is worth it only when the words change from one
+alert to the next, such as a device's name or a temperature.
+
+One command sets it up:
 
 ```bash
 sudo bash /opt/steadyfire/current/deploy/setup-tts.sh
 ```
 
 That creates a Python venv, installs `piper-tts` from upstream, downloads the
-`en_US-ljspeech-medium` voice, and starts **`piper-tts.service`**. Budget about
-190MB of disk and 220MB of RAM.
+`en_US-ljspeech-medium` voice, and starts **`piper-tts.service`**.
 
 Pass `--voice NAME` to fetch a different voice. Prefer a
 **permissively-licensed** one — `en_US-ljspeech` is public domain — and check
