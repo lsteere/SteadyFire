@@ -22,8 +22,7 @@ devices additionally need a Thread border router, either on this machine or on
 another machine on the same network.
 
 **On this machine.** You need a USB Thread radio running OpenThread RCP
-firmware. The SONOFF Dongle Lite MG21 is the one this is tested with. Plug it
-in, then run:
+firmware. Plug it in, then run:
 
 ```bash
 sudo bash /opt/steadyfire/current/deploy/setup-otbr.sh
