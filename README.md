@@ -173,10 +173,12 @@ Because SteadyFire is a network-facing application, AGPL section 13 applies: if
 you run a modified version and let others interact with it over a network, you
 must offer those users the corresponding source.
 
-Three files are under the [MIT License](LICENSE-MIT) instead, as their headers
-say: `server/classes/client/tunnel/Protocol.js` and `Acme.js` (the remote-access
-tunnel protocol and certificate client) and `shared/Brand.js`. The remote-access
-relay, a separate program, uses them.
+SteadyFire as a whole is AGPL-3.0-or-later. The only exceptions are three
+files under the [MIT License](licenses/MIT.txt), as their headers say:
+`server/classes/client/tunnel/Protocol.js` and `Acme.js` (the remote-access
+tunnel protocol and certificate client) and `shared/Brand.js`. The
+remote-access relay, a separate program, uses them. The MIT terms cover those
+three files only, never the rest of the project.
 
 Third-party code, artwork, and data bundled with the project are attributed in
 [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md). See the

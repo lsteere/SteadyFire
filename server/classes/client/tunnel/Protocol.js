@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Larry Steere
+// This file only (licenses/MIT.txt); the rest of this project is AGPL-3.0-or-later.
 
 // ============================================================================
 // TUNNEL PROTOCOL — what the Pi and the relay say to each other
