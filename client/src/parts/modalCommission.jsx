@@ -25,6 +25,19 @@
 // this, the lock was on Home while this sheet said "Failed", and each retry
 // started a pairing that fought the one still running.
 //
+// ★ THIS PHONE CAN LEND ITS BLUETOOTH (design/Phone_Bluetooth_Design.md), for a
+// device out of the server's range. ★★ WHERE BOTH CAN, THE PERSON CHOOSES FIRST
+// (user, 2026-11-30): once the code is known the sheet asks which Bluetooth
+// should reach the device — This phone / Server — and Commission appears only
+// after the choice, and for the phone only after a device is picked. A button
+// beside Commission was missed the first time it was offered. Where only the
+// server can, nothing is asked. "This phone" opens the browser's own list in
+// the same tap (it opens only within a few seconds of one), so the list's
+// options are fetched BEFORE it (BLUETOOTH_PICKER). A "cancelled" from the list
+// faster than a person could press Cancel is the browser refusing without
+// showing it; that is said once and the phone is not offered again in this
+// browser. A failed or stopped pairing asks again.
+//
 // ★ The last code sent is remembered (this browser only) and offered on both
 // the Scan and Enter Code tabs — a retry after a failure, or a re-pair of the
 // same unit after a factory reset, uses the same label code. ONE value for both
@@ -42,7 +55,8 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import jsQR from 'jsqr';
 import { extractSetupCode, isContainer } from '../utils/helpers.js';
-import { loadString, saveString } from '../utils/localPrefs.js';
+import { loadString, saveString, loadFlag, saveFlag } from '../utils/localPrefs.js';
+import { canLendBluetooth, lendBluetooth } from '../utils/bluetoothRelay.js';
 
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 import { useSystemStatus } from '../hooks/useSystemStatus.js';
@@ -102,6 +116,12 @@ const CAMERA_AVAILABLE =
 const OUTCOME_UNKNOWN = new Set(['CLIENT_TIMEOUT', 'CONNECTION_CLOSED']);
 
 const LAST_CODE_KEY = 'last_setup_code';
+// This browser refused to show its Bluetooth list once: never offered again.
+const PHONE_REFUSED_KEY = 'bluetooth_list_refused';
+// A "cancelled" from the list sooner than this was no person's doing.
+const PHONE_REFUSAL_MS = 500;
+// Typing pauses this long before the list's options are asked for.
+const PICKER_FETCH_DELAY_MS = 300;
 // What can be typed on a discovered device's card: the PIN, or a manual setup code.
 const TYPED_PIN_LENGTH   = 8;
 const TYPED_CODE_LENGTHS = [TYPED_PIN_LENGTH, 11, 21];
@@ -157,6 +177,17 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
     const [lastCode,     setLastCode]     = useState('');   // last code sent, from this browser
 
     const pinValid = TYPED_CODE_LENGTHS.includes(pinCode.length);
+
+    // This phone's Bluetooth (see the header). `picker` is the server's answer
+    // for the current code: the list's options, or null when it cannot.
+    const [picker,       setPicker]       = useState(null);
+    const [phoneRefused, setPhoneRefused] = useState(() => loadFlag(PHONE_REFUSED_KEY));
+    const [path,         setPath]         = useState(null);    // null | 'phone' | 'server'
+    const [picked,       setPicked]       = useState(null);    // the BluetoothDevice picked on the phone
+    // Still asking whether the phone can be used: Commission waits, or it would
+    // show for a moment and then give way to the question.
+    const [pickerPending, setPickerPending] = useState(false);
+    const phoneCapable = canLendBluetooth() && !phoneRefused && canRun(user, COMMANDS.BLUETOOTH_PICKER);
 
     // A device found on the NETWORK has no use for Bluetooth; one found over it,
     // and an untargeted add, need the radio. `radioOn` hides a radio_off the
@@ -216,6 +247,31 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
             ? (manualCode.trim() || null)
             : null;
     const canCommit = activeTab === 'pin' ? pinValid : !!pendingCode;
+
+    // What the list is asked for — for a waiting device's card, by the card
+    // (only one heard over Bluetooth: one on the network needs no Bluetooth);
+    // otherwise by the code. Asked before any tap; a new code asks the
+    // question again.
+    const pickerFor = target
+        ? (target.over_bluetooth ? { discovery_id: target.discovery_id } : null)
+        : (pendingCode ? { setup_code: pendingCode } : null);
+    const picker_key = pickerFor ? JSON.stringify(pickerFor) : null;
+    useEffect(() => {
+        setPicker(null);
+        setPath(null);
+        setPicked(null);
+        const asking = !!(open && phoneCapable && pickerFor);
+        setPickerPending(asking);
+        if (!asking) return;
+        let live = true;
+        const timer = setTimeout(() => {
+            send(COMMANDS.BLUETOOTH_PICKER, pickerFor)
+                .then(r => { if (live) setPicker(r?.picker ?? null); })
+                .catch(() => {})
+                .finally(() => { if (live) setPickerPending(false); });
+        }, PICKER_FETCH_DELAY_MS);
+        return () => { live = false; clearTimeout(timer); };
+    }, [open, phoneCapable, picker_key]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // ---- Scanner start/stop ------------------------------------------------
 
@@ -391,7 +447,10 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
         setBusy(false);
     }
 
-    async function handleCommission() {
+    /**
+     * @param {?object} relay - { name } when this phone lends its Bluetooth
+     */
+    async function handleCommission(relay = null) {
         if (!canCommit) return;
         knownRef.current = new Set(newDeviceCids(devices));
         if (activeTab !== 'pin') {
@@ -399,17 +458,19 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
             setLastCode(pendingCode);
         }
         setBusy(true);
-        setStatusMsg(t('commission.in_progress'));
+        setStatusMsg(t(relay ? 'commission.in_progress_phone' : 'commission.in_progress'));
         setStatusType('');
         try {
             // Targeted path hands the discovery id + typed code to the server, which
             // resolves the long discriminator; every other path commissions by the
             // scanned/typed code as before.
             if (activeTab === 'pin') {
-                await onCommissionTarget(target.discovery_id, pinCode.length === TYPED_PIN_LENGTH
-                    ? { setup_pin_code: Number(pinCode) } : { setup_code: pinCode });
+                await onCommissionTarget(target.discovery_id, {
+                    ...(pinCode.length === TYPED_PIN_LENGTH ? { setup_pin_code: Number(pinCode) } : { setup_code: pinCode }),
+                    ...(relay ? { relay } : {}),
+                });
             } else {
-                await onCommission(pendingCode);
+                await onCommission(pendingCode, relay);
             }
             if (!knownRef.current) return;   // the device already arrived
             succeed();
@@ -417,6 +478,9 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
             if (!knownRef.current) return;
             if (OUTCOME_UNKNOWN.has(err?.code)) { waitForDevice(); return; }
             knownRef.current = null;
+            // Ended without a device: which Bluetooth to use is asked again.
+            setPath(null);
+            setPicked(null);
             if (err?.code === ERRORS.PAIRING_STOPPED) {
                 setStatusMsg(t('commission.stopped'));
                 setStatusType('');
@@ -425,13 +489,50 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                 return;
             }
             // Unfinished is not refused — its own words say what to check.
+            // The server's radio is no likely cause when the phone's was used.
             setStatusMsg(err?.code === ERRORS.COMMISSION_UNFINISHED
                 ? tError(err)
-                : ble_gap
+                : ble_gap && !relay
                     ? t('commission.failed_ble', { error: err.message, reason: t(`monitor.gap_${ble_gap}`) })
                     : t('commission.failed', { error: err.message }));
             setStatusType('error');
             setBusy(false);
+        }
+    }
+
+    /**
+     * "This phone": the browser's own list — opened straight from the tap,
+     * since it opens only within one. EVERY device is listed: a maker may name
+     * it after the product (see MatterCommissioning.bluetoothPicker), so the
+     * sheet says what to look for instead. The pick waits for Commission.
+     */
+    async function pickOnPhone() {
+        if (!picker || busy) return;
+        setPath('phone');
+        const started = performance.now();
+        let Device;
+        try {
+            Device = await navigator.bluetooth.requestDevice(picker.request);
+        } catch (err) {
+            if (err?.name === 'NotFoundError' && performance.now() - started < PHONE_REFUSAL_MS) {
+                saveFlag(PHONE_REFUSED_KEY, true);
+                setPhoneRefused(true);
+                setStatusMsg(t('commission.phone_refused'));
+                setStatusType('error');
+            }
+            return;   // otherwise a person cancelled: nothing to say
+        }
+        setPicked(Device);
+    }
+
+    /** Pair through the picked device, lent to the pairing until it ends. */
+    async function commissionOnPhone() {
+        if (!picked || busy) return;
+        const release = lendBluetooth(picked, send);
+        try {
+            await handleCommission({ name: picked.name ?? null });
+        } finally {
+            release();
         }
     }
 
@@ -471,6 +572,9 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
         setBusy(false);
         setCommissioned(false);
         setStillPairing(false);
+        setPath(null);
+        setPicked(null);
+        setPhoneRefused(loadFlag(PHONE_REFUSED_KEY));
         knownRef.current = null;
     }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -495,6 +599,9 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
         ? pairings.filter(Row => Row.mine).sort((a, b) => Number(b.pairing_id) - Number(a.pairing_id))[0] ?? null
         : null;
     const confirmLabel = busy ? t('commission.commissioning') : t('commission.commission');
+    // Both Bluetooths can reach a device for this code: the person chooses.
+    const askPath      = entering && !!picker;
+    const pathReady    = askPath ? path === 'server' || (path === 'phone' && !!picked) : !pickerPending;
     const offerLast    = !!lastCode && !busy && (activeTab === 'scan' ? !scannedCode
         : activeTab === 'manual' && manualCode.trim() !== lastCode);
     const lastButton   = offerLast && (
@@ -515,9 +622,12 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                     </p>
                 )}
 
-                {/* Range — it is the SERVER's radio that has to reach the device. */}
+                {/* Range — the SERVER's radio has to reach the device, unless
+                    this phone can lend its own. */}
                 {entering && needsRadio && (
-                    <p className="font-md dim my-0">{t('commission.ble_range')}</p>
+                    <p className="font-md dim my-0">
+                        {t(phoneCapable ? 'commission.ble_range_phone' : 'commission.ble_range')}
+                    </p>
                 )}
 
                 {/* Bluetooth cannot pair — said before the attempt, not after. */}
@@ -640,6 +750,39 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                     </p>
                 )}
 
+                {/* Which Bluetooth reaches the device, where both can. Held
+                    still while a pairing runs. */}
+                {askPath && (
+                    <div className="col gap-sm">
+                        <p className="font-md my-0">{t('commission.path_question')}</p>
+                        <div className="row gap-sm" role="group" aria-label={t('commission.path_question')}>
+                            <button
+                                className={`btn ${path === 'phone' ? 'btn-primary' : 'btn-secondary'}`}
+                                aria-pressed={path === 'phone'}
+                                onClick={pickOnPhone}
+                                disabled={busy}
+                            >{t('commission.path_phone')}</button>
+                            <button
+                                className={`btn ${path === 'server' ? 'btn-primary' : 'btn-secondary'}`}
+                                aria-pressed={path === 'server'}
+                                onClick={() => { setPath('server'); setPicked(null); }}
+                                disabled={busy}
+                            >{t('commission.path_server')}</button>
+                        </div>
+                        <p className="font-md dim my-0">{t('commission.path_hint')}</p>
+                        {/* The list shows every device nearby: say which is this one. */}
+                        {path === 'phone' && picked ? (
+                            <p className="font-md my-0">
+                                {t('commission.path_picked', { name: picked.name || t('commission.path_unnamed') })}
+                            </p>
+                        ) : (
+                            <p className="font-md dim my-0">
+                                {t('commission.phone_look_for', { name: picker.look_for })}
+                            </p>
+                        )}
+                    </div>
+                )}
+
                 {/* Post-commission hint — where to configure the new device. */}
                 {commissioned && (
                     <p className="font-md dim">{t('commission.setup_hint')}</p>
@@ -649,14 +792,22 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                 <div className="modal-buttons">
                     {!commissioned ? (
                         <>
-                            {/* Never disabled: closing does not stop a pairing.
-                                Home lists it while it runs, and keeps its
-                                failure; Stop is the button that stops it. */}
-                            <button
-                                className="btn btn-icon"
-                                title={busy || stillPairing ? t('commission.close_continues') : t('common.cancel')}
-                                onClick={handleClose}
-                            ><CancelIcon /></button>
+                            {/* ★★ NO ✕ WHILE A PAIRING REQUEST RUNS (user,
+                                2026-11-30): beside Stop it reads as cancel, and a
+                                person who takes it for one and switches apps ends a
+                                pairing through the phone. Stop is the one way to end
+                                a pairing; the back gesture still leaves the page,
+                                and the pairing goes on (Home lists it). Shown once
+                                the reply is lost (stillPairing): the socket dropped,
+                                so nothing runs on this phone, and that screen would
+                                otherwise have no way out. */}
+                            {!busy && (
+                                <button
+                                    className="btn btn-icon"
+                                    title={stillPairing ? t('commission.close_continues') : t('common.cancel')}
+                                    onClick={handleClose}
+                                ><CancelIcon /></button>
+                            )}
                             {pairing && onStopPairing && !pairing.stopping && (
                                 <button
                                     className="btn btn-secondary"
@@ -665,10 +816,10 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                                     {t('pairing.stop')}
                                 </button>
                             )}
-                            {canCommit && !stillPairing && (
+                            {canCommit && !stillPairing && pathReady && (
                                 <button
                                     className="btn btn-primary"
-                                    onClick={handleCommission}
+                                    onClick={() => (askPath && path === 'phone' ? commissionOnPhone() : handleCommission())}
                                     disabled={busy}
                                 >
                                     {confirmLabel}

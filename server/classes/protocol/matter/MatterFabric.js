@@ -22,6 +22,8 @@ import { log, isDebug } from '../../../../shared/Utils.js';
 import { NAME as BRAND } from '../../../../shared/Brand.js';
 import { clusterValues, fromAppValue, toAppValue } from './MatterValues.js';
 import { advertFields } from './MatterCommissioning.js';
+import { createBluetooth } from './MatterBluetooth.js';
+import { createPhoneRadio } from './MatterPhoneRadio.js';
 import { isAnotherServer, describeProcess } from '../../host/InstanceLock.js';
 
 const _ADMIN_NODE_ID     = 112233n;
@@ -148,6 +150,8 @@ export class MatterFabric {
         // Commissioned peers being watched -> node_id. A removed peer no longer
         // has an address to ask.
         this._WATCHED = new WeakMap();
+        // One per process, kept across open()s (see _bluetooth).
+        this._Bluetooth = null;
     }
 
     get ble_enabled() {
@@ -225,14 +229,12 @@ export class MatterFabric {
      * times in 2 with old addresses on file, and paired 2 times in 2 once they were
      * cleared. Why the race upsets the device is not known.
      */
+    //
+    // Asked of EVERY radio (MatterBluetooth.forgetDevice), whichever pairs.
     _forgetBluetoothRecords({ longDiscriminator, shortDiscriminator }) {
-        const { ScannerSet, ChannelType } = this._Lib;
-        const Scanner = this._Node.env.get(ScannerSet).scannerFor(ChannelType.BLE);
-        if (!Scanner) return;
+        if (longDiscriminator === undefined && shortDiscriminator === undefined) return;
         const Identifier = longDiscriminator !== undefined ? { longDiscriminator } : { shortDiscriminator };
-        for (const Record of Scanner.getDiscoveredCommissionableDevices(Identifier)) {
-            Scanner.forgetCommissionedDevice(Record.addresses, { D: Record.D, VP: Record.VP });
-        }
+        this._Bluetooth?.forgetDevice(Identifier);
     }
 
     /**
@@ -291,6 +293,15 @@ export class MatterFabric {
      */
     async discoverCommissionable() {
         const { Seconds, CommissioningClient } = this._Lib;
+        // ★★ ONLY WHAT IS HEARD DURING THIS SCAN (user, 2026-11-30): a device
+        // waiting to be added is one announcing itself NOW. The library's
+        // Bluetooth scanner also reports what it remembers, and forgets only
+        // after 60 s of LISTENING — 3 s a minute here, so ~20 minutes — which
+        // kept a paired device's card on Home. Cleared first, so this scan
+        // reports only what it hears; App.Discovery's missed-scan allowance
+        // keeps a card from flickering. Never during a pairing: the adapter
+        // does not scan while one runs.
+        this._Bluetooth?.forgetDevice({});
         const Found_ = await this._Node.peers.discover({
             timeout: Seconds(_SCAN_SECONDS),
             discoveryCapabilities: { onIpNetwork: true, ble: this.ble_enabled },
@@ -418,7 +429,7 @@ export class MatterFabric {
 
         const { Environment, Logger, ServerNode, ControllerBehavior, DclBehavior, FabricId, VendorId, NodeId,
                 FabricManager, FabricAuthority, ChangeNotificationService,
-                Endpoint, OtaProviderEndpoint, SoftwareUpdateManager } = await this._importLibrary();
+                Endpoint, OtaProviderEndpoint, SoftwareUpdateManager, Ble } = await this._importLibrary();
         const { bluetooth_hci } = this;
 
         const Env = Environment.default;
@@ -429,12 +440,12 @@ export class MatterFabric {
         // minute — held at warn even with debug on.
         Logger.facilityLevels = { Discovery: 'warn' };
         if (network_interface) Env.vars.set('mdns.networkInterface', network_interface);
-        if (this.ble_enabled) {
-            Env.vars.set('ble.enable', true);
-            Env.vars.set('ble.hci.id', Number(bluetooth_hci));
-            // Reads those settings as it loads, so it comes after them.
-            await import('@matter/nodejs-ble');
-        }
+        // ★ Our Bluetooth, never the package's: its bundle installs a radio of its
+        // own while `ble.enable` is true and DELETES whatever Bluetooth is set
+        // while it is unset, ours included. Held false, before it loads.
+        Env.vars.set('ble.enable', false);
+        // Installed with or without a radio here: a phone can lend its own.
+        Env.set(Ble, await this._bluetooth(Env, bluetooth_hci));
         this._startDclServices(Env);
 
         const Admin_ = {
@@ -453,7 +464,8 @@ export class MatterFabric {
                 vendorName: BRAND, productName: BRAND, productLabel: 'Server', productId: 1,
                 hardwareVersion: 1, softwareVersion: 1, vendorId: VendorId(vendor_id),
             },
-            controller:    { ...Admin_, ble: this.ble_enabled },
+            // Always on: with no radio here it finds nothing until a phone is lent.
+            controller:    { ...Admin_, ble: true },
             commissioning: { enabled: false },              // a controller is never itself commissionable
             subscriptions: { persistenceEnabled: false },
             dcl:           { fetchTestCertificates: true },
@@ -484,6 +496,44 @@ export class MatterFabric {
 
         await this._Node.start();
         log(this.app, 'INFO', 'MatterFabric.open', `Fabric ${fabric_id} open with ${this.peers().length} device(s)`);
+    }
+
+    /**
+     * The Bluetooth the library uses: this server's radio when it has one, behind
+     * MatterBluetooth so a phone can be lent to it.
+     *
+     * ★ ONE PER PROCESS. open() runs again on every retry and reconnect, and each
+     * new Pi radio is another client of the Bluetooth socket beside the last —
+     * where the stale-socket hang lives. A change of radio restarts the server
+     * (MatterAdapter.prepareBluetoothAdapter), so the one built first stays right.
+     */
+    async _bluetooth(Env, bluetooth_hci) {
+        if (this._Bluetooth) return this._Bluetooth;
+        const Radios_ = [];
+        if (this.ble_enabled) {
+            const { NodeJsBle } = await import('@matter/nodejs-ble');
+            Radios_.push(new NodeJsBle({ environment: Env, hciId: Number(bluetooth_hci) }));
+        }
+        this._Bluetooth = createBluetooth(this._Lib, Radios_);
+        return this._Bluetooth;
+    }
+
+    /**
+     * Lend a phone's Bluetooth for one pairing; while it is lent, it is the only
+     * radio that finds or connects (MatterBluetooth, D8).
+     *
+     * @param {object} Relay   - from App.BluetoothRelay
+     * @param {object} Advert_ - { discriminator, vendor_id, product_id }
+     * @returns {Function} async; takes the phone back
+     */
+    lendPhone(Relay, Advert_) {
+        if (!this._Bluetooth) throw new Error('Matter is not running');
+        const key = `relay:${Relay.id}`;
+        const Radio = createPhoneRadio(this._Lib, Relay, Advert_,
+            (level, text) => log(this.app, level, 'MatterPhoneRadio', text));
+        this._Bluetooth.lend(key, Radio);
+        log(this.app, 'INFO', 'MatterFabric.lendPhone', 'A phone lent its Bluetooth for a pairing');
+        return () => this._Bluetooth.withdraw(key);
     }
 
     async close() {

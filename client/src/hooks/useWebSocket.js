@@ -16,6 +16,8 @@
 //     way past. It is not an error: the request was understood, answered and
 //     resolved, and the caller still gets its data. See the note at the call.
 //   • Server-push events (no id field) are routed to the onEvent callback.
+//   • A `relay` message — the server asking this phone to do a Bluetooth step
+//     for a pairing — goes to utils/bluetoothRelay.js.
 //   • ★★ ONCE THE SERVER IS KNOWN UNREACHABLE, A SEND IS REFUSED AT ONCE —
 //     never held for later. A send made before that verdict (the sub-second
 //     "Connecting" of a cold start or a blip) still waits for the socket, but
@@ -39,6 +41,7 @@ import { useEffect, useRef, useCallback } from 'react';
 import CONFIG from '../config.js';
 import { refusalMessage, REQUEST_TIMEOUT_MS } from '../../../shared/Shared.js';
 import { loadString, saveString, removeKey } from '../utils/localPrefs.js';
+import { handleRelayMessage } from '../utils/bluetoothRelay.js';
 
 // The session token. This hook is its only reader and writer — App asks
 // hasToken() rather than reading storage itself.
@@ -301,6 +304,10 @@ export function useWebSocket({ onConnected, onDisconnected, onEvent, onStatus, o
                 } else if (msg.event) {
                     // Server-push event
                     cbRef.current.onEvent?.(msg.event, msg.data);
+                } else if (msg.relay) {
+                    // The server asking this phone to do a Bluetooth step for
+                    // a pairing it is lending to (utils/bluetoothRelay.js).
+                    handleRelayMessage(msg.relay);
                 }
             };
         }

@@ -38,6 +38,8 @@
 //   commissionDiscovered(protocol_ref, opts, Hooks_)   pair a discovered device
 //   acceptsSetupCode(setup_code)               is this code one of ours
 //   commissionWithCode(setup_code, Hooks_)     pair the device a code names
+//   bluetoothPickerFor(setup_code)             what a phone's Bluetooth list asks for
+//   bluetoothPickerForDiscovered(protocol_ref) the same, for a device it discovered
 //   can_remove_node / removeNode(node_id)      unpair, IF this protocol owns pairing
 //
 // Firmware interface -- the DEVICE's own firmware, IF this protocol updates it:
@@ -364,6 +366,13 @@ export class ProtocolAdapter {
      * Pair the device a setup code names. The code proves ownership of the
      * device and is never logged. Hooks_ comes from App.Pairing.
      *
+     * `Hooks_.relay`, when present, is a phone lending its Bluetooth for this
+     * pairing (App.BluetoothRelay; design/Phone_Bluetooth_Design.md): the
+     * device it picked, `relay.name` as its list showed it, reached through
+     * `relay.request`. Only an adapter that answers bluetoothPickerFor is
+     * handed one. commissionDiscovered takes one the same way, for a device
+     * heard over Bluetooth whose adapter answers bluetoothPickerForDiscovered.
+     *
      * Mandatory-IF-you-declare-it (acceptsSetupCode).
      *
      * @param {string} setup_code
@@ -372,6 +381,31 @@ export class ProtocolAdapter {
      */
     async commissionWithCode(setup_code, Hooks_) {
         throw new Error(`${this.constructor.name}.commissionWithCode() not implemented`);
+    }
+
+    /**
+     * What a phone's Bluetooth device list should ask for to find the device a
+     * setup code names, so the phone can lend its Bluetooth to the pairing —
+     * or null when this protocol cannot pair through a phone. `request` is in
+     * Web Bluetooth's requestDevice terms; `look_for` is the name the person
+     * should look for in the list.
+     *
+     * @param {string} setup_code
+     * @returns {?{request: object, look_for: string}}
+     */
+    bluetoothPickerFor(setup_code) {
+        return null;
+    }
+
+    /**
+     * The same, for a device this adapter discovered (its protocol_ref).
+     * Asked only of a device heard over Bluetooth.
+     *
+     * @param {object} protocol_ref
+     * @returns {?{request: object, look_for: string}}
+     */
+    bluetoothPickerForDiscovered(protocol_ref) {
+        return null;
     }
 
     /**

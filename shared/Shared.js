@@ -115,6 +115,15 @@ export const COMMANDS = {
     PAIRING_STOP:           'pairing.stop',
     PAIRING_DISMISS:        'pairing.dismiss',
 
+    // Pairing through the phone's Bluetooth (design/Phone_Bluetooth_Design.md).
+    // PICKER is what the phone's device list asks for, for one setup code. The
+    // phone then lends its Bluetooth to one pairing.withCode as a RELAY: the
+    // server asks it to do GATT steps (buildRelay) and it answers each with
+    // RELAY_ANSWER, and reports what the device sends with RELAY_EVENT.
+    BLUETOOTH_PICKER:       'bluetooth.picker',
+    BLUETOOTH_RELAY_ANSWER: 'bluetooth.relayAnswer',
+    BLUETOOTH_RELAY_EVENT:  'bluetooth.relayEvent',
+
     // Nodes (protocol-agnostic)
     //
     // ⚠ There is no node.getAll / node.get. Both existed, both went unused the
@@ -1037,6 +1046,8 @@ export const ERRORS = {
     COMMISSION_UNFINISHED:  'COMMISSION_UNFINISHED',
     // A person pressed Stop and the pairing ended before it reached the device.
     PAIRING_STOPPED:        'PAIRING_STOPPED',
+    // The phone lending its Bluetooth lost the device, or went away itself.
+    RELAY_LOST:             'RELAY_LOST',
 
     // Mode / Watch
     MODE_NOT_FOUND:         'MODE_NOT_FOUND',
@@ -1157,6 +1168,35 @@ export function buildProgress(id, message) {
 export function buildEvent(event, data = {}) {
     return { event, data };
 }
+
+/**
+ * Build a RELAY request (Server → the ONE Client lending its Bluetooth). The
+ * only message the server sends to ask a client something; answered with
+ * COMMANDS.BLUETOOTH_RELAY_ANSWER { id, seq }. `op: 'close'` is not answered.
+ */
+export function buildRelay(id, seq, op, args = {}) {
+    return { relay: { id, seq, op, args } };
+}
+
+/**
+ * The GATT steps a relay carries out. Generic: a relay knows nothing about the
+ * protocol it carries (design/Phone_Bluetooth_Design.md D3).
+ */
+export const RELAY_OPS = Object.freeze({
+    CONNECT:     'connect',       // { service, characteristics[] } → { found[] }
+    READ:        'read',          // { characteristic } → { data } (base64)
+    WRITE:       'write',         // { characteristic, data (base64) } — with response
+    SUBSCRIBE:   'subscribe',     // { characteristic } → its values arrive as events
+    UNSUBSCRIBE: 'unsubscribe',   // { characteristic }
+    DISCONNECT:  'disconnect',
+    CLOSE:       'close',         // the relay is over: let go of everything
+});
+
+/** What a relay reports, in order (each carries its own counter, `n`). */
+export const RELAY_EVENTS = Object.freeze({
+    VALUE:        'value',        // { characteristic, data (base64) }
+    DISCONNECTED: 'disconnected',
+});
 
 // ========================================================================
 // AUTHORIZATION

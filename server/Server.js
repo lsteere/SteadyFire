@@ -107,6 +107,7 @@ import { AutoName }          from './classes/managers/AutoName.js';
 import { Notification }      from './classes/notification/Notification.js';
 import { Sound }             from './classes/managers/Sound.js';
 import { Pairing }           from './classes/managers/Pairing.js';
+import { BluetoothRelay }    from './classes/client/BluetoothRelay.js';
 import { Config, RUNTIME_SECRETS, applyTimezone, isDebugForced, remoteAccessOffered } from './classes/Config.js';
 import { Host }              from './classes/host/Host.js';
 import { acquireInstanceLock, releaseInstanceLock } from './classes/host/InstanceLock.js';
@@ -336,6 +337,7 @@ class AutoServer {
         this.Notification    = null;
         this.Sound           = null;
         this.Pairing         = null;   // pairings in progress (managers/Pairing.js)
+        this.BluetoothRelay  = null;   // phones lending their Bluetooth to a pairing
         this.Session         = null;
         this.SetupCode       = null;
         this.Config          = null;
@@ -486,6 +488,8 @@ class AutoServer {
             // Pairings in progress. Memory only, so nothing to load; here so it
             // exists before any client can send a pairing command.
             this.Pairing = new Pairing(this);
+            // A phone lending its Bluetooth to one of them. Memory only too.
+            this.BluetoothRelay = new BluetoothRelay(this);
 
             // Reboot/shutdown of the machine itself — no initialize() either.
             this.Host = new Host(this);

@@ -3,6 +3,7 @@
 
 import { COMMANDS, EVENTS, ERRORS } from '../../../../shared/Shared.js';
 import { CommandError, requireParams, actingPerson } from './_shared.js';
+import { openRelay } from './Bluetooth.js';
 
 // ============================================================================
 // DISCOVERY HANDLERS — commissionable devices "waiting to be added"
@@ -52,7 +53,10 @@ export function discoveryHandlers(app) {
         //
         // Runs through App.Pairing, labelled with the card's name, so Home lists
         // it while it runs and keeps a failure.
-        [COMMANDS.DISCOVERY_COMMISSION]: async (params, user, token, onProgress) => {
+        //
+        // `relay: { name }` is a phone lending its Bluetooth, as on
+        // pairing.withCode — only for a device heard over Bluetooth.
+        [COMMANDS.DISCOVERY_COMMISSION]: async (params, user, token, onProgress, connection) => {
             requireParams(params, ['discovery_id']);
             const { setup_pin_code, setup_code } = params;
             const has_code = typeof setup_code === 'string' && setup_code !== '';
@@ -62,12 +66,21 @@ export function discoveryHandlers(app) {
             if (!app.Discovery) {
                 throw new CommandError(ERRORS.INVALID_REQUEST, 'Discovery is not available');
             }
+            const Relay = params.relay
+                ? openRelay(app, connection, params.relay, { discovery_id: params.discovery_id })
+                : null;
             onProgress?.('Commissioning device...');
             const Card = app.Discovery.getSeen().find(d => d.discovery_id === params.discovery_id);
-            const result  = await app.Pairing.run(
-                { protocol: Card?.protocol ?? null, label: Card?.display_name ?? null, by: actingPerson(user), token },
-                Hooks_ => app.Discovery.commissionDiscovered(
-                    params.discovery_id, has_code ? { setup_code } : { passcode: setup_pin_code }, Hooks_));
+            let result;
+            try {
+                result = await app.Pairing.run(
+                    { protocol: Card?.protocol ?? null, label: Card?.display_name ?? null, by: actingPerson(user), token },
+                    Hooks_ => app.Discovery.commissionDiscovered(
+                        params.discovery_id, has_code ? { setup_code } : { passcode: setup_pin_code },
+                        Relay ? { ...Hooks_, relay: Relay } : Hooks_));
+            } finally {
+                Relay?.close();
+            }
             const node_id = result.node_id;
             // The adapter fires node_added itself; broadcasting here mirrors
             // PAIRING_WITH_CODE and drives the immediate list refresh.

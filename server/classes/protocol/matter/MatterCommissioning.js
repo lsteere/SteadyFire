@@ -14,6 +14,12 @@ const _ATTESTATION_ERROR      = 'error';
 // A short discriminator is the top 4 bits of the 12-bit long one.
 const _SHORT_DISCRIMINATOR_SHIFT = 8;
 const _SHORT_DISCRIMINATOR_MASK  = 0x0f;
+// What the SDK names a device waiting to pair: this, then its long discriminator
+// in decimal, ZERO-PADDED to four digits ("MATTER-0592" for 592). A default, not
+// the spec: a maker can rename it or send none.
+const _BLE_NAME_PREFIX = 'MATTER-';
+const _BLE_NAME_DIGITS = 4;
+const _BLE_NAME_PATTERN = /^MATTER-(\d+)$/;
 
 /**
  * The short discriminator a long one contains.
@@ -127,13 +133,98 @@ export function attestationRefusal(Lib_, Findings_) {
  * @param {Error}  error
  * @returns {Error}
  */
-export function pairingFailure(Lib_, error) {
-    const message = _pairingFailureMessage(Lib_, error);
+export function pairingFailure(Lib_, error, { through_phone = false } = {}) {
+    const message = _pairingFailureMessage(Lib_, error, through_phone);
     return message === null ? error : new Error(message, { cause: error });
 }
 
-function _pairingFailureMessage(Lib_, error) {
+/**
+ * The same, for a pairing through the phone's Bluetooth: the phone is what has
+ * to stay close and open. The phone always "finds" the device it picked, so a
+ * failure to reach it is a failure to connect.
+ */
+function _phoneFailureMessage(Lib_, error, isA) {
+    if (Lib_.AbortedError?.is(error) || _hasCause(error, Lib_.BleDisconnectedError)) {
+        return 'The phone lost the connection to the device. Keep this app open and the phone close to the device, and try again.';
+    }
+    if (isA(Lib_.DeviceNotDiscoveredError) || isA(Lib_.DiscoveryIncompleteError) || isA(Lib_.DiscoveryAggregateError)
+        || _hasCause(error, Lib_.BleError)) {
+        return 'The phone could not connect to the device. Check that it is in pairing mode and close to the phone, then try again.';
+    }
+    return null;
+}
+
+/** Is `error`, or anything it was caused by, one of Type? */
+function _hasCause(error, Type) {
+    if (typeof Type !== 'function') return false;
+    for (let Cause = error, depth = 0; Cause && depth < 8; Cause = Cause.cause, depth++) {
+        if (Cause instanceof Type) return true;
+        if (Array.isArray(Cause.errors) && Cause.errors.some(Inner => _hasCause(Inner, Type))) return true;
+    }
+    return false;
+}
+
+/**
+ * What the phone's Bluetooth list asks for: EVERY device, with the name to look
+ * for. ★★ The list is never narrowed by name (user, 2026-11-30): a maker may name
+ * the device after the product — IKEA's ALPSTUGA advertised as "ALPSTUGA", not
+ * "MATTER-…" — and a narrowed list then shows nothing. Nothing else can narrow
+ * it: Matter's mark is service DATA, which no browser filters on. In Web
+ * Bluetooth's own requestDevice terms; the phone passes them on.
+ *
+ * @param {object} Lib_ - the library's MatterBle
+ * @param {{longDiscriminator?: number}} Find_ - from decodeSetupCode, or a card's
+ * @returns {{request: object, look_for: string}} look_for: the SDK's default
+ *          name for this device (MATTER-0592), or its prefix (MATTER-…) when the
+ *          code carries only part of the discriminator
+ */
+export function bluetoothPicker(Lib_, Find_) {
+    const look_for = Find_.longDiscriminator !== undefined
+        ? `${_BLE_NAME_PREFIX}${String(Find_.longDiscriminator).padStart(_BLE_NAME_DIGITS, '0')}`
+        : `${_BLE_NAME_PREFIX}…`;
+    return {
+        request:  { acceptAllDevices: true, optionalServices: [Lib_.MatterBle.SERVICE_UUID.toLowerCase()] },
+        look_for,
+    };
+}
+
+/**
+ * Why the device picked on the phone is not the one the code is for, or null.
+ * Asked before anything connects, so a wrong pick never sees the code (D6). A
+ * name that is not the SDK's default proves nothing, and is tried: a wrong
+ * device then fails at the code, as a wrong code does.
+ *
+ * @param {object}  Find_ - from decodeSetupCode
+ * @param {?string} name  - the name the phone's list showed
+ * @returns {?string}
+ */
+export function pickedDeviceRefusal(Find_, name) {
+    const Match = _BLE_NAME_PATTERN.exec(String(name ?? ''));
+    if (!Match) return null;
+    const long_discriminator = Number(Match[1]);
+    const differs = Find_.longDiscriminator !== undefined
+        ? long_discriminator !== Find_.longDiscriminator
+        : Find_.shortDiscriminator !== undefined && shortDiscriminatorOf(long_discriminator) !== Find_.shortDiscriminator;
+    return differs ? 'That is a different device. Pick the one this code is for.' : null;
+}
+
+/**
+ * What the phone announces for the device it picked, since the browser cannot
+ * read the device's own announcement: the discriminator the code gives. A typed
+ * code gives only its top 4 bits, which is all a search by that code compares.
+ *
+ * @param {object} Find_ - from decodeSetupCode
+ * @returns {{discriminator: number, vendor_id: number, product_id: number}}
+ */
+export function phoneAdvert(Find_) {
+    const discriminator = Find_.longDiscriminator
+        ?? (Find_.shortDiscriminator ?? 0) << _SHORT_DISCRIMINATOR_SHIFT;
+    return { discriminator, vendor_id: 0, product_id: 0 };
+}
+
+function _pairingFailureMessage(Lib_, error, through_phone) {
     const isA = Type => typeof Type === 'function' && error instanceof Type;
+    if (through_phone) return _phoneFailureMessage(Lib_, error, isA);
     if (Lib_.AbortedError?.is(error)) {
         return 'The connection to the device dropped. Keep it close to this server and try again.';
     }

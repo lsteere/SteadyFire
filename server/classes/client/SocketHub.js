@@ -38,7 +38,7 @@
 // are public by necessity.
 // ============================================================================
 
-import { ERRORS, buildSuccess, buildError, buildProgress, buildEvent }
+import { COMMANDS, ERRORS, buildSuccess, buildError, buildProgress, buildEvent }
                                     from '../../../shared/Shared.js';
 import { log, isReported, isDebug } from '../../../shared/Utils.js';
 import { isBackedUp }               from './Backpressure.js';
@@ -62,6 +62,11 @@ const HEARTBEAT_MS = 30_000;
 // real case. Over it, ws closes the socket with 1009 and the 'error' handler
 // logs it.
 const MAX_PAYLOAD_BYTES = 8 * 1024 * 1024;
+
+// Commands left out of the debug log (see _dispatch).
+const _QUIET_COMMANDS = new Set([
+    COMMANDS.SYSTEM_PING, COMMANDS.BLUETOOTH_RELAY_ANSWER, COMMANDS.BLUETOOTH_RELAY_EVENT,
+]);
 
 // The server doing its job, not failing at it — a caller turned away. Logged as
 // WARN so a mistyped password or setup code never reads as a server fault.
@@ -393,9 +398,10 @@ export class SocketHub {
             return;
         }
 
-        // system.ping is a 10s transport liveness probe — suppress it from the
-        // debug log or it drowns everything else.
-        if (command !== 'system.ping') {
+        // Kept out of the debug log, or they drown everything else: system.ping
+        // is a 10 s liveness probe, and a pairing through the phone's Bluetooth
+        // sends a few hundred relay messages.
+        if (!_QUIET_COMMANDS.has(command)) {
             this._log(ws, 'DEBUG', `${ws.clientId}: ${command}`);
         }
 
@@ -405,7 +411,14 @@ export class SocketHub {
                 token,
                 (text) => this._send(ws, buildProgress(id, text)),
                 {
+                    socket_id:     ws.clientId,
                     isOpen:        () => ws.readyState === ws.OPEN,
+                    // To this socket alone, unasked: only App.BluetoothRelay does.
+                    send:          (outgoing) => this._send(ws, outgoing),
+                    onClose:       (listener) => {
+                        ws.on('close', listener);
+                        return () => ws.off('close', listener);
+                    },
                     address:       ws.address,
                     via_tunnel:    ws.via_tunnel,
                     authenticated: (user, valid_token) => this._setSession(ws, user, valid_token),

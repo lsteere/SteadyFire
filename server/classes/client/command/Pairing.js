@@ -3,6 +3,7 @@
 
 import { COMMANDS, EVENTS, ERRORS } from '../../../../shared/Shared.js';
 import { CommandError, requireParams, actingPerson } from './_shared.js';
+import { openRelay } from './Bluetooth.js';
 
 // ============================================================================
 // PAIRING HANDLERS — pairing from a setup code, and the pairings in progress
@@ -20,17 +21,30 @@ export function pairingHandlers(app) {
         // (ProtocolAdapter.acceptsSetupCode), so the client never names one.
         // Runs through App.Pairing, so Home lists it while it runs and keeps a
         // failure; a code names no product, so it has no label.
-        [COMMANDS.PAIRING_WITH_CODE]: async (params, user, token, onProgress) => {
+        //
+        // `relay: { name }` is a phone lending its Bluetooth (design/
+        // Phone_Bluetooth_Design.md): the device it picked in its own list, by
+        // the name the list showed. The relay lives exactly as long as this
+        // request, on this socket.
+        [COMMANDS.PAIRING_WITH_CODE]: async (params, user, token, onProgress, connection) => {
             requireParams(params, ['setup_code']);
             const Adapter = (app.Adapters ?? []).find(A => A.acceptsSetupCode(params.setup_code));
             if (!Adapter) {
                 throw new CommandError(ERRORS.INVALID_REQUEST,
                     'That is not a setup code any protocol on this server can pair with');
             }
+            const Relay = params.relay
+                ? openRelay(app, connection, params.relay, { setup_code: params.setup_code })
+                : null;
             onProgress?.('Commissioning device...');
-            const result = await app.Pairing.run(
-                { protocol: Adapter.protocol, label: null, by: actingPerson(user), token },
-                Hooks_ => Adapter.commissionWithCode(params.setup_code, Hooks_));
+            let result;
+            try {
+                result = await app.Pairing.run(
+                    { protocol: Adapter.protocol, label: null, by: actingPerson(user), token },
+                    Hooks_ => Adapter.commissionWithCode(params.setup_code, Relay ? { ...Hooks_, relay: Relay } : Hooks_));
+            } finally {
+                Relay?.close();
+            }
             const node_id = result.node_id;
             // The sync is NOT run here — the adapter fires node_added right after
             // pairing, which syncs through the event handler. Calling it here

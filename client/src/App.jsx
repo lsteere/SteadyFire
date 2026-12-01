@@ -1406,13 +1406,27 @@ export default function App() {
     // way.
     const COMMISSION_WAIT = { timeout_ms: COMMISSION_TIMEOUT_MS + 30_000 };
 
-    function handleCommission(setupCode) {
-        return send(COMMANDS.PAIRING_WITH_CODE, { setup_code: setupCode }, COMMISSION_WAIT);
+    // `relay: { name }` when this phone lends its Bluetooth to the pairing
+    // (utils/bluetoothRelay.js): the device picked in the browser's list.
+    function handleCommission(setupCode, relay = null) {
+        return send(COMMANDS.PAIRING_WITH_CODE, { setup_code: setupCode, ...(relay ? { relay } : {}) }, COMMISSION_WAIT);
     }
 
     // Phase 1b: pair a specific discovered device by id. The server resolves the
     // targeting (long discriminator) from its stored protocol_ref — the client
     // only supplies the id and the 8-digit setup PIN.
+    // A waiting device's card opens the pairing sheet aimed at it. ONE copy, for
+    // Home and the Devices page: `over_bluetooth` decides whether the sheet
+    // offers this phone's Bluetooth and shows the server's range, and a second
+    // copy had already dropped it from both.
+    const addDiscovered = canRun(user, COMMANDS.DISCOVERY_COMMISSION)
+        ? (device) => pushPage({ page: 'commission', target: {
+            discovery_id:   device.discovery_id,
+            display_name:   device.display_name,
+            over_bluetooth: !!device.over_bluetooth,
+        } })
+        : undefined;
+
     function handleCommissionTarget(discovery_id, Secret_) {
         return send(COMMANDS.DISCOVERY_COMMISSION, { discovery_id, ...Secret_ }, COMMISSION_WAIT);
     }
@@ -1567,7 +1581,7 @@ export default function App() {
                         onOpenNote={openNote}
                         user={user}
                         discovered={discovered}
-                        onAddDiscovered={canRun(user, COMMANDS.DISCOVERY_COMMISSION) ? (device) => pushPage({ page: 'commission', target: { discovery_id: device.discovery_id, display_name: device.display_name } }) : undefined}
+                        onAddDiscovered={addDiscovered}
                         onDismissDiscovered={dismissDiscovered}
                         pairings={pairings}
                         onStopPairing={canRun(user, COMMANDS.PAIRING_STOP) ? stopPairing : undefined}
@@ -1599,7 +1613,7 @@ export default function App() {
                         })}
                         showToast={showToast}
                         discovered={discovered}
-                        onAddDiscovered={canRun(user, COMMANDS.DISCOVERY_COMMISSION) ? (device) => pushPage({ page: 'commission', target: { discovery_id: device.discovery_id, display_name: device.display_name } }) : undefined}
+                        onAddDiscovered={addDiscovered}
                         onDismissDiscovered={dismissDiscovered}
                     />
                 );

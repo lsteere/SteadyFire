@@ -46,7 +46,8 @@ import { MatterTime }             from './MatterTime.js';
 import { MatterFirmware }         from './MatterFirmware.js';
 import { MatterCommands }         from './MatterCommands.js';
 import { MatterCredentials }      from './MatterCredentials.js';
-import { decodeSetupCode, isSetupCode, pairingFailure, pairingKey, pairingOptions, shortDiscriminatorOf } from './MatterCommissioning.js';
+import { bluetoothPicker, decodeSetupCode, isSetupCode, pairingFailure, pairingKey, pairingOptions,
+         phoneAdvert, pickedDeviceRefusal, shortDiscriminatorOf } from './MatterCommissioning.js';
 import { matterReadiness }        from './MatterReadiness.js';
 import { ProtocolAdapter }        from '../ProtocolAdapter.js';
 import { CONFIG_PATH }            from '../../Config.js';
@@ -2493,12 +2494,28 @@ export class MatterAdapter extends ProtocolAdapter {
         return node_id;
     }
 
-    async _pair(Find_, abort) {
+    /**
+     * @param {object} Find_
+     * @param {AbortSignal} abort
+     * @param {?object} Relay - a phone lending its Bluetooth (App.BluetoothRelay);
+     *        while it is lent it is the only Bluetooth the pairing uses
+     */
+    async _pair(Find_, abort, Relay = null) {
+        const giveBack = Relay ? this._Link.lendPhone(Relay, phoneAdvert(Find_)) : null;
+        try {
+            return await this._pairWith(Find_, abort, !!Relay);
+        } finally {
+            await giveBack?.().catch(error =>
+                log(this.app, 'WARN', 'MatterAdapter._pair', `Could not take the phone's Bluetooth back: ${error.message}`));
+        }
+    }
+
+    async _pairWith(Find_, abort, through_phone) {
         const node_id = await this._claimNodeId();
         const Lib_ = this._Link.library;
         const Options_ = pairingOptions(Lib_, Find_, {
             node_id,
-            use_ble:        this._Link.ble_enabled,
+            use_ble:        through_phone || this._Link.ble_enabled,
             wifi_ssid:      this._Settings.wifi_ssid,
             wifi_password:  this._Settings.wifi_password,
             thread_dataset: this._Settings.thread_dataset,
@@ -2509,7 +2526,7 @@ export class MatterAdapter extends ProtocolAdapter {
         const Peer = await this._Link.commission(Options_).catch(error => {
             // log() prints only an error's own message, so the library's text
             // is kept here before the person's sentence replaces it.
-            const Failure = pairingFailure(Lib_, error);
+            const Failure = pairingFailure(Lib_, error, { through_phone });
             if (Failure !== error) log(this.app, 'WARN', 'MatterAdapter._pair', `Pairing failed: ${error.message}`);
             throw Failure;
         });
@@ -2521,12 +2538,39 @@ export class MatterAdapter extends ProtocolAdapter {
     }
 
     // The code itself is never logged: it proves ownership of the device.
-    // Hooks_ comes from App.Pairing (see _commissionOnce).
+    // Hooks_ comes from App.Pairing (see _commissionOnce); Hooks_.relay is a
+    // phone lending its Bluetooth, with the name its list showed.
     async commissionWithCode(setup_code, Hooks_ = {}) {
         const Find_ = decodeSetupCode(this._Link.library, setup_code);
+        const Relay = Hooks_.relay ?? null;
+        if (Relay) this._checkPhonePick(Find_, Relay);
         return this._commissionOnce(Find_, 'MatterAdapter.commissionWithCode',
-            'Commissioning with a setup code',
-            abort => this._pair(Find_, abort), Hooks_);
+            Relay ? "Commissioning with a setup code, through the phone's Bluetooth" : 'Commissioning with a setup code',
+            abort => this._pair(Find_, abort, Relay), Hooks_);
+    }
+
+    /**
+     * Refuse a pick that is plainly another device (D6), and say what was
+     * picked: a device named after its product is listed under that name, and
+     * the log is where a mismatch is explained. The discriminator is broadcast
+     * by the device itself; the passcode is never logged.
+     */
+    _checkPhonePick(Find_, Relay) {
+        const discriminator = Find_.longDiscriminator ?? `${Find_.shortDiscriminator ?? '?'} (short)`;
+        log(this.app, 'INFO', 'MatterAdapter.pairThroughPhone',
+            `The phone picked "${Relay.name ?? '(no name)'}" for discriminator ${discriminator}`);
+        const refusal = pickedDeviceRefusal(Find_, Relay.name);
+        if (refusal) throw new Error(refusal);
+    }
+
+    bluetoothPickerFor(setup_code) {
+        if (!this.isConnected() || !isSetupCode(setup_code)) return null;
+        const Lib_ = this._Link.library;
+        try {
+            return bluetoothPicker(Lib_, decodeSetupCode(Lib_, setup_code));
+        } catch {
+            return null;   // the right form, but not a code: pairing says so, in Matter's words
+        }
     }
 
     /**
@@ -2550,10 +2594,21 @@ export class MatterAdapter extends ProtocolAdapter {
             pin = Code.passcode;
         }
         const Find_ = has_long ? { passcode: pin, longDiscriminator: long_discriminator } : { passcode: pin };
+        const Relay = Hooks_.relay ?? null;
+        if (Relay) {
+            if (!has_long) throw new Error("This device cannot be paired through the phone's Bluetooth");
+            this._checkPhonePick(Find_, Relay);
+        }
         return this._commissionOnce(Find_,
             'MatterAdapter.commissionDiscovered',
-            `Commissioning discovered device (D=${long_discriminator ?? '?'})`,
-            abort => this._pair(Find_, abort), Hooks_);
+            `Commissioning discovered device (D=${long_discriminator ?? '?'})${Relay ? ", through the phone's Bluetooth" : ''}`,
+            abort => this._pair(Find_, abort, Relay), Hooks_);
+    }
+
+    bluetoothPickerForDiscovered(protocol_ref) {
+        const long_discriminator = protocol_ref?.long_discriminator;
+        if (!this.isConnected() || !Number.isInteger(long_discriminator)) return null;
+        return bluetoothPicker(this._Link.library, { longDiscriminator: long_discriminator });
     }
 
     async removeNode(node_id) {

@@ -185,6 +185,18 @@ export class Discovery {
         return true;
     }
 
+    /**
+     * What a phone's Bluetooth list asks for to find a waiting device, or null.
+     * Only a device heard over Bluetooth: one found on the network is on it
+     * already, and needs nobody's Bluetooth.
+     */
+    bluetoothPickerFor(discovery_id) {
+        const entry = this._SEEN.get(discovery_id);
+        if (!entry?.device.over_bluetooth) return null;
+        const adapter = this._sources().find(a => a.protocol === entry.device.protocol);
+        return adapter?.bluetoothPickerForDiscovered(entry.device.protocol_ref) ?? null;
+    }
+
     // Commission a currently-waiting device by id. Protocol-agnostic: we route to
     // the adapter that surfaced it (matched by protocol) and hand back its own
     // opaque protocol_ref, which only that adapter understands. The user's secret
