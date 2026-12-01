@@ -445,6 +445,9 @@
     /* The hold-to-fire fill-bar's thickness (.hold-btn) — thick enough to read
        at arm's length across a card's top edge or under the page header. */
     --hold-bar-height:  6px;
+    /* …and its color for a moment once the hold fires (.hold-btn.held): the
+       bar ends full and yellow, so the press reads as done, not let go. */
+    --hold-bar-done:    var(--palette-yellow);
 
     /* ── Card icon footprint (px; a fixed artwork size, NOT font-scaled) ──
        The square a service card's icon (or live control) occupies, and so the
@@ -2824,26 +2827,36 @@ html[data-stale] .subsystem-icons { opacity: 0.5; }
    line, above, had the same culprit). The header sits at that same edge at
    rest, and stays in view when pinned, where the card's own top has scrolled
    away. Above 559px it is unpositioned and inside the padding, so it is off
-   there and the card's edge carries the bar. */
-.card:has(.hold-btn.pressing):not(:has(.card .hold-btn.pressing))::before,
-.card:has(.hold-btn.pressing):not(:has(.card .hold-btn.pressing)) .card-header--sticky::before,
-.tile-bar:has(.hold-btn.pressing)::before,
-.nav-pane:has(.hold-btn.pressing):not(:has(:is(.card, .tile-bar) .hold-btn.pressing)) :is(header, .page-header)::after {
+   there and the card's edge carries the bar.
+   ★ WHEN THE HOLD FIRES the button trades .pressing for .held for a moment
+   (useLongPress, HOLD_DONE_MS), and the same host keeps the bar — full,
+   still, --hold-bar-done — instead of dropping it the instant it filled. The
+   held look is set as properties on the HOST, which its bar inherits, so the
+   four host selectors stay written once. */
+.card:has(.hold-btn:is(.pressing, .held)):not(:has(.card .hold-btn:is(.pressing, .held)))::before,
+.card:has(.hold-btn:is(.pressing, .held)):not(:has(.card .hold-btn:is(.pressing, .held))) .card-header--sticky::before,
+.tile-bar:has(.hold-btn:is(.pressing, .held))::before,
+.nav-pane:has(.hold-btn:is(.pressing, .held)):not(:has(:is(.card, .tile-bar) .hold-btn:is(.pressing, .held))) :is(header, .page-header)::after {
     content: '';
     position: absolute;
     left: 0;
+    width: 100%;
     height: var(--hold-bar-height);
-    background: var(--accent);
+    background: var(--hold-bar-fill, var(--accent));
     border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
-    animation: hold-fill var(--hold-ms, 600ms) linear forwards;
+    animation: var(--hold-bar-animation, hold-fill var(--hold-ms, 600ms) linear forwards);
     pointer-events: none;
 }
-.card:has(.hold-btn.pressing)::before,
-.card:has(.hold-btn.pressing) .card-header--sticky::before { top: 0; border-top-left-radius: var(--radius); }
-@media (min-width: 560px) {
-    .card:has(.hold-btn.pressing):not(:has(.card .hold-btn.pressing)) .card-header--sticky::before { content: none; }
+:is(.card, .tile-bar, .nav-pane):has(.hold-btn.held) {
+    --hold-bar-fill:      var(--hold-bar-done);
+    --hold-bar-animation: none;
 }
-.tile-bar:has(.hold-btn.pressing)::before { top: 0; }
+.card:has(.hold-btn:is(.pressing, .held))::before,
+.card:has(.hold-btn:is(.pressing, .held)) .card-header--sticky::before { top: 0; border-top-left-radius: var(--radius); }
+@media (min-width: 560px) {
+    .card:has(.hold-btn:is(.pressing, .held)):not(:has(.card .hold-btn:is(.pressing, .held))) .card-header--sticky::before { content: none; }
+}
+.tile-bar:has(.hold-btn:is(.pressing, .held))::before { top: 0; }
 .nav-pane :is(header, .page-header)::after { top: 100%; }
 .tile-bar { position: relative; }
 @keyframes hold-fill {

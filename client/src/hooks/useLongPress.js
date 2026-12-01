@@ -6,7 +6,8 @@
 // ============================================================================
 // Returns pointer/touch event props that fire a callback only after the user
 // holds down for DURATION ms.  Adds/removes a CSS 'pressing' class on the
-// target element so CSS can animate a progress indicator.
+// target element so CSS can animate a progress indicator, and on firing swaps
+// it for 'held' for HOLD_DONE_MS, so the indicator can show it finished.
 //
 // Because start() calls preventDefault() on touchstart (to suppress the mobile
 // context-menu / text-selection), the browser no longer synthesises a click on
@@ -31,6 +32,10 @@ export const MOVE_SLOP = 24;
 const GHOST_MS  = 700; // ms — window after a touch during which synthesised mouse events
                        // (the browser's "ghost" mousedown/up) are ignored.
 
+// ms — how long the element wears 'held' once the hold fires: how long the
+// bar stays full, in --hold-bar-done, before it goes.
+const HOLD_DONE_MS = 450;
+
 /**
  * @param {Function} callback
  * @param {object}   [opts]
@@ -41,6 +46,7 @@ const GHOST_MS  = 700; // ms — window after a touch during which synthesised m
 export function useLongPress(callback, { onTap, duration = DURATION } = {}) {
     const timerRef    = useRef(null);
     const elementRef  = useRef(null);
+    const heldRef    = useRef(null);   // { el, timer } while an element wears 'held'
     const startPosRef = useRef(null);
     const lastTouchRef = useRef(0);
     const callbackRef = useRef(callback);
@@ -49,6 +55,13 @@ export function useLongPress(callback, { onTap, duration = DURATION } = {}) {
     onTapRef.current  = onTap;
     const durationRef = useRef(duration);
     durationRef.current = duration;
+
+    const endHeld = useCallback(() => {
+        if (!heldRef.current) return;
+        clearTimeout(heldRef.current.timer);
+        heldRef.current.el.classList.remove('held');
+        heldRef.current = null;
+    }, []);
 
     const start = useCallback((e) => {
         if (e.type === 'touchstart') {
@@ -64,18 +77,25 @@ export function useLongPress(callback, { onTap, duration = DURATION } = {}) {
         const p = e.touches?.[0] ?? e;
         startPosRef.current = { x: p.clientX, y: p.clientY };
 
+        // A new press ends the last one's 'held', or its container would keep
+        // drawing the finished bar in place of this press's fill.
+        endHeld();
+
         elementRef.current = e.currentTarget;
         elementRef.current.classList.add('pressing');
 
         timerRef.current = setTimeout(() => {
             timerRef.current = null;
-            if (elementRef.current) {
-                elementRef.current.classList.remove('pressing');
-                elementRef.current = null;
+            const el = elementRef.current;
+            elementRef.current = null;
+            if (el) {
+                el.classList.remove('pressing');
+                el.classList.add('held');
+                heldRef.current = { el, timer: setTimeout(endHeld, HOLD_DONE_MS) };
             }
             callbackRef.current();
         }, durationRef.current);
-    }, []);
+    }, [endHeld]);
 
     const cancel = useCallback(() => {
         if (timerRef.current) {
