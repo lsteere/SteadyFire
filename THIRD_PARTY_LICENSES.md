@@ -1,8 +1,17 @@
 # Third-Party Licenses & Notices
 
 **Everything in this repository is © 2026 Larry Steere and licensed under the
-GNU Affero General Public License v3.0 or later (see [`LICENSE`](LICENSE)), except the third-party code, artwork, fonts, and data listed below.**  Source files
-additionally carry the license per-file as an `SPDX-License-Identifier` header.
+GNU Affero General Public License v3.0 or later (see [`LICENSE`](LICENSE)), except:**
+
+- **three files of the project's own, which are under the MIT License instead**
+  (see [`licenses/MIT.txt`](licenses/MIT.txt)): `server/classes/client/tunnel/Protocol.js`,
+  `server/classes/client/tunnel/Acme.js` and `shared/Brand.js`. They are shared
+  with the remote-access relay, a separate program. The MIT terms cover those
+  three files only;
+- **the third-party code, artwork, fonts, and data listed below.**
+
+Source files additionally carry the license per-file as an
+`SPDX-License-Identifier` header.
 
 Third-party license terms are reproduced in full (or, for the Apache-2.0 license, provided in [`licenses/Apache-2.0.txt`](licenses/Apache-2.0.txt)) as
 required.
