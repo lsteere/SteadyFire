@@ -2,22 +2,22 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// REMOTE ACCESS — this house, reachable at <house>.home.steadyfire.net
+// REMOTE ACCESS — this server, reachable at <house>.home.steadyfire.net
 // ============================================================================
-// App.Remote. design/Remote_Access_Design.md §4. The house dials OUT to the
+// App.Remote. design/Remote_Access_Design.md §4. The server dials OUT to the
 // relay (D6) and keeps:
 //   · one CONTROL connection (hello → welcome, ping/pong, need, rotate, …)
 //   · a warm POOL of idle data connections the relay hands visitors to (D22)
 // A visitor arrives on a pooled connection as `assign`, a PROXY v2 header (the
 // visitor's real address) and then the visitor's own bytes:
-//   · kind 'tls'  → TLS is ended HERE, with the house's own certificate, and the
+//   · kind 'tls'  → TLS is ended HERE, with the server's own certificate, and the
 //                   decrypted socket goes to the same request handler and
 //                   WebSocket hub as LAN port 8443 (PwaServer.tunnelServer).
 //                   The relay never sees inside (D2).
 //   · kind 'http' → a Let's Encrypt challenge on :80; answered only for tokens
-//                   this house has outstanding, 404 for anything else.
+//                   this server has outstanding, 404 for anything else.
 //
-// ★★ THE CERTIFICATE IS ORDERED ONLY ONCE THE HOUSE'S CAA RECORD NAMES ITS OWN
+// ★★ THE CERTIFICATE IS ORDERED ONLY ONCE THE SERVER'S CAA RECORD NAMES ITS OWN
 // ACME ACCOUNT (D17). Until then `home.steadyfire.net`'s deny-all would refuse
 // it anyway, and the card shows the exact record to add. The account key lives
 // in remote_access/ beside config.json and is PERMANENT: the CAA record pins it,
@@ -25,10 +25,10 @@
 //
 // ★★ A NAME FROM THE RELAY IS ACCEPTED ONLY UNDER THE RELAY'S OWN DOMAIN, and a
 // rename waits for the admin (D19). `hostname()` is the ONE answer to "what is
-// this house's remote name" — SocketHub's origin check and getPublicUrl read it.
+// this server's remote name" — SocketHub's origin check and getPublicUrl read it.
 //
-// ★ Being displaced (D20) means a second server holds this house's credential.
-// The house reconnects once, replaces the credential and raises the alarm; if
+// ★ Being displaced (D20) means a second server holds this server's credential.
+// The server reconnects once, replaces the credential and raises the alarm; if
 // the other party replaced it first, it stops and says to get a new code.
 // ============================================================================
 
@@ -126,7 +126,7 @@ export class RemoteAccess {
     isRegistered() { return Boolean(this._settings.credential && this._settings.accepted_name); }
 
     /**
-     * The house's remote hostname, or null when remote access is off.
+     * The server's remote hostname, or null when remote access is off.
      * ★ The ONE source (§4.3 item 7): SocketHub's origin check and getPublicUrl.
      */
     hostname() {
@@ -153,7 +153,7 @@ export class RemoteAccess {
         return this._state === REMOTE_STATE.CONNECTED && this.servingUrl() !== null;
     }
 
-    /** The CAA record the house needs (D17), or null before the account exists. */
+    /** The CAA record the server needs (D17), or null before the account exists. */
     caaRecord() {
         const account = this._settings.acme_account;
         return account ? `0 issue "letsencrypt.org; accounturi=${account}; validationmethods=http-01"` : null;
@@ -229,9 +229,9 @@ export class RemoteAccess {
     // ======================================================================
 
     /**
-     * Swaps a one-time code for this house's registration, then connects.
+     * Swaps a one-time code for this server's registration, then connects.
      * Creates the ACME account if this server has none yet; an existing one is
-     * kept, so a re-issued code keeps the house's CAA record valid.
+     * kept, so a re-issued code keeps the server's CAA record valid.
      */
     async redeem(code) {
         if (this.isRegistered()) throw new Error('This server already has remote access. Remove it first to use a new code.');
@@ -314,8 +314,8 @@ export class RemoteAccess {
     }
 
     /**
-     * Gives the house up: released on the relay when it can be reached, then the
-     * credential and the house certificate are deleted here. The ACME account
+     * Gives the server up: released on the relay when it can be reached, then the
+     * credential and the server certificate are deleted here. The ACME account
      * key stays (it is permanent, and a new code can reuse it).
      */
     async remove() {
@@ -458,8 +458,8 @@ export class RemoteAccess {
         const relay = this._relayHost();
         const full = houseHostname(welcome, relay);
         if (!full) {
-            // D19: a relay naming this house outside its own domain is not trusted with it.
-            log(this.App, 'ERROR', _LABEL, `The relay named this house "${welcome.house_name}.${welcome.domain}", outside ${relay}'s domain; disconnecting`);
+            // D19: a relay naming this server outside its own domain is not trusted with it.
+            log(this.App, 'ERROR', _LABEL, `The relay named this server "${welcome.house_name}.${welcome.domain}", outside ${relay}'s domain; disconnecting`);
             this._setState(REMOTE_STATE.REFUSED, `The relay gave an address outside its own domain. Nothing was changed.`);
             return this._closeAll();
         }
@@ -490,7 +490,7 @@ export class RemoteAccess {
             this._displaced = false;
             try {
                 await this.rotate();
-                this._alarm('remote_access.displaced', 'Another server connected to the relay as this house. Its credential has been replaced, so it can no longer connect.');
+                this._alarm('remote_access.displaced', 'Another server connected to the relay as this one. Its credential has been replaced, so it can no longer connect.');
             } catch (err) {
                 log(this.App, 'ERROR', _LABEL, `Could not replace the credential after being displaced: ${err.message}`);
             }
@@ -501,7 +501,7 @@ export class RemoteAccess {
         log(this.App, 'WARN', _LABEL, `Relay: ${code} — ${text}`);
         switch (code) {
             case ERROR_CODE.DISPLACED:
-                // D20: reconnect once, at once, and take the house back.
+                // D20: reconnect once, at once, and take the server back.
                 this._displaced = true;
                 this._backoff_ms = 0;
                 return;
@@ -510,14 +510,14 @@ export class RemoteAccess {
                 const lost = this._displaced;
                 this._displaced = false;
                 this._closeAll();
-                if (lost) this._alarm('remote_access.displaced', 'Another server took over this house at the relay and replaced its credential. Remove remote access here and enter a new code from the relay operator.');
+                if (lost) this._alarm('remote_access.displaced', 'Another server took over this server\'s place at the relay and replaced its credential. Remove remote access here and enter a new code from the relay operator.');
                 return this._setState(REMOTE_STATE.REFUSED, lost
-                    ? 'Another server took over this house and replaced its credential. Remove remote access, then enter a new code from the relay operator.'
+                    ? 'Another server took over this server\'s place and replaced its credential. Remove remote access, then enter a new code from the relay operator.'
                     : 'The relay no longer accepts this server. Remove remote access, then enter a new code from the relay operator.');
             }
             case ERROR_CODE.SUSPENDED:
                 this._closeAll();
-                return this._setState(REMOTE_STATE.REFUSED, 'Remote access for this house is suspended at the relay.');
+                return this._setState(REMOTE_STATE.REFUSED, 'Remote access for this server is suspended at the relay.');
             case ERROR_CODE.VERSION:
                 this._closeAll();
                 return this._setState(REMOTE_STATE.REFUSED, 'The relay needs a newer version of this server. Update it, then connect again.');
@@ -546,7 +546,7 @@ export class RemoteAccess {
         this._waiting = null;
         if (this._state === REMOTE_STATE.REFUSED || this._state === REMOTE_STATE.STOPPED || this._state === REMOTE_STATE.OFF) return;
         if (this._state === REMOTE_STATE.BACKOFF) return;   // going_away already scheduled the reconnect
-        this._retry(this._displaced ? 'Displaced by another connection; taking the house back.' : 'Lost the connection to the relay.');
+        this._retry(this._displaced ? 'Displaced by another connection; taking the server back.' : 'Lost the connection to the relay.');
     }
 
     /**
@@ -682,7 +682,7 @@ export class RemoteAccess {
      * waited out the relay's `need` timeout. A pooled connection the relay cut
      * was redialled after a flat second, once per lost connection: against a
      * relay limiting connects per address, and counting the refused ones, that
-     * held the house over the limit for good (2026-11-21, "not reliable on cell").
+     * held the server over the limit for good (2026-11-21, "not reliable on cell").
      * A `need` still dials at once — a visitor is waiting.
      */
     _refillLater() {
@@ -719,7 +719,7 @@ export class RemoteAccess {
         this._tunnel.emit('connection', secure);
     }
 
-    /** :80 through the tunnel: only this house's outstanding challenge tokens. */
+    /** :80 through the tunnel: only this server's outstanding challenge tokens. */
     _answerChallenge(req, res) {
         const answer = req.url.startsWith(_CHALLENGE_PREFIX)
             ? this._challenges.get(req.url.slice(_CHALLENGE_PREFIX.length))
@@ -729,7 +729,7 @@ export class RemoteAccess {
     }
 
     // ======================================================================
-    // The house certificate (§6, D17)
+    // The server certificate (§6, D17)
     // ======================================================================
 
     _file(name) { return path.join(this._dir, name); }
@@ -770,7 +770,7 @@ export class RemoteAccess {
     /**
      * The account for the directory in use, found or created, and saved. The
      * same key always finds the same account, so this is safe at every start.
-     * ⚠ A new account means a new `accounturi`: the house's CAA record must be
+     * ⚠ A new account means a new `accounturi`: the server's CAA record must be
      * changed to it (the card shows the new record) before a certificate issues.
      */
     async _ensureAccount() {
@@ -780,7 +780,7 @@ export class RemoteAccess {
             await this.App.Config.write({ remote_access: { acme_account } }, { keep_running: true });
             log(this.App, 'INFO', _LABEL, `ACME account for ${new URL(this._acmeDirectory()).host}: ${acme_account}`);
         } catch (err) {
-            log(this.App, 'ERROR', _LABEL, `Could not reach the ACME directory to find this house's account: ${err.message}`);
+            log(this.App, 'ERROR', _LABEL, `Could not reach the ACME directory to find this server's account: ${err.message}`);
         }
     }
 
@@ -827,7 +827,7 @@ export class RemoteAccess {
         return dns.resolveCaa(name);
     }
 
-    /** Whether the house's own CAA record names this house's ACME account. */
+    /** Whether the server's own CAA record names this server's ACME account. */
     async _checkCaa(name) {
         const account = this._settings.acme_account;
         let records = [];

@@ -35,7 +35,7 @@ const GHOST_MS  = 700; // ms — window after a touch during which synthesised m
  * @param {Function} callback
  * @param {object}   [opts]
  * @param {Function} [opts.onTap]    - a short release that was not a hold
- * @param {number}   [opts.duration] - ms to hold; the house's hold delay for a
+ * @param {number}   [opts.duration] - ms to hold; the server's hold delay for a
  *                                     toggle (useHoldToFire), else 600
  */
 export function useLongPress(callback, { onTap, duration = DURATION } = {}) {

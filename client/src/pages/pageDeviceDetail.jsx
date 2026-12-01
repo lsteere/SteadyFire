@@ -317,7 +317,7 @@ export default function ServiceDetailPage({
             .catch(() => {});   // the optimistic patch stands; next save retries
     }
 
-    // Live cluster state patch — this page's subscription to the house's state
+    // Live cluster state patch — this page's subscription to the server's state
     // stream. Only updates the live state on the page (icon, value); does not
     // touch the events list, which is on-demand via the "Show events" button.
     function patchClusterState(data, parsed) {

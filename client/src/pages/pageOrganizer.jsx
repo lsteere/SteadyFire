@@ -87,9 +87,9 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
     // ── Dates (design/Dates_Design.md §5.2) ──────────────────────────────────
     // ★ The Organizer switch removes ADDING; reminders already kept stay listed
     //   and editable, and the tab stays while there are any (D15). Holidays and
-    //   special dates are the house's, not this person's: with the switch off
+    //   special dates are the server's, not this person's: with the switch off
     //   the context leaves them out, so they never keep the tab on their own.
-    // Now on the HOUSE clock (D13). The page redraws at the next moment a
+    // Now on the SERVER clock (D13). The page redraws at the next moment a
     // reminder's tint or words change, and at midnight.
     const now      = houseNow(settings);
     const today    = now.slice(0, 10);

@@ -422,7 +422,7 @@ export class DeviceService {
     // A mesh device's signal is the WEAKEST hop on its path to the border
     // router, not the link to its neighbour: a lock heard well by a repeater
     // that barely reaches the border router is a lock that barely reaches the
-    // house. No device reports this — it is read from the mesh walk — so it is
+    // server. No device reports this — it is read from the mesh walk — so it is
     // recorded under the node's own key rather than an attribute's, and the
     // path itself is kept in memory only: history keeps the number.
 
@@ -1920,7 +1920,7 @@ export class DeviceService {
         let resolved = Adapter.resolveCommand(cluster_cid, command_name, value, initiated_by);
         resolved     = this._applyLevelCurve(resolved, initiated_by) ?? resolved;
 
-        // Safety interlock: refuse a command the house is not in a state to
+        // Safety interlock: refuse a command the server is not in a state to
         // accept — locking a door that is not closed, opening a valve while the
         // leak sensor is wet (migration 2044).
         //

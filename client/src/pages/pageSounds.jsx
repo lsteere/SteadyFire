@@ -2,12 +2,12 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// pageSounds.jsx — every sound the speakers can play, and the house's own
+// pageSounds.jsx — every sound the speakers can play, and the server's own
 // ============================================================================
 // Reached from a speaker's page, under Behaviors, on any service that plays
 // the library (`plays_sound_library`). One card per heading, in the order the
 // Sound lists use. Every sound can be heard: ▶ plays it on the speaker the page
-// was opened from, or the default speaker when it names none. The house's own sounds open to be renamed,
+// was opened from, or the default speaker when it names none. The server's own sounds open to be renamed,
 // filed under another heading, or deleted; the ones that ship cannot change.
 // "+" records or uploads a new one (sheetSound.jsx).
 //

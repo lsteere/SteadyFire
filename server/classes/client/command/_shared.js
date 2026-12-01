@@ -1465,7 +1465,7 @@ async function _describeCommandChoice(app, action) {
 }
 
 /**
- * The "?" in place of a Change Mode step's MODE — a picklist of the house's
+ * The "?" in place of a Change Mode step's MODE — a picklist of the server's
  * modes.
  *
  * ★ input_type 'option', not a type of its own. 'option' already means "a string

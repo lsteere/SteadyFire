@@ -68,7 +68,7 @@ export const COMMANDS = {
 
     // System power (admin only). Three separate commands rather than one with a
     // mode argument: they differ in blast radius — a restart drops a socket for
-    // seconds, a shutdown ends the house until someone walks to the Pi — and
+    // seconds, a shutdown ends the server until someone walks to the Pi — and
     // authz grants capability per command, so one command could not be granted
     // to a role that should reboot but never power off.
     SYSTEM_RESTART:           'system.restart',
@@ -309,7 +309,7 @@ export const COMMANDS = {
     USER_ACCEPT_DISCLAIMER: 'user.acceptDisclaimer',
 
     // Handoff (design/Remote_Access_Design.md §4.4): signed in at home, one tap
-    // opens the house's remote address already signed in.
+    // opens the server's remote address already signed in.
     SESSION_HANDOFF:        'session.handoff',
     SESSION_REDEEM_HANDOFF: 'session.redeemHandoff',
 
@@ -364,7 +364,7 @@ export const COMMANDS = {
     NOTIFICATION_ANNUNCIATOR_LIST: 'notification.annunciator.list',
     NOTIFICATION_SOUND_SAMPLE: 'notification.sound.sample',
 
-    // The house's own sounds (the Sounds page) — App.Sound
+    // The server's own sounds (the Sounds page) — App.Sound
     SOUND_ADD:                 'sound.add',
     SOUND_UPDATE:              'sound.update',
     SOUND_DELETE:              'sound.delete',
@@ -406,7 +406,7 @@ export const COMMANDS = {
 // A command that only ASKS — it changes nothing in the house or in any record.
 // Read by name, so a new reader needs no entry here: get…, status, list, …List,
 // ping. The client uses it to tell a person "that was not sent" only for what
-// they asked the house to DO (useWebSocket's onUnreachable), and the editor
+// they asked the server to DO (useWebSocket's onUnreachable), and the editor
 // scanner (test/editorSaves.test.js) uses it for what an editor may send.
 const _READ_COMMAND = /\.(get[A-Za-z]*|status|list|[a-z]+List|ping)$/;
 export function isReadCommand(wire) {
@@ -513,7 +513,7 @@ export const NETWORK_MOVE_TIMEOUT_MS = 7 * 60_000;
 // Settings › User Interface › Features), so a new user is not offered what they do not need yet.
 // ★ A switch hides the OFFER only. A record already using the feature still
 // shows it, still runs it, and can still edit or delete it — hiding it would
-// silently change what the house does (an interlock is fail-closed safety).
+// silently change what the server does (an interlock is fail-closed safety).
 // Client-only: the server accepts and runs everything regardless.
 // Order is the Features card's order (user-set, 2026-09-28): service, then
 // schedules, then routine, then watch.
@@ -755,7 +755,7 @@ export const LOG_EVENT = Object.freeze({
     CLUSTER_EVENT:    'cluster_event',
     OVERRIDE_HOLD:    'override_hold',
     NODE_STATUS:      'node_status',
-    MODE_CHANGE:      'mode_change',   // the house switched modes
+    MODE_CHANGE:      'mode_change',   // the server switched modes
     COMMAND:          'command',
     ROUTINE:          'routine',
     WATCH:            'watch',
@@ -765,7 +765,7 @@ export const LOG_EVENT = Object.freeze({
     LOOP:             'loop',
     // One row per bootable-backup run, written when it ends. new_value is
     // 'ok' | 'failed'; metadata carries stage, code, message, duration_ms,
-    // checks. No target_cid: it is the house's, not a device's. Read back by
+    // checks. No target_cid: it is the server's, not a device's. Read back by
     // App.Backup for the last good backup and the Backup card's history.
     BACKUP:           'backup',
     // Two rows per operating-system update run (App.OsUpdates): new_value
@@ -774,7 +774,7 @@ export const LOG_EVENT = Object.freeze({
     // started_at, finished_at, code, message, packages, reboot_required }.
     // The started row is what a server restarted in the middle
     // of a run (needrestart restarts it) reads to pick the run back up. No
-    // target_cid: it is the house's, not a device's.
+    // target_cid: it is the server's, not a device's.
     OS_UPDATE:        'os_update',
     // One row per nightly database check (Maintenance.nightly). new_value is
     // the consistency check's verdict, 'ok' | 'problem' | 'unchecked';
@@ -788,7 +788,7 @@ export const LOG_EVENT = Object.freeze({
     // ._recoverWifi). Written once it is seen connected again, not when it
     // was asked. new_value 'connected'; metadata = { device, fault
     // ('disconnected' | 'deaf'), stuck_seconds, tries }. No target_cid: it is
-    // the house's, not a device's. Nothing reads
+    // the server's, not a device's. Nothing reads
     // it yet — written now so the planned event log viewer has the history.
     WIFI_RECONNECT:   'wifi_reconnect',
     // A pairing that did not add a device (App.Pairing), written when it ends.
@@ -881,7 +881,7 @@ export const COMMAND_STATUS = Object.freeze({
 // DON'T — a service deliberately taken out of service, a hold they set by hand,
 // a device already where it was asked to be, a send already in flight. Those
 // are skips, the same way an offline device at low importance is a skip. An
-// interlock means THE HOUSE SAYS CAN'T: the routine did not do what it claimed,
+// interlock means THE SERVER SAYS CAN'T: the routine did not do what it claimed,
 // and the user's answer (2026-08-18) is that this is a failure and must obey
 // whatever they chose in "If this fails".
 const _STEP_NON_FAILURES = new Set([
@@ -926,7 +926,7 @@ export const REQUEST_TIMEOUT_MS = 60_000;
 const _COMMAND_STATUSES = new Set(Object.values(COMMAND_STATUS));
 
 /**
- * The sentence to show a user whose command the house declined, or null.
+ * The sentence to show a user whose command the server declined, or null.
  *
  * ★★ THE MEMBERSHIP TEST IS NOT DECORATION, and leaving it out is a bug that
  * writes itself. isStepFailure reads an UNRECOGNISED status as a failure, which
@@ -976,7 +976,7 @@ export function refusalMessage(result) {
 // (migration 5007). A date's reminder is set on the date itself, per person,
 // so a matrix row for it would be a second switch for the same question.
 export const EVENT_TYPE = Object.freeze({
-    SYSTEM:      'system',       // the house reporting on itself
+    SYSTEM:      'system',       // the server reporting on itself
     ROUTINE:     'routine',      // a routine told someone something
 });
 

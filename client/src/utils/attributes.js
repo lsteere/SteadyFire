@@ -156,7 +156,7 @@ export function stateCommandPressable(State_Command_, is_current) {
 
 /**
  * A service's ONE TOGGLE — what its card's button and its page's action row
- * flip, held for the house's hold delay (HoldButton) — or null.
+ * flip, held for the server's hold delay (HoldButton) — or null.
  *
  *   'operate' — a kit that can only be PRESSED, with a two-state headline (a
  *               garage door: kit.operate — the opener pressed, guarded by and
@@ -453,7 +453,7 @@ export function canWearRange(reading) {
 }
 
 /**
- * Every reading in the house that could wear a Range: each real device's
+ * Every reading on the server that could wear a Range: each real device's
  * telemetry readings (the headline included — a thermometer's temperature is
  * the reading most worth banding) and its calculated readings, plus the calculated readings a KIT hosts. A kit's other
  * readings are its members', already listed under their own devices, so each
@@ -482,7 +482,7 @@ export function houseReadings(devices) {
 }
 
 /**
- * What a Range can measure, one entry per kind of reading the house has:
+ * What a Range can measure, one entry per kind of reading the server has:
  * { measures, label, descriptor }. A Range's "measures" is chosen from these,
  * and named by them.
  */
@@ -498,7 +498,7 @@ export function measuresOptions(devices, t) {
 }
 
 /**
- * What a Range's `measures` is, in words — from the house's readings, or the
+ * What a Range's `measures` is, in words — from the server's readings, or the
  * calculated kind. With no device reporting it (a starter Range before its
  * sensor is paired, or one whose sensor was removed), from the catalog names
  * the server sends with the Range (`Range_`), by the same rule.

@@ -296,7 +296,7 @@ EOF
 # leaves IPv6 to the kernel. That works from boot, so nothing looks wrong. But
 # the first time the link fails, NetworkManager sets disable_ipv6=1 on the
 # interface, and under `ignore` it never sets it back. IPv4 returns and the
-# house looks fine; every Wi-Fi Matter device, and every Thread device reached
+# server looks fine; every Wi-Fi Matter device, and every Thread device reached
 # through another machine's border router, is gone. On 2026-11-12 a 90-second
 # router blip did this to two servers at once, and one stayed that way.
 #
@@ -826,7 +826,7 @@ wire_release() {
     ln -sfn "$PREFIX/.env"        "$dir/.env"
     ln -sfn "$PREFIX/certs"       "$dir/certs"
     ln -sfn "$PREFIX/logs"        "$dir/logs"
-    # The house's own sounds live outside every release — an update unpacks a
+    # The server's own sounds live outside every release — an update unpacks a
     # new one, and a sound kept inside the old one stayed behind with it. The
     # server reads ./house_sounds beside the shipped library
     # (Notification._houseSoundsDir).

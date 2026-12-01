@@ -624,7 +624,7 @@ export async function cidName(app, cid) {
     // naming a device, so a cid must resolve to the same text the UI shows.
     //
     // ⚠ ALWAYS QUALIFIED, custom name or derived. A person names a service for
-    // what it is, not where it is — five services in this house are called
+    // what it is, not where it is — five services on this server are called
     // "Door Sensor" — so the location is what makes the name identify one thing.
     // "The Door Sensor has been left Open" was a real alert on a house with five
     // of them. ★ The location is the FULL path, as on every surface.
@@ -849,7 +849,7 @@ function _emitLog(app, level, category, at, message, dataStr, data) {
     // LOG level writes to database only — keep the console clean
     if (level !== 'LOG') {
         // Local wall clock, not ISO: journald stamps the same line in the process
-        // zone, and the house has one clock (see logStamp). Tail with `-o cat` to
+        // zone, and the server has one clock (see logStamp). Tail with `-o cat` to
         // drop journald's own prefix, which this line already answers for.
         console.log(`[${logStamp(at)}] [${level}] [${category}] ${message}${dataStr ? ': ' + dataStr : ''}`);
     }

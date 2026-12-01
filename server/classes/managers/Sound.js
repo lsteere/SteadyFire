@@ -5,7 +5,7 @@
 // Sound.js — the sound library (App.Sound)
 // ============================================================================
 // Every sound a speaker can be told to play: the ones that ship
-// (server/sounds, inside the release) and the house's own (<prefix>/sounds,
+// (server/sounds, inside the release) and the server's own (<prefix>/sounds,
 // outside it, so an update keeps them). Each is a `sound` row with a cid, and
 // what a routine stores is the cid (migration 5021).
 //
@@ -68,7 +68,7 @@ export class Sound {
      *
      * ⚠ A SHIPPED LIBRARY THAT CANNOT BE READ CHANGES NOTHING. Marking every
      * shipped row missing because a directory read failed once would report
-     * every alarm in the house as broken; the previous map stands instead.
+     * every alarm on the server as broken; the previous map stands instead.
      */
     async load() {
         let Files_;
@@ -140,7 +140,7 @@ export class Sound {
         return Out_;
     }
 
-    /** The house library may not exist yet — nothing has been added. */
+    /** The server's library may not exist yet — nothing has been added. */
     async _scanOptional(root, source) {
         try {
             return await this._scan(root, source);
@@ -322,11 +322,11 @@ export class Sound {
     }
 
     // ========================================================================
-    // THE HOUSE'S OWN — add, rename, delete (the Sounds page)
+    // THE SERVER'S OWN — add, rename, delete (the Sounds page)
     // ========================================================================
 
     /**
-     * The longest sound the house may add, in seconds — config
+     * The longest sound the server may add, in seconds — config
      * house_sound_max_seconds. The browser stops a recording here and refuses
      * a longer upload; this side refuses it again, because a request is not
      * the browser's word.
@@ -337,11 +337,11 @@ export class Sound {
     }
 
     /**
-     * Add a sound the house recorded or uploaded. The browser has already made
+     * Add a sound the server recorded or uploaded. The browser has already made
      * it a mono 16-bit .wav (client/src/utils/soundPrep.js); this checks that
      * it IS one — with the player's own parser, so a file that passes here is
      * one the speaker can play — names it, and stores it as <uuid>.wav in the
-     * house library. Never loops (a recording does not join to itself).
+     * server's library. Never loops (a recording does not join to itself).
      *
      * @returns {Promise<object>} the new sound, as the list shows it
      */
@@ -465,7 +465,7 @@ export class Sound {
     }
 
     /**
-     * The house's own library — outside the release, so an update keeps it.
+     * The server's own library — outside the release, so an update keeps it.
      * The installer links ./house_sounds to <prefix>/sounds; a working
      * checkout has it as a plain (ignored) folder.
      */

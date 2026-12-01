@@ -539,7 +539,7 @@ export function watchHandlers(app) {
 
     // A device's own RATING of a value (CO₂ LevelValue rates MeasuredValue,
     // migration 3054) is not offered once that value wears a Range: the Range is
-    // how the house grades it now, and two gradings of one value is one too
+    // how the server grades it now, and two gradings of one value is one too
     // many to choose between. Filters what may be ADDED only — `keep_cid`, the
     // source being edited, is always offered (see _resolveEndpointAttrRows).
     function withoutSupersededRatings(rows, cidFor, keep_cid) {

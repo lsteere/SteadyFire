@@ -1917,7 +1917,7 @@ export class MatterAdapter extends ProtocolAdapter {
      * ★ WHY THIS AND NOT THE DISCOVERY LAYER. A node's link-local IPv6 usually
      * embeds the address as a modified EUI-64, and reversing it looks like a
      * free way to get the same answer without reading an attribute. It is not:
-     * measured across this house it worked on 10 of 11 nodes and failed on the
+     * measured across this server it worked on 10 of 11 nodes and failed on the
      * 11th, a Thread node using an RFC 7217 stable-privacy IID. The failure is
      * the bad kind — it yields a wrong-but-plausible address rather than
      * nothing. The attribute is the only route that cannot quietly lie.

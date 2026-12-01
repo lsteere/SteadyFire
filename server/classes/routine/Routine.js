@@ -331,7 +331,7 @@ export class Routine {
             // System Fault its fault text) and a Tell Someone step's own
             // template reads it as {message}. The unconditional write that used
             // to stand here would replace it with the routine's name — which is
-            // how the loudest thing the house says came to report its own title.
+            // how the loudest thing the server says came to report its own title.
             // Read by the notify action, so it does not have to go back to the
             // database for a row this function is already holding.
             context.routine_name = routine.name;
@@ -637,7 +637,7 @@ export class Routine {
             // read — used to reject executeRoutine. That stopped every routine
             // after this one in a watch's or a mode's list, left the report
             // unclosed so nobody heard, and in a mode's select pass left the
-            // house switched in the database while the app still showed the
+            // server switched in the database while the app still showed the
             // old mode. It is reported as a STOP, so a calling Run Routine
             // step fails and its own "If this fails" decides what happens next.
             log(this.app, 'ERROR', 'Routine', `${routine_cid} stopped by an internal error`, error);
@@ -1313,7 +1313,7 @@ export class Routine {
     async _allowsNow(routine, context) {
         // ★★ A SYSTEM ROUTINE IS NEVER GATED, AND THE RULE LIVES HERE RATHER THAN
         // ONLY AT THE WRITE PATH. system_key routines cannot be deleted or
-        // switched off, precisely so the house cannot stop reporting itself — and
+        // switched off, precisely so the server cannot stop reporting itself — and
         // a narrow Allow attached to one would be that same shutdown wearing a
         // schedule. The command layer refuses to store the row as well, so the
         // table cannot hold a gate that silently does nothing, but the refusal
@@ -1329,8 +1329,8 @@ export class Routine {
         if (await this.app.ScheduleAllow?.anyActive(allow_cids)) return true;
 
         // ★★ A HAND-RUN IGNORES THE GATE, AND THE WHOLE CHAIN COUNTS AS HAND-RUN.
-        // The Allow says when the HOUSE may act on its own; a person pressing the
-        // tile is not the house acting on its own, which is the same stance user
+        // The Allow says when the SERVER may act on its own; a person pressing the
+        // tile is not the server acting on its own, which is the same stance user
         // override takes when it stops routines fighting a manual flip. The flag
         // rides the context, so _executeRunRoutine's `{...context}` spread carries
         // it down — press Run on a routine whose third step runs another one and
@@ -1446,7 +1446,7 @@ export class Routine {
      *
      * ⚠ THE SENTINEL IS RESOLVED FIRST, AND IT WAS NOT ONCE. '@speaker' is a
      * literal string until resolved, so isAnnunciatorService never matched it
-     * and a Play aimed at the house's default speaker escaped the exclusion —
+     * and a Play aimed at the server's default speaker escaped the exclusion —
      * the one target guaranteed to BE a noisemaker. Migration 2039's folded
      * rows carry that sentinel. One that resolves to nothing sounds nothing.
      */
@@ -1629,7 +1629,7 @@ export class Routine {
      * whichever member entered the band (Watch sets context.source_cluster_cid
      * per member).
      *
-     * '@speaker' — the house's default speaker, right now.
+     * '@speaker' — the server's default speaker, right now.
      *
      * ★★ '@speaker' EXISTS BECAUSE THE ANSWER CANNOT BE COMPUTED IN SQL, and
      * that is worth stating because the obvious alternative was tried once and
@@ -1671,7 +1671,7 @@ export class Routine {
      *
      * ⚠ BOTH SKIP SITES NAMED '@watch', WHATEVER HAD ACTUALLY FAILED. There are
      * two sentinels and they fail for opposite reasons — no firing device, or no
-     * speaker on the box — and a person grepping the log for why the house said
+     * speaker on the box — and a person grepping the log for why the server said
      * nothing was told, in both cases, about a firing device they had not asked
      * about. One sentence per sentinel, read by every site that can hit one.
      */
@@ -1756,7 +1756,7 @@ export class Routine {
      * state, refuses while that state is unknown, and is done when the door
      * sensor says so. A refusal or a door that never arrives is thrown, so
      * the step's "If this fails" reads it like any failed command — a press
-     * the house declined comes back as a status, judged like a command's.
+     * the server declined comes back as a status, judged like a command's.
      */
     async _executeKitOperate(action, context) {
         const result = await this.app.Kit.operateTo(action.target_cid, action.command, 'routine', context);
@@ -2209,7 +2209,7 @@ export class Routine {
         // the wrong sentinel. A fresh install announced nothing, said nothing
         // about announcing nothing, and reported the routine as Completed.
         //
-        // ⚠ NOT SET UP IS NOT OFFLINE. This asks whether the house HAS the
+        // ⚠ NOT SET UP IS NOT OFFLINE. This asks whether the server HAS the
         // thing; the check below asks whether it is answering. Two different
         // repairs — install it, or plug it back in — so two different questions
         // in two different places.
@@ -2335,8 +2335,8 @@ export class Routine {
      */
     _targetUnavailable(action) {
         // `=== false`, not `!`: with no DeviceService at all the optional call
-        // yields undefined, and negating that would skip every action in the
-        // house rather than none of them.
+        // yields undefined, and negating that would skip every action on the
+        // server rather than none of them.
         return this.app.DeviceService?.isTargetAvailable(action.target_cid) === false;
     }
 }

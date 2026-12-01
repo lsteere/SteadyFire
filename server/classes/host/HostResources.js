@@ -65,7 +65,7 @@ function _disk(app) {
 // chip's own summary where it has several (an NVMe's "Composite", a desktop
 // CPU's package). Every core of a CPU would be a line per core saying the same
 // thing. `max_c` is the chip's own stated limit, when it states one; the
-// judge falls back to the house's setting for the rest.
+// judge falls back to the server's setting for the rest.
 //
 // `key` is the hwmon directory: unique on this boot even when two chips share
 // a driver name (two NVMe drives), which is all an in-memory key needs.

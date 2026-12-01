@@ -314,8 +314,8 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
             // ⚠ THE ROW MUST NOT SAY WHAT THE FIELD DOES NOT. A transition of 0
             // is the absence of one — it is what the save path stores for a fade
             // nobody asked for — so a row that printed "Transition: 0s" would
-            // report a decision on every color and brightness step in the
-            // house. A fade the user actually typed is worth the words.
+            // report a decision on every color and brightness step on the
+            // server. A fade the user actually typed is worth the words.
             const entries = Object.entries(action.args ?? {})
                 .filter(([k, v]) => !(k === 'transition_ms' && !v));
             const paramStr = entries.map(([k, v]) => {
@@ -776,7 +776,7 @@ export default function RoutineEditPage({
         // THEM, not listed separately, which answers two things at once: a role
         // nobody holds is an audience of nobody, and the `ai` role disappears
         // along with the AI account rather than needing a rule of its own.
-        // Mailing the agent that edits the house is not an audience.
+        // Mailing the agent that edits the server is not an audience.
         send(COMMANDS.USER_GET_ALL).then(r => {
             if (cancelled) return;
             const people = (r.users || []).filter(u => u.role !== 'ai');
@@ -1806,7 +1806,7 @@ export default function RoutineEditPage({
     /**
      * What the closed annunciator picker reads as.
      *
-     * ⚠ THE SENTINEL IS NAMED, NEVER PRINTED RAW. '@speaker' means "the house's
+     * ⚠ THE SENTINEL IS NAMED, NEVER PRINTED RAW. '@speaker' means "the server's
      * default speaker, whichever that is when this fires" — it is a real answer,
      * not a placeholder — but the list this searches holds only concrete
      * speakers, so it used to fall through and render the literal string. A user
@@ -2022,7 +2022,7 @@ export default function RoutineEditPage({
     }
 
     // The routines a "Run Routine" step may point at: never this one (a routine
-    // cannot call itself), and never a system routine — those are the house's
+    // cannot call itself), and never a system routine — those are the server's
     // own, reached by name, and not a person's to compose with. Whatever the
     // step ALREADY targets is kept regardless, so an action written before this
     // rule still names its target instead of reading as unset.
@@ -2205,7 +2205,7 @@ export default function RoutineEditPage({
                 //
                 // ⚠ WHAT IS ON SCREEN IS DECIDED BY shared/Notify.js, and the
                 // executor reads the same rules. A field the server would ignore
-                // is a promise the house will not keep.
+                // is a promise the server will not keep.
                 const channels = draft.channels || [];
                 const toggleChannel = (c) => updateDraft('channels',
                     channels.includes(c) ? channels.filter(x => x !== c) : [...channels, c]);
@@ -2283,7 +2283,7 @@ export default function RoutineEditPage({
                             ⚠ NOT SHOWN FOR A SOUND ALONE. A siren announces
                             something without saying anything, and demanding words
                             for it would make the one genuinely wordless
-                            announcement in the house unsaveable. */}
+                            announcement on the server unsaveable. */}
                         {needsMessage(channels) && (
                             // ★ THE SENTENCE IS ASKABLE TOO, and it is the one
                             // people will reach for most: "Announce ?" is a
@@ -2434,7 +2434,7 @@ export default function RoutineEditPage({
         if (draft.action_type === STEP.NOTIFY) {
             // ★ ONE PREDICATE, BOTH ENDS. The executor refuses the same shapes
             // with the same rule, so a step the editor lets you save is a step
-            // the house can actually perform — and a row written by a stale tab
+            // the server can actually perform — and a row written by a stale tab
             // is refused rather than half-performed.
             canSave = isDirty && notifyProblem({
                 channels:        draft.channels,
@@ -2826,7 +2826,7 @@ export default function RoutineEditPage({
 
                         ★ HIDDEN ON A SYSTEM ROUTINE, and the server refuses to
                         store one. A system routine may be neither deleted nor
-                        switched off so the house cannot stop reporting itself,
+                        switched off so the server cannot stop reporting itself,
                         and an Allow narrow enough is that same shutdown wearing
                         a schedule. Same test as the footer below.
 
@@ -3063,7 +3063,7 @@ export default function RoutineEditPage({
                 options={[
                     // Pinned at the top and offered FIRST, because "the default
                     // speaker" is the answer most announcements want: set the
-                    // house's default once in System Settings and every routine
+                    // server's default once in System Settings and every routine
                     // that names this follows it.
                     { value: TARGET.SPEAKER, label: t('routineedit.annunciator_default'), atTop: true },
                     ...annunciators.map(a => ({ value: a.cid, label: a.label })),

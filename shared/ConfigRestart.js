@@ -8,7 +8,7 @@
 // these (server Config.write); the settings pages warn before they send one
 // (design/Save_Rules_Design.md §4.2). A client keeping its own list would
 // agree with the server by hand only — and a restart nobody was warned about
-// takes the house offline mid-tune.
+// takes the server offline mid-tune.
 //
 // ⚠ `location` is NOT a restart key, deliberately: moving the coordinates
 // re-arms the sun-relative fire times in place. The ZONE is the one field in

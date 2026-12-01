@@ -204,13 +204,13 @@ export default function App() {
     // identity instantly and the app works offline before the WS can re-auth.
     const [user,       setUser]       = useState(() => readCache('user', null));
     const [needsLogin, setNeedsLogin] = useState(false);
-    // Server settings every client reads (Config.siteSettings): the HOUSE's
+    // Server settings every client reads (Config.siteSettings): the SERVER's
     // timezone (migration 2087) — the only zone any timestamp in this app is
     // rendered in — and the swipe-delete cancel window. Cached: a stale zone is still the right zone, while falling back to the browser's
     // would re-open the very split this replaced — a phone in another zone
-    // printing times the house never saw.
+    // printing times the server never saw.
     const [site, setSite] = useState(() => readCache('site', null));
-    // The house's hold delay, on :root: a hold's fill-bar is drawn by the card,
+    // The server's hold delay, on :root: a hold's fill-bar is drawn by the card,
     // tile bar or page header AROUND the held button (useHoldToFire), which
     // cannot read a property set on the button itself.
     useEffect(() => {
@@ -1013,7 +1013,7 @@ export default function App() {
         onDisconnected: () => setConnected(false),
         onEvent: handleEvent,
         onStatus: setConnStatus,
-        // The house declined something the user asked for — a safety interlock
+        // The server declined something the user asked for — a safety interlock
         // refusing to lock a door that is standing open. It is not an error and
         // it is not a state change, so nothing else on this page would ever show
         // it: the toast is the whole answer, and the message arrives already

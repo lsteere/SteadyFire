@@ -39,7 +39,7 @@ export class SoundPrepError extends Error {
 
 /**
  * @param {Blob}   blob        a recording, or a file the person chose
- * @param {number} max_seconds the longest the house may add (server's word)
+ * @param {number} max_seconds the longest the server may add (server's word)
  * @returns {Promise<{ wav: Uint8Array, base64: string, seconds: number, url: string }>}
  *          `url` plays it in the browser — revoke it when done
  */

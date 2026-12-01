@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// bannerRemote.jsx — Home: "this house can be opened from anywhere"
+// bannerRemote.jsx — Home: "this server can be opened from anywhere"
 // ============================================================================
 // design/Remote_Access_Design.md §4.4. Offered to EVERYONE signed in, not only
 // admins — the person who most needs the remote address is whoever is away

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// sheetSound.jsx — record, upload, name and file one of the house's sounds
+// sheetSound.jsx — record, upload, name and file one of the server's sounds
 // ============================================================================
 // One sheet for both jobs: `sound` null is a NEW sound (record it or choose a
 // file, hear it, name it, pick its heading); a sound is an EDIT of a house

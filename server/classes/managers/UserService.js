@@ -36,7 +36,7 @@
 //                               monitorVisibility.js)
 //
 // ⚠ TIMEZONE IS NOT HERE, and must not come back (migration 2087). It is one
-// fact about the house, not about a person, and it lives in
+// fact about the server, not about a person, and it lives in
 // config.location.timezone beside the coordinates — the same clock answers
 // "when is sunset" and "when is 8:00 PM". time_format and date_format stay
 // here because 12h-vs-24h really is a reading preference. The zone reaches a

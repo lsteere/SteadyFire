@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// cardRemoteAccess.jsx — Server Config: reach this house from anywhere
+// cardRemoteAccess.jsx — Server Config: reach this server from anywhere
 // ============================================================================
 // design/Remote_Access_Design.md §4.6. Everything here is a view of App.Remote
 // (server/classes/client/tunnel/RemoteAccess.js); every decision is made there.

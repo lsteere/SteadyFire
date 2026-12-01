@@ -293,7 +293,7 @@ export function OrganizerProvider({ send, connected, children }) {
     // reminders alike, by the rule every switch follows: off removes the way
     // to ADD, never the way to REACH. `create`: may anything new be added.
     // `shown`: is the Organizer offered at all — while on, or while this
-    // person has something in it. Holidays and special dates are the HOUSE's,
+    // person has something in it. Holidays and special dates are the SERVER's,
     // not this person's, so off they are left out altogether: otherwise any
     // holiday set switched on would keep the Organizer and Coming Up showing,
     // and the switch would do nothing.

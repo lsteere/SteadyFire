@@ -1011,7 +1011,7 @@ export function routineHandlers(app) {
             requireParams(params, ['routine_cid']);
 
             // Disabling a system routine is deleting it slowly — the key still
-            // resolves, executeRoutine skips it, and nothing says the house has
+            // resolves, executeRoutine skips it, and nothing says the server has
             // stopped reporting the thing. Only the `enabled` field is guarded:
             // a system routine's name, message and actions all stay editable,
             // which is the point of it being a routine at all.
@@ -1115,7 +1115,7 @@ export function routineHandlers(app) {
             // ★★ A SYSTEM ROUTINE CANNOT BE DELETED (migration 2036). It is not
             // reached by a watch or a schedule — HealthMonitor, SyncService and
             // the fault handler name a system_key, and fireSystem looks it up.
-            // Delete "Device Offline" and the house stops mentioning that a
+            // Delete "Device Offline" and the server stops mentioning that a
             // device went offline, with nothing anywhere saying why. There is no
             // dangling flag for a missing key, because the reference is a string
             // in code rather than a cid in a column.
@@ -1211,7 +1211,7 @@ export function routineHandlers(app) {
             // refusal was written for while the guarded path went unused.
             //
             // Disabling a system routine is deleting it slowly: the key still
-            // resolves, executeRoutine skips it, and nothing says the house has
+            // resolves, executeRoutine skips it, and nothing says the server has
             // stopped reporting the thing. Same refusal, same words, now on the
             // path the user actually takes.
             if (!enabled) await _refuseSystemRoutine(app, routine_cid, 'switched off');

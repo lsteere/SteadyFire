@@ -10,7 +10,7 @@
 //
 // The server asks the same question at boot and refuses — but by then update.sh
 // has stopped the old server and flipped `current`, so a refused jump (skipping
-// an epoch's stepping-stone release) left the house down until someone rolled
+// an epoch's stepping-stone release) left the server down until someone rolled
 // back by hand. Asked here, the refusal changes nothing: the old release keeps
 // running.
 //

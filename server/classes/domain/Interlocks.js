@@ -199,7 +199,7 @@ export class Interlocks {
      * between keys, and a patch that removes it from the old key and fails to
      * add it to the new one leaves a lock unguarded with the row still sitting
      * in the table looking correct. A full reload is a single small query on a
-     * table with one row per rule in the house, and it cannot half-apply.
+     * table with one row per rule on the server, and it cannot half-apply.
      *
      * ⚠ THE RELOAD IS AWAITED BEFORE RETURNING, so the client that saved a rule
      * cannot command the service back before the rule it just wrote is live.
@@ -427,7 +427,7 @@ export class Interlocks {
     }
 
     /**
-     * What the house was asked to do, named the way the rule names it.
+     * What the server was asked to do, named the way the rule names it.
      *
      * A command is its own label; an attribute is an id, and an id in a sentence
      * a person reads is a cid by another name.

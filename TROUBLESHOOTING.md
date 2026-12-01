@@ -362,4 +362,4 @@ which for quiet battery devices can take up to a minute. Nothing is marked
 offline and no notices are sent. YoLink devices are not affected.
 
 **Fix:** nothing to fix. If it matters, move the backup to a time when nobody
-needs the house to respond, on the Backup card's **Schedule**.
+needs the server to respond, on the Backup card's **Schedule**.

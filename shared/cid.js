@@ -47,7 +47,7 @@ export const ENTITY = Object.freeze({
     ROUTINE:      'Rout',
     SCHEDULE_ALLOW: 'SchAllow', // the reusable predicate that gates a watch
     SEGMENT:      'Seg',       // one segment of an Allow schedule
-    SOUND:        'Sound',     // a sound in the library — shipped or the house's own (sound)
+    SOUND:        'Sound',     // a sound in the library — shipped or the server's own (sound)
     TIMER:        'Timer',
     TOKEN:        'Token',
     USER:         'User',
@@ -74,12 +74,12 @@ export const RETIRED_ENTITY_PREFIXES = Object.freeze(['Auto', 'Trig', 'Tsrc', 'S
  * were literals scattered across the executor, so the routine editor's
  * annunciator picker — which lists real speakers — had no way to KNOW one of its
  * stored values was a sentinel. It rendered the raw string, a user reasonably
- * read "@speaker" as junk, and every routine that followed the house's default
+ * read "@speaker" as junk, and every routine that followed the server's default
  * speaker got hand-edited into naming one specific speaker instead. The
  * behaviour was not broken by that; it was silently made permanent, which is
  * worse, because the whole point of the sentinel is that it FOLLOWS the default.
  *
- * TARGET.SPEAKER — the house's default speaker (config.default_audio_device),
+ * TARGET.SPEAKER — the server's default speaker (config.default_audio_device),
  *   resolved at fire time. It exists because that answer cannot be computed in
  *   SQL; see Routine._resolveActionTarget for the two attempts that were tried
  *   and deleted before it.

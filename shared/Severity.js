@@ -259,7 +259,7 @@ export const SITUATIONS = Object.freeze({
     // was offline or deleted, an If could not check, it stopped with an error, a
     // routine it needed was missing or disabled. It replaced `interlock.blocked`
     // and `condition.unknown`, which were two of these outcomes with notices of
-    // their own. Like them it is the house being UNABLE to act, which only the
+    // their own. Like them it is the server being UNABLE to act, which only the
     // engine can see, and it is raised only when nobody is looking: a person who
     // pressed Run or switched the mode reads it in the run report.
     //

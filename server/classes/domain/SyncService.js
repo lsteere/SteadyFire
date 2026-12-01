@@ -1101,7 +1101,7 @@ export class SyncService {
             }
 
             // A node that has just appeared for the first time may be a device
-            // the house already knows, factory-reset and back under a new id.
+            // the server already knows, factory-reset and back under a new id.
             // Asked HERE rather than where commissioning returns, because that
             // returns before this sync has written the row the question is about.
             //

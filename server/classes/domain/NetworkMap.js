@@ -126,7 +126,7 @@ export async function networkMap(app) {
 
     // Each protocol places its own. An adapter that is configured off still has
     // devices in the table; they hang off the server, unmeasured, rather than
-    // vanish from a map of what the house has.
+    // vanish from a map of what the server has.
     const By_Protocol_ = new Map();
     for (const Row of Rows_) {
         if (Row.bridge_cid) continue;

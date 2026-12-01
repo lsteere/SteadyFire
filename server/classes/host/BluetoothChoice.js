@@ -38,7 +38,7 @@
 // (@stoprocent/bluetooth-hci-socket 2.3.0) keeps the descriptor number it has
 // already closed, so starting it again reads whatever that number names next.
 // On prd (2026-11-29) that was the netlink socket Node's network-interface
-// lookup was waiting on. The main thread waited forever and the house was down
+// lookup was waiting on. The main thread waited forever and the server was down
 // until someone restarted it. Only a new process gets a new library.
 //
 // ★★ So the radio is switched on AT THE NEXT START, before anything loads that

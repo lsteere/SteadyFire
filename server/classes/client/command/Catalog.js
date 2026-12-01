@@ -58,7 +58,7 @@ import { KIT_PROTOCOL } from '../../../../shared/KitTypes.js';
 //        Would I ever want a row where the old answer and the new answer
 //        DIFFER? If yes, it is a DIFFERENT FIELD. Stop.
 //
-// Reuse is otherwise the house default and stays that way — this is the one
+// Reuse is otherwise the server default and stays that way — this is the one
 // place it must be argued rather than assumed.
 //
 // ★ WHEN THE ANSWER IS "different field": DERIVE, do not overload. is_telemetry

@@ -437,7 +437,7 @@ export default function DeviceControlPage({ open, node_cid, endpoint_cid, connec
     }, [open, node_cid, endpoint_cid, connected]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // ── Cluster state change patch ──────────────────────────────────────────
-    // This page's subscription to the house's state stream — patches live
+    // This page's subscription to the server's state stream — patches live
     // values without overriding dirty edits.
     function patchClusterState(data, parsed) {
         const { attribute_id } = parsed;

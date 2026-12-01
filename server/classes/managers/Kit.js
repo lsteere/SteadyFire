@@ -328,7 +328,7 @@ export class Kit extends MemberContainer {
      * Press the kit's opener to move its headline to the other state.
      *
      * @returns {Promise<{ state: string } | { status: string, message?: string }>}
-     *          the state it reached, or the status of a press the house declined
+     *          the state it reached, or the status of a press the server declined
      */
     async operate(kit_cid, source, context = null) {
         const Op_ = await this._operableNow(kit_cid);
@@ -371,7 +371,7 @@ export class Kit extends MemberContainer {
     /**
      * Press once; the proof is the headline reaching `want`, not the press's ack.
      *
-     * ★ A PRESS THE HOUSE DECLINED IS ANSWERED AT ONCE, with its status — an
+     * ★ A PRESS THE SERVER DECLINED IS ANSWERED AT ONCE, with its status — an
      * interlock's refusal, a disabled opener, an override. Nothing was pressed,
      * so nothing will arrive to prove; waiting the full proof time hid the
      * refusal behind a timeout, from the card's toast and a routine's report.

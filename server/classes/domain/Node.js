@@ -161,7 +161,7 @@ export class Node {
      * Both halves matter and they fail in opposite directions:
      *
      * - Writing a null erases a good record on a bad read. These attributes are
-     *   not reliably present in every response: measured on this house, one
+     *   not reliably present in every response: measured on this server, one
      *   sleepy Thread node served its serial from the subscription cache and
      *   timed out on a live read of the very same attribute minutes later. An
      *   identity that survives only until the device next answers slowly is not

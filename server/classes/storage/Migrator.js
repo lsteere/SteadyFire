@@ -169,7 +169,7 @@ export function readMigrations(dir, dialect, onSkip = null) {
  * consolidation the database has not reached the far side of.
  *
  * ★ Exported for deploy/SchemaCheck.js, which asks it BEFORE update.sh stops
- * the running server — at boot, the answer arrives with the house already down.
+ * the running server — at boot, the answer arrives with the server already down.
  * One function, so the pre-check cannot pass a database the boot then refuses.
  *
  * `release` is the stepping stone to update to first (EPOCH_FINAL_RELEASE), or

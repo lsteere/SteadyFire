@@ -56,7 +56,7 @@ function networkStatus(app) {
     return Out_;
 }
 
-// What the house has, for the System card: devices and services per protocol
+// What the server has, for the System card: devices and services per protocol
 // and connection. The classification is NetworkMap's, so these rows are the
 // map's filter groups.
 async function deviceCounts(app) {

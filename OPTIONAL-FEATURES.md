@@ -186,7 +186,7 @@ from-address, and the account password (stored in `.env` for you), then use
 On a Raspberry Pi, the server can keep an SD card, USB stick or USB SSD as a
 **complete, bootable copy of the whole system**: the database, the Matter
 fabric, the Thread settings, the configuration, the certificates, everything.
-If the main disk dies, the Pi boots the copy and the house carries on as it was
+If the main disk dies, the Pi boots the copy and the server carries on as it was
 at the last backup. No re-pairing devices, no rebuilding routines.
 
 **What you need:**
@@ -232,7 +232,7 @@ an ID written onto it when it was adopted, so a different card put in the same
 slot or reader is never written to without you choosing it. The disk can stay
 plugged in all the time. Desktop auto-mounting is handled.
 
-**While a backup runs** the house keeps working. Matter devices pause for a few
+**While a backup runs** the server keeps working. Matter devices pause for a few
 seconds near the end while their pairing data is copied in a consistent state;
 YoLink devices are not affected.
 

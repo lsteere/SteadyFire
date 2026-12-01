@@ -4,7 +4,7 @@
 // ============================================================================
 // pageRanges.jsx
 // ============================================================================
-// The Range library: every Range in the house, each a card that opens its
+// The Range library: every Range on the server, each a card that opens its
 // editor. A Range is a named set of bands over a reading — "Crawl space dew
 // gap": Dry / Damp / Pipes sweating / Condensing — and it is put on a reading
 // from that reading's device page.

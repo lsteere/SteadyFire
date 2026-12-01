@@ -5,7 +5,7 @@ import { requireParams } from './_shared.js';
 import { COMMANDS } from '../../../../shared/Shared.js';
 
 // ============================================================================
-// SOUND HANDLERS — the house's own sounds (the Sounds page)
+// SOUND HANDLERS — the server's own sounds (the Sounds page)
 // ============================================================================
 // Listing and sampling ride with the speakers (notification.sound.list,
 // notification.sound.sample). These three change the library, and only its

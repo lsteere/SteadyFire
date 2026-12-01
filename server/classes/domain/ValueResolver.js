@@ -476,7 +476,7 @@ export class ValueResolver {
      * such value happened to be a whole number.
      *
      * ⚠ SAYS °C AND MEANS IT. The server has no user and therefore no unit
-     * preference; a name derived here is the HOUSE's word for the step. Where
+     * preference; a name derived here is the SERVER's word for the step. Where
      * there IS a user — every client surface — the conversion is theirs to do.
      *
      * @returns {string|null} null when the attribute is unknown or non-numeric,

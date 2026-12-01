@@ -11,7 +11,7 @@
 //     isn't open yet, the request is queued and flushed on the next open —
 //     callers don't have to wait for `connected` to be true.
 //   • Progress updates (success === null) are silently ignored.
-//   • A SUCCESSFUL response that reports the house DECLINED — a safety
+//   • A SUCCESSFUL response that reports the server DECLINED — a safety
 //     interlock refusing to lock an open door — is handed to onRefusal on its
 //     way past. It is not an error: the request was understood, answered and
 //     resolved, and the caller still gets its data. See the note at the call.
@@ -59,7 +59,7 @@ const WS_URL = import.meta.env.DEV
 
 // ★ The two give-up times are sized for a phone on mobile data through the
 // relay, not for the LAN: there a ping answers in ~60 ms but a radio waking up
-// stalls one for a second or two, and a connect may wait on the house dialling
+// stalls one for a second or two, and a connect may wait on the server dialling
 // the relay. At 2 s / 4 s a healthy socket was hung up on and reloaded every
 // few seconds (2026-11-21). On the LAN a refused connect closes at once anyway.
 const PROBE_TIMEOUT_MS    = 5000;  // ping must respond within this
@@ -280,7 +280,7 @@ export function useWebSocket({ onConnected, onDisconnected, onEvent, onStatus, o
                         // tiles — sends through here, and asking each of them to
                         // remember to check a status is how seven of them end up
                         // silent. The response funnel is the only spot where
-                        // "the house said no" can be noticed once and for all of
+                        // "the server said no" can be noticed once and for all of
                         // them.
                         //
                         // refusalMessage wraps the SAME predicate the routine

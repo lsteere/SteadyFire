@@ -192,14 +192,14 @@ export function formatClockShort(hhmm, settings) {
     return `${((h + 11) % 12) + 1}${m[2] === '00' ? '' : `:${m[2]}`}${h < 12 ? 'a' : 'p'}`;
 }
 
-// Today on the HOUSE clock, as 'YYYY-MM-DD' — never the phone's own day, which
+// Today on the SERVER clock, as 'YYYY-MM-DD' — never the phone's own day, which
 // is wrong for a phone that is travelling (design/Dates_Design.md D13).
 export function houseToday(settings) {
     const tz = settings?.timezone ? { timeZone: settings.timezone } : {};
     return new Date().toLocaleDateString('en-CA', tz);
 }
 
-// Now on the HOUSE clock, as 'YYYY-MM-DD HH:MM' — wall-clock text that sorts
+// Now on the SERVER clock, as 'YYYY-MM-DD HH:MM' — wall-clock text that sorts
 // as time does, the form a reminder's own day and time are stored in.
 export function houseNow(settings) {
     const tz = settings?.timezone ? { timeZone: settings.timezone } : {};

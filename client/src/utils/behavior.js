@@ -660,9 +660,9 @@ export function isSystemRoutine(routine) {
 /**
  * The routines a PICKLIST may offer.
  *
- * ★ A SYSTEM ROUTINE IS NOT A CHOICE. The house reaches these by name — a
+ * ★ A SYSTEM ROUTINE IS NOT A CHOICE. The server reaches these by name — a
  * string in HealthMonitor, in SyncService, in the fault handler — and they
- * exist to report on the house, not to be composed into somebody's watch. They
+ * exist to report on the server, not to be composed into somebody's watch. They
  * cannot be deleted or switched off for the same reason, so offering one in a
  * picker only ever ended in a link the user could not later reason about.
  * Listing them is fine and stays: the Routines page has a tab for exactly that,

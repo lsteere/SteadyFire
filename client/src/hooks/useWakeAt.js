@@ -4,7 +4,7 @@
 // ============================================================================
 // useWakeAt.js
 // ============================================================================
-// Redraw the calling component at one wall-clock moment on the house clock
+// Redraw the calling component at one wall-clock moment on the server clock
 // ('YYYY-MM-DD HH:MM'), or at the next midnight if that comes first — one
 // timer for the next thing that changes, never a tick every minute.
 //

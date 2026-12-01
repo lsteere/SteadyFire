@@ -46,7 +46,7 @@ export const SUBSYSTEM_ROUTE = {
     local_audio:   { page: 'server_config', focus: 'audio' },
     // Grey here means "never installed", and the card is where the install is
     // explained — so this icon is most often tapped by somebody who has just
-    // discovered the house cannot speak and wants to know what to do about it.
+    // discovered the server cannot speak and wants to know what to do about it.
     tts:           { page: 'server_config', focus: 'tts' },
     // Not configured is the normal state on a fresh install, so this icon is
     // most often tapped by somebody who wants to set SMTP up for the first time.

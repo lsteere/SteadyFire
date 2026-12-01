@@ -870,7 +870,7 @@ export class AutoName {
     //
     // ⚠ THE ACCEPTED COST IS THE CLOCK. One stored string serves every reader,
     // so the times here are the stored 24h ones while `time_format` stays
-    // per-user — measured on this house: three accounts on 12h, one on 24h, and
+    // per-user — measured on this server: three accounts on 12h, one on 24h, and
     // at least one of them reads a clock that is not theirs. A curve is the only
     // record whose derived description is pure machine data (times and levels);
     // a watch's is words, which have no per-user format. Weighed and taken in

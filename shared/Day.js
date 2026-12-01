@@ -22,7 +22,7 @@
 // nobody notices while the copies are separate.
 //
 // ★ These are LOCAL-time operations, deliberately: they walk the calendar the
-// house lives on. The process zone is a server setting applied at boot
+// server lives on. The process zone is a server setting applied at boot
 // (Config.applyTimezone), so "the same clock time tomorrow" means what the
 // user means by it, DST transitions included — new Date(y, m, d + n, h, …)
 // re-resolves the offset for the target day rather than adding 24 hours.
@@ -103,7 +103,7 @@ export function clockLabel(date) {
  * ★ LOCAL, not UTC, and that is the point. The console line used to carry
  * `toISOString()` while journald stamped the same line in the process zone, so
  * one log line reported one instant twice, five hours apart. Migration 2087
- * settled that question for the house — one clock — and the console was the
+ * settled that question for the server — one clock — and the console was the
  * last surface still answering it differently.
  *
  * Storage is unaffected: `system_log.timestamp` keeps the full ISO instant,

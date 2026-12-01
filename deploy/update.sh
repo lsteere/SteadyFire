@@ -99,7 +99,7 @@ fi
 
 # Can this release's migrations reach the installed database? Asked BEFORE
 # anything is stopped: the server refuses the same jump at boot, but by then the
-# old server is down and `current` flipped, leaving the house off until a hand
+# old server is down and `current` flipped, leaving the server off until a hand
 # rollback. Refused here, the running release is untouched. Same rule as the
 # boot (Migrator.upgradeRefusal) — see deploy/SchemaCheck.js.
 if ! "$(command -v node)" --no-warnings "$RELEASE_DIR/deploy/SchemaCheck.js"; then

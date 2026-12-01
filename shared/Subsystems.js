@@ -28,8 +28,8 @@ export const SUBSYSTEMS = Object.freeze([
     { key: 'network',       label: 'Network',   i18n: 'serverconfig.sub_network',      alerting: true,  group: 'link'     },
     { key: 'bluetooth',     label: 'Bluetooth', i18n: null,                            alerting: false, group: 'link'     },
     { key: 'border_router', label: 'Thread',    i18n: 'serverconfig.sub_thread',       alerting: true,  group: 'link'     },
-    // The house's link to its people when they are away (design/
-    // Remote_Access_Design.md): the relay connection and the house's own
+    // The server's link to its people when they are away (design/
+    // Remote_Access_Design.md): the relay connection and the server's own
     // certificate. Alerting, because "the relay refused this server" or "the
     // certificate is not renewing" is found out the day someone needs it.
     { key: 'remote_access', label: 'Remote access', i18n: 'serverconfig.sub_remote_access', alerting: true, group: 'link' },

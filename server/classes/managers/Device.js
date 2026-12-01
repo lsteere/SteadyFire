@@ -339,7 +339,7 @@ export class Device {
         // the overwhelmingly common case — once per node, every boot — and it now
         // sweeps not at all, where before it scanned a table per node to find
         // nothing. When an endpoint really does vanish the whole registry runs,
-        // which measured at 102 queries / ~19ms against this house's database.
+        // which measured at 102 queries / ~19ms against this server's database.
         if (destroyed) {
             await sweepCidReferences(this.App, {
                 reason: `endpoint rebuild ${node.node_cid}`,
@@ -362,14 +362,14 @@ export class Device {
     // stood here and returned the bare `device_service.name` column, under a
     // header saying all server-side name reads MUST come through them. Both are
     // gone, and the header is why: the column is only half a name. Five services
-    // in this house are called "Door Sensor", so a name without its location
+    // on this server are called "Door Sensor", so a name without its location
     // identifies nothing, and every caller that wanted a name wanted a location
     // with it.
     //
     // The trap was that this read the code's own derived text back. It was right
     // only while the column stayed NULL — the caller's `|| endpoint_cid` fallback
     // fired and the cid got resolved properly downstream. Auto-naming filled the
-    // column, the fallback stopped firing, and every alert in the house quietly
+    // column, the fallback stopped firing, and every alert on the server quietly
     // lost its location. A reader shaped like that will do it again, so it is not
     // here to reach for.
     //

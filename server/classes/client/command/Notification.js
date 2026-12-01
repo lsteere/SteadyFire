@@ -59,7 +59,7 @@ export function notificationHandlers(app) {
             await app.Sound.load();
             // Without `root`: where the server keeps its files is not a client's business.
             const sounds = app.Sound.list().map(Sound_ => app.Sound.shown(Sound_.sound_cid));
-            // How long a sound the house adds may be — the recorder stops there.
+            // How long a sound the server adds may be — the recorder stops there.
             return { sounds, max_seconds: app.Sound.maxSeconds() };
         },
 
@@ -140,7 +140,7 @@ export function notificationHandlers(app) {
             // ★ WHICH CHANNELS THIS SERVER CANNOT DELIVER ON, so the editor can
             // say so beside the buttons instead of letting somebody build an
             // announcement that will be skipped in silence. It rides HERE
-            // because this is already the editor's one "what can this house do
+            // because this is already the editor's one "what can this server do
             // when told to tell someone" request — a second round trip for the
             // other half of the same question is a second thing to keep in sync.
             //

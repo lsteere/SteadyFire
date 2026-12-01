@@ -2810,7 +2810,7 @@ html[data-stale] .subsystem-icons { opacity: 0.5; }
 }
 
 /* Hold-to-fire fill-bar — EVERY button that fires on a hold (a tile, a
-   toggle) grows a bar over the house's hold delay (--hold-ms, set on :root
+   toggle) grows a bar over the server's hold delay (--hold-ms, set on :root
    from config.toggle_hold_ms — useHoldToFire) while held.
    ★ THE BAR IS DRAWN BY WHAT IS AROUND THE BUTTON, never on it: a finger on
    the button covers anything the button draws (2026-10-21). One host, the

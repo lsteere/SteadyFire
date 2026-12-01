@@ -21,7 +21,7 @@
 // App.Upkeep runs in its one order (host/Upkeep.js) and starts here through
 // runScheduled():
 //   ★★ AFTER EACH SCHEDULED BACKUP, while a backup is scheduled, whatever its
-//      outcome — a disk left unplugged must not leave the house unpatched for
+//      outcome — a disk left unplugged must not leave the server unpatched for
 //      as long as it stays unplugged, and "Backups Not Working" already says
 //      so. The copy just made is then the way back from a bad update, by
 //      construction rather than by two clocks agreeing. A backup run BY HAND is

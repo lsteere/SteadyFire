@@ -5,13 +5,13 @@
 // pagePrivacy.jsx
 // ============================================================================
 // Privacy Policy: what this server keeps, what the browser keeps, and what
-// leaves the house. Reached from "Privacy Policy ›" on the About page, and open
+// leaves the server. Reached from "Privacy Policy ›" on the About page, and open
 // to every signed-in user, like About.
 //
 // ★ FIXED TEXT, NOT A LIVE READ OF WHAT IS SWITCHED ON. Each outside service
 // says "only if …" itself, so the page stays true on every server without
 // reaching into the settings of six features. When a feature starts sending
-// something new out of the house, its item here changes in the same commit —
+// something new out of the server, its item here changes in the same commit —
 // this page is the only place that claim is made.
 //
 // ★ THE PAGE IS THE POLICY. There is deliberately no PRIVACY.md beside
@@ -31,7 +31,7 @@ const KEPT = [
     'privacy.browser',
 ];
 
-// What leaves the house, one item per outside service — and last, what the
+// What leaves the server, one item per outside service — and last, what the
 // devices send on their own, which nothing here can see or stop.
 const OUTSIDE = [
     'privacy.out_yolink',

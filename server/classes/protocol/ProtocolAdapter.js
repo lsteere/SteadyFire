@@ -821,7 +821,7 @@ export class ProtocolAdapter {
     // BLUETOOTH — IF this protocol pairs over the host's radio
     // ========================================================================
     // The radio is the host's (host/Bluetooth.js) and the choice of it is the
-    // house's (host/BluetoothChoice.js); a protocol that pairs over it is told
+    // server's (host/BluetoothChoice.js); a protocol that pairs over it is told
     // which one, by hci number, and takes it when the server next starts — a
     // change restarts the server (BluetoothChoice.restartForBluetooth), because
     // the radio cannot safely be taken again inside a running one.
@@ -1715,7 +1715,7 @@ export class ProtocolAdapter {
     async refreshArgOptions() {}
 
     /**
-     * Does this service play the house's sound library (App.Sound)?
+     * Does this service play the server's sound library (App.Sound)?
      *
      * Not the same question as `is_annunciator`, which says the service makes
      * noise. A siren has no Sound choice at all, and some speakers carry a few

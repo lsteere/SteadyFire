@@ -8,7 +8,7 @@
 //
 // The setting is three-way — Always / Never / Only When Needed — and the third
 // one is the only one that needs a rule: it shows whichever of the monitor's
-// three cards is currently surfacing something, and nothing when the house is
+// three cards is currently surfacing something, and nothing when the server is
 // clean. A pure module because that rule is read from two directions (the card
 // that renders and the test that pins it), and because "what counts as needing
 // attention" is a product decision that has already been answered differently

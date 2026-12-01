@@ -141,7 +141,7 @@ export async function attachConditions(db, routine_cid, actions) {
  * Hang each Tell Someone step's `channels` and `audience` on it.
  *
  * Takes rows from any number of routines, so the inventory can load every step
- * in the house with one query per table. `routine_cid` narrows the reads when
+ * on the server with one query per table. `routine_cid` narrows the reads when
  * the rows are one routine's.
  *
  * @param {object}   db

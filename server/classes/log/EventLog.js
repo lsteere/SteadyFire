@@ -304,7 +304,7 @@ export class EventLog {
      * or down (effect) — or null when it is plumbing.
      *
      * Three kinds of row are links: a watch row (who noticed), a routine row
-     * (who acted) and a MODE SWITCH (the house changing state, named by the
+     * (who acted) and a MODE SWITCH (the server changing state, named by the
      * mode it arrived at — a mode's routines are its children, so it stands
      * between whatever switched it and what it ran). A Repeat's finished row
      * is not an actor but says HOW the routine acted — ten times, not once —

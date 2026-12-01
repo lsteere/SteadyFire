@@ -24,7 +24,7 @@
 // broken rather than as an answer, which is the same reason a bridged child
 // still slides left (removeBlockReason).
 //
-// A delete waits out the house's cancel window under an UndoBar before it fires
+// A delete waits out the server's cancel window under an UndoBar before it fires
 // (see `undo` in useSwipeRow.js). Pass `undo={false}` when onDelete does not
 // delete on the spot — it opens a confirm dialog (already the chance to back
 // out) or explains why it cannot — where a timer would only delay the answer.

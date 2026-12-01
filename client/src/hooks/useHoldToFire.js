@@ -6,7 +6,7 @@
 // ============================================================================
 // ONE delay for every button that fires on a hold — a toggle (on/off,
 // lock/unlock, a garage door), a tile — so a stray touch never switches
-// anything. The house's setting (config.toggle_hold_ms, System Settings ›
+// anything. The server's setting (config.toggle_hold_ms, System Settings ›
 // User Interface), reaching every client with the site settings; 0 fires on touch.
 //
 // ★ THE FINGER COVERS THE BUTTON. So the bar that shows a hold building is
@@ -21,7 +21,7 @@ import { useUser } from '../context/UserContext.js';
 import { useLongPress } from './useLongPress.js';
 
 /**
- * The house's hold delay, from the merged settings.
+ * The server's hold delay, from the merged settings.
  *
  * @param {object|null} settings
  * @returns {number} ms
@@ -32,7 +32,7 @@ export function holdMsOf(settings) {
 }
 
 /**
- * @param {Function} fire - what the hold does once held for the house's delay
+ * @param {Function} fire - what the hold does once held for the server's delay
  * @returns {object} pointer/touch props to spread on the .hold-btn
  */
 export function useHoldToFire(fire) {

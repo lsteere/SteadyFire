@@ -244,9 +244,9 @@ export class SocketHub {
             const configured = this.app.config?.invite?.public_url?.trim();
             if (configured && new URL(configured).hostname.toLowerCase() === bare) return true;
         } catch { /* not a URL — matches nothing */ }
-        // The house's remote name while it is registered (RemoteAccess.hostname:
+        // The server's remote name while it is registered (RemoteAccess.hostname:
         // the one source, null when off). Not a rebinding exposure: a page
-        // elsewhere cannot present this house's certificate.
+        // elsewhere cannot present this server's certificate.
         if (bare === this.app.Remote?.hostname?.()) return true;
         return false;
     }
@@ -311,7 +311,7 @@ export class SocketHub {
     /**
      * Log a line about a socket — or about a connection refused before it
      * became one (`ws` null). A signed-in socket logs as anything else does; one
-     * that has not signed in spends the house's budget for strangers, and past
+     * that has not signed in spends the server's budget for strangers, and past
      * it the line is dropped. See UNSIGNED_LOG_LINES.
      */
     _log(ws, level, message, error) {

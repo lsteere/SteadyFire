@@ -6,7 +6,7 @@
 // ============================================================================
 // The Calendar's named dates, on System Settings' Scheduling & Reminders card:
 // the holiday sets that drive the computed dates (App.Calendar), plus the
-// house's own Special Dates (birthdays, anniversaries) that appear alongside
+// server's own Special Dates (birthdays, anniversaries) that appear alongside
 // holidays in the schedule editor's "Special date" picker and on everyone's
 // Organizer.
 //
@@ -171,7 +171,7 @@ export default function SpecialDatesSection({ sets, enabled, onEnabledChange, cu
                 )}
             </>)}
 
-            {/* The house's own dates — Watch→When editor pattern */}
+            {/* The server's own dates — Watch→When editor pattern */}
             <div className="drawer-divider" />
             <SectionHeading>
                 {t('specialdates.your_dates')}

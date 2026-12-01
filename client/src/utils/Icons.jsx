@@ -385,7 +385,7 @@ export const MailIcon             = (props) => <Glyph d={_d('Mail')} {...props} 
 export const BackupIcon           = (props) => <Glyph d={_d('RotateCcw')} {...props} />;
 // Updates coming down onto the machine — the Monitor's os_updates subsystem.
 export const OsUpdatesIcon        = (props) => <Glyph d={_d('ArrowDownToDot')} {...props} />;
-// The house reached from anywhere — the Monitor's remote_access subsystem.
+// The server reached from anywhere — the Monitor's remote_access subsystem.
 export const GlobeIcon            = (props) => <Glyph d={_d('Globe')} {...props} />;
 // SOUND COMING OUT OF A SPEAKER — the Monitor's local_audio subsystem, which is
 // the host's own outputs. Deliberately a speaker and not a bell: the bell glyphs

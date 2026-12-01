@@ -56,7 +56,7 @@
 // several checks) and never again until a good run.
 //
 // RESTORED: when the disk this system booted from IS the adopted backup disk,
-// the house is running on its copy (design §9). Then there is no backup at all
+// the server is running on its copy (design §9). Then there is no backup at all
 // (the pip reads down), nothing is scheduled, and Home says so with the date
 // the copy was made — read from the stamp settle writes onto every copy, since
 // the copy's own database was snapshotted before that run's row existed.
@@ -81,7 +81,7 @@ import { setupCommand }    from './_setupCommand.js';
 
 /**
  * A moment as a sentence the server writes says it: "3:00 AM on Thursday,
- * Nov 19", in the house's clock (the process zone, config.location.timezone).
+ * Nov 19", in the server's clock (the process zone, config.location.timezone).
  * ⚠ 12-hour always: a notice is written once for everyone, so it cannot follow
  * each person's own time_format the way the card does (user decision, 2026-11-20).
  */
@@ -195,7 +195,7 @@ export class Backup {
     // off read as a run that failed at whatever hour it was switched back on, at
     // a time nothing was scheduled (2026-11-20). So the due time travels with
     // the row (`due_at`, which the card formats in each person's own clock), and
-    // the notice's sentence names it in the house's clock.
+    // the notice's sentence names it in the server's clock.
     _noteMissed() {
         const Last_ = this._Recent_[0];
         if (!Last_) return;
@@ -610,8 +610,8 @@ export class Backup {
     // RECORD — event_log is the only memory of past runs
     // ========================================================================
 
-    // Record a run, then say so if it was scheduled. Whether the house was last
-    // told backups are failing is read BEFORE the row joins the cache.
+    // Record a run, then say so if it was scheduled. Whether the server last said
+    // backups are failing is read BEFORE the row joins the cache.
     _finish(Outcome_, actor) {
         const Prior_ = this._Recent_.find(Row => !Row.by_hand);
         this._record(Outcome_, actor);

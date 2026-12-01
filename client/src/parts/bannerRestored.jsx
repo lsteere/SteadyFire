@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// bannerRestored.jsx — Home: "this house is running from its backup disk"
+// bannerRestored.jsx — Home: "this server is running from its backup disk"
 // ============================================================================
 // design/Backup_Design.md §9. Shown to EVERYONE who can see Home, not only
 // admins: anything anyone changed after the copy was made is missing, and the

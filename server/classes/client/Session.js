@@ -225,7 +225,7 @@ export class Session {
     // ========================================================================
     // HANDOFF TOKENS (design/Remote_Access_Design.md §4.4)
     // ========================================================================
-    // A signed-in person at home asks for one, and the app opens the house's
+    // A signed-in person at home asks for one, and the app opens the server's
     // remote address carrying it in the URL fragment, where it is swapped for
     // an ordinary session. Single-use, short-lived, bound to the one user.
     // ★ MEMORY ONLY: a restart voids every outstanding one, which costs a tap,

@@ -102,7 +102,7 @@ export class Acme {
         this._thumbprint = _b64url(crypto.createHash('sha256').update(JSON.stringify(this._jwk)).digest());
     }
 
-    /** The account's URI — what the house's CAA `accounturi` names. Null until ensureAccount. */
+    /** The account's URI — what the server's CAA `accounturi` names. Null until ensureAccount. */
     get account_url() { return this._account_url; }
 
     /** The http-01 answer for `token` (RFC 8555 §8.1): what the challenge URL must return. */

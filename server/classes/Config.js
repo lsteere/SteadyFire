@@ -91,7 +91,7 @@ export const RUNTIME_SECRETS = [
     { section: 'matter', key: 'thread_dataset', env_key: 'MATTER_THREAD_DATASET',
       requiredWhen: () => false },
 
-    // The house's credential at the remote-access relay, issued when a
+    // The server's credential at the remote-access relay, issued when a
     // one-time code is redeemed and never typed by anyone (RemoteAccess.js).
     // Sent to the relay, so moving to another relay means registering again.
     { section: 'remote_access', key: 'credential', env_key: 'REMOTE_ACCESS_CREDENTIAL',
@@ -347,7 +347,7 @@ export function siteSettings(app) {
         default_notice_days:  defaultNoticeDays(config?.organizer?.default_notice_days),
         // A holiday's or special date's, for anyone who has not chosen one.
         house_notice_days:    houseNoticeDays(config?.organizer?.house_notice_days),
-        // The house's remote address, for the handoff banner every user sees
+        // The server's remote address, for the handoff banner every user sees
         // (design/Remote_Access_Design.md §4.4); null while it cannot be opened.
         remote_url:           app.Remote?.servingUrl() ?? null,
         // Whether to show remote access at all — the card, the Monitor icon and
@@ -388,7 +388,7 @@ export function isValidTimezone(zone) {
 }
 
 /**
- * Put the house's zone into effect for this process.
+ * Put the server's zone into effect for this process.
  *
  * ⚠ AN INVALID ZONE MUST NOT BE APPLIED. Node falls back to UTC for a TZ it
  * cannot parse, and a scheduler silently running five hours out is far worse
@@ -656,7 +656,7 @@ export class Config {
      * ★ Exiting ZERO here is only a restart because the systemd unit says
      * `Restart=always`. Under `Restart=on-failure` — what the unit shipped with
      * originally — systemd reads exit 0 as a job well done and leaves the unit
-     * stopped, so every restart-class config save silently took the house
+     * stopped, so every restart-class config save silently took the server
      * offline until someone noticed and started it by hand.
      *
      * The exit code and the unit's Restart= policy are ONE decision living in
@@ -817,7 +817,7 @@ export class Config {
         // ★ Applied LIVE, and `logging` is deliberately not a RESTART_KEY: the
         // whole point of the switch is to watch what the server is doing right
         // now, and a restart to reach that both loses the moment and takes the
-        // house down for it.
+        // server down for it.
         //
         // ⚠ The env var still wins. isDebugForced() is ORed back in so saving
         // `false` on a box started with DEBUG=1 cannot half-apply — the page

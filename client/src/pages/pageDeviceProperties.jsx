@@ -255,7 +255,7 @@ export default function DevicePropertiesPage({ open, node_cid, ep_filter, connec
             .finally(() => setLoading(false));
     }, [open, node_cid, ep_filter, connected]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // This page's subscription to the house's live state stream.
+    // This page's subscription to the server's live state stream.
     function patchClusterState(data, parsed) {
         setNode(prev => prev ? applyClusterStateToNodes([prev], data, parsed)[0] : prev);
     }

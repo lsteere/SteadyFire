@@ -4,7 +4,7 @@
 // ============================================================================
 // TELL SOMEONE — THE RULES
 // ============================================================================
-// One routine step, four ways out of the house. `notify` used to mean the two
+// One routine step, four ways out of the server. `notify` used to mean the two
 // channels that need no hardware (the app inbox and an email) while anything
 // SPOKEN or SOUNDED was a separate `command` step aimed at a speaker — so
 // announcing one thing took two rows that always moved together, and on the
@@ -18,7 +18,7 @@
 // ⚠ `Play` IS NOT REPLACED BY ANY OF THIS. It stays exactly what it was: a
 // device command on an annunciator, reachable from the card and from a Control
 // step. This action COMPOSES it — one of the ways of reaching a person is to
-// make the house emit something — the same way the email channel composes SMTP
+// make the server emit something — the same way the email channel composes SMTP
 // without being a second mail client.
 //
 // Pure rules only, so the suite can load them and both halves can agree by

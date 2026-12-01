@@ -18,7 +18,7 @@
 //
 // ⚠ IT IS NOT DOOR-SPECIFIC, and nothing in here knows what a lock is. Both
 // sides of a rule are plain cids: the GUARDED side is (cluster_cid,
-// command_name), the CONDITION side is any target_cid in the house, compared
+// command_name), the CONDITION side is any target_cid on the server, compared
 // with the same operator vocabulary a watch source uses. Unrelated node,
 // protocol and room are all fine.
 //

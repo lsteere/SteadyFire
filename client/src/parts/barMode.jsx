@@ -32,7 +32,7 @@ export default function ModeBar({
     const { t } = useT();
 
     // The switch log covers EVERY mode at once — one chronology, because the
-    // question is "when did the house change, and what changed it", which no
+    // question is "when did the server change, and what changed it", which no
     // single mode can answer on its own. The union is just every mode's cid:
     // events.get already orders a multi-subject query by time.
     const [logOpen, setLogOpen] = useState(false);

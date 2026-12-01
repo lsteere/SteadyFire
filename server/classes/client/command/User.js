@@ -472,7 +472,7 @@ export function userHandlers(app) {
         },
 
         // ── Handoff (design/Remote_Access_Design.md §4.4) ──────────────────
-        // Signed in at home → the house's remote address, already signed in.
+        // Signed in at home → the server's remote address, already signed in.
         // The token rides in the URL FRAGMENT, which no request ever carries,
         // so the relay and every server log never see it.
         [COMMANDS.SESSION_HANDOFF]: async (_params, user) => {

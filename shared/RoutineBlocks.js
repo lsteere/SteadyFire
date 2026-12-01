@@ -417,7 +417,7 @@ export function invalidBlocksReason(actions, limits) {
             continue;
         }
         // A stop that cannot say why reads "stopped" in a run report and
-        // leaves the person to guess which of the house's checks said no.
+        // leaves the person to guess which of the server's checks said no.
         if (action?.action_type === STOP_WITH_ERROR) {
             if (!stopMessage(action).trim()) return 'A Stop with error step needs a message';
             continue;

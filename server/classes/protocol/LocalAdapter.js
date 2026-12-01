@@ -20,7 +20,7 @@
 // ★ AND WHY IT MATTERS THAT IT IS LOCAL. Every YoLink device is cloud-bound: a
 // cut fiber silences the siren and blinds every sensor in the same instant.
 // Matter/Thread and this server are local, so this speaker is the only output
-// left that the house can still decide to sound. It is not a weaker copy of the
+// left that the server can still decide to sound. It is not a weaker copy of the
 // hardware siren — it is the one that survives.
 //
 // UNLIKE EVERY OTHER ADAPTER, there is nothing to connect to, nothing to
@@ -341,7 +341,7 @@ export class LocalAdapter extends ProtocolAdapter {
                 // ★★ NOTHING ELSE REPORTS THIS, WHICH IS WHY IT IS A FAULT. The
                 // command was ACCEPTED — Play does not await the sound (see the
                 // note above), so the adapter has already acked, the routine has
-                // already logged Completed, and the only evidence that the house
+                // already logged Completed, and the only evidence that the server
                 // stayed silent was this WARN line. A speaker that is merely
                 // absent is a different thing and is already announced by the
                 // local_audio subsystem; this is one that is present, was told

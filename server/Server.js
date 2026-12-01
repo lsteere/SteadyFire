@@ -185,7 +185,7 @@ for (const { section, key, env_key } of RUNTIME_SECRETS) {
 // ============================================================================
 // TIMEZONE
 // ============================================================================
-// The house's clock, applied to the process before anything can read one.
+// The server's clock, applied to the process before anything can read one.
 //
 // ★★ THE SCHEDULER HAS ALWAYS RUN ON THE PROCESS ZONE — ScheduleDoEngine,
 // CurveFollower and ScheduleAllow ask a Date for getHours()/getDay(), so "fire
@@ -197,7 +197,7 @@ for (const { section, key, env_key } of RUNTIME_SECRETS) {
 // about the same house: sunset and 8:00 PM are one clock, and splitting their
 // owners is what let a schedule and its own event log print two different times
 // for one firing. It is emphatically NOT a user setting — time_format is how a
-// person likes to read a clock, this is which clock the house is on.
+// person likes to read a clock, this is which clock the server is on.
 //
 // Unset means "follow the host", so an install that never opens the card keeps
 // behaving exactly as it did.
@@ -350,7 +350,7 @@ class AutoServer {
         // Client classes;
         this.Commands        = null;   // Commands instance
         this.Pwa             = null;   // PwaServer instance
-        this.Remote          = null;   // RemoteAccess: this house through the relay
+        this.Remote          = null;   // RemoteAccess: this server through the relay
     }
 
     // ========================================================================
@@ -361,8 +361,8 @@ class AutoServer {
         try {
             this.log('INFO', 'Server', 'Initializing Matter Automation Server...');
 
-            // Said once, at boot, because it is the clock every schedule in the
-            // house is read against and the fastest way to explain a Do that
+            // Said once, at boot, because it is the clock every schedule on the
+            // server is read against and the fastest way to explain a Do that
             // fires an hour off.
             this.log('INFO', 'Server', `Timezone: ${TIMEZONE}`);
 
@@ -840,7 +840,7 @@ class AutoServer {
     // ========================================================================
 
     /**
-     * The house's clock inputs changed — the home location (sunrise and
+     * The server's clock inputs changed — the home location (sunrise and
      * sunset), the holiday sets, or the special dates — so every engine that
      * worked out a future instant from them works it out again.
      *
@@ -1032,7 +1032,7 @@ const _CRASH_LINE = 'Uncaught exception — the server is exiting';
  * again, and an outage that kept the network down for 20 hours announced
  * itself 723 times (pi3, 2026-11-16). system_log is the record that survives
  * the restart, so the question is asked of it: was the previous crash line the
- * same exception, within the house's repeat window of this one?
+ * same exception, within the server's repeat window of this one?
  *
  * ★ BETWEEN CONSECUTIVE CRASHES, not since the first announcement: a loop
  * stays quiet for as long as it keeps looping, and the first crash after a
@@ -1062,8 +1062,8 @@ process.on('uncaughtException', async (error) => {
     // log() prints it too. Before the schema is ready it reaches the console only.
     try { await log(server, 'ERROR', 'Server', _CRASH_LINE, error); }
     catch { console.error('FATAL: Uncaught exception:', error); }
-    // The one fault nothing else can cover: the house is about to lose its
-    // server and no retry, debounce or health probe will bring it back. Raised
+    // The one fault nothing else can cover: the server is about to go down
+    // and no retry, debounce or health probe will bring it back. Raised
     // BEFORE shutdown so the notification stack is still alive to send it, and
     // best-effort so a failure here can't stop the exit.
     try {

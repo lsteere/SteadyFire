@@ -247,7 +247,7 @@ export class RemapService {
      * stays that way because describeTouched — its one caller — is a lookup in
      * the map, so the derived offer and the commit-time gate cannot answer
      * differently. The cost is bounded by the REGISTRY (46 reads), not by the
-     * house, so narrowing it to one node buys nothing worth the second code
+     * server, so narrowing it to one node buys nothing worth the second code
      * path.
      *
      * ★ The node is taken from `nodeCidOf`, not a `LIKE` prefix. Parsing is

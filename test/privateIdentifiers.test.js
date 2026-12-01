@@ -4,7 +4,7 @@
 // ============================================================================
 // privateIdentifiers.test.js
 // ============================================================================
-// An example copied from this house into a comment or doc looks like any other
+// An example copied from this server into a comment or doc looks like any other
 // example, builds clean, and ships in every release. Nothing else can see it:
 // real fabric ids, MACs and vendor ids sat in the tree for months that way.
 //
@@ -45,7 +45,7 @@ function repoFiles() {
         .filter(f => f && !SKIP.test(f) && fs.existsSync(path.join(ROOT, f)));
 }
 
-test('no real identifier from this house is in the repo', () => {
+test('no real identifier from this server is in the repo', () => {
     const found = [];
     for (const file of repoFiles()) {
         const data = fs.readFileSync(path.join(ROOT, file));

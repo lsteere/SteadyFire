@@ -44,8 +44,8 @@
 //   local_audio    — the host's own speakers: is every configured audio output
 //                    still reported by ALSA? not_configured when none are
 //                    configured, which on most installs is the normal state.
-//                    ★ It is here BECAUSE it is local. Every other output in the
-//                    house is cloud- or radio-bound, so a cut fiber silences
+//                    ★ It is here BECAUSE it is local. Every other output on the
+//                    server is cloud- or radio-bound, so a cut fiber silences
 //                    them all at once and this speaker is the only one left that
 //                    can still say so — which makes it the one whose silence
 //                    nobody would otherwise discover until the night it was
@@ -55,7 +55,7 @@
 //                    to explain a silence. not_configured until somebody runs
 //                    setup-tts.sh, which on a fresh install is the normal state.
 //                    ★ It sits beside local_audio because the two are halves of
-//                    one question a user actually asks — "will the house say
+//                    one question a user actually asks — "will the server say
 //                    this out loud?" — and either half missing answers no. They
 //                    stay SEPARATE subsystems because the repairs are in
 //                    different places: one is a cable, the other is an install.
@@ -300,7 +300,7 @@ export class HealthMonitor {
             .catch(err => log(this.App, 'ERROR', 'HealthMonitor', 'IPv6 check failed', err));
 
         // Not a subsystem, but the same kind of question on the same clock: is
-        // anything in the house stuck? Synchronous — it never waits on the
+        // anything on the server stuck? Synchronous — it never waits on the
         // notice it raises. See Routine.reportStuckRuns.
         this.App.Routine?.reportStuckRuns();
 
@@ -397,7 +397,7 @@ export class HealthMonitor {
      *     this adapter's fault;
      *   - the ping went to that route's own gateway. With health.gateway aimed
      *     past the router, "down" can mean the internet is out while the LAN is
-     *     fine, and restarting the WiFi would cut the house's local control
+     *     fine, and restarting the WiFi would cut the server's local control
      *     every five minutes for nothing.
      */
     _isWifiDeaf(device) {
@@ -661,7 +661,7 @@ export class HealthMonitor {
 
     /**
      * Is every temperature sensor under its limit — its own stated limit when
-     * it has one, else the house's? Each sensor carries its verdict as `hot`,
+     * it has one, else the server's? Each sensor carries its verdict as `hot`,
      * so the card names WHICH part is hot. The fans ride along: a hot CPU with
      * a stopped fan is the reading worth seeing, but a stopped fan alone is
      * normal on a cool machine, so they are never judged.
@@ -814,7 +814,7 @@ export class HealthMonitor {
      * True if the default gateway is reachable; false if there is no route or
      * nothing answers; null if the probe could not be run at all.
      *
-     * ⚠ THIS USED TO WAKE THE HOUSE OVER ONE LOST PACKET. It sent a single ICMP
+     * ⚠ THIS USED TO WAKE THE SERVER OVER ONE LOST PACKET. It sent a single ICMP
      * echo and treated ANY failure as "the network is down", so two dropped
      * packets 30s apart were the entire evidence for an outage that sounds the
      * annunciator and emails everyone. On 2026-09-07 it fired four times in one

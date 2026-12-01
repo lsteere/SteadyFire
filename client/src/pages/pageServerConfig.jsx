@@ -688,7 +688,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
         }
         const location_patch = { latitude: lat, longitude: lon };
         // Only sent when it actually changed: the server restarts on a new
-        // zone, and re-saving the coordinates must not take the house down
+        // zone, and re-saving the coordinates must not take the server down
         // for a value nobody touched.
         const tz_changed = (locationDraft.timezone ?? '') !== (configRef.location?.timezone ?? '');
         if (tz_changed) location_patch.timezone = locationDraft.timezone;
@@ -744,7 +744,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
     // the zone still takes a Save, and that Save restarts the server, so this
     // must never be something a coordinate change does on its own.
     //
-    // ⚠ A failure LEAVES THE ZONE ALONE. The house may have no internet (a
+    // ⚠ A failure LEAVES THE ZONE ALONE. The server may have no internet (a
     // supported state), and a lookup that blanked the field on the way past
     // would turn "I could not reach the service" into "your schedules now run on
     // no stated clock". The zone in the draft is always a real zone; the worst a

@@ -117,7 +117,7 @@ export function failureFields(error, fallback_cid = null) {
  *
  * The message is the device's own reason ("Blocked by a safety interlock on
  * Front Door Contact"), because the report is where a person goes to ask why
- * the house did not do what they told it to.
+ * the server did not do what they told it to.
  *
  * @param {{status?: string, message?: string}|null|undefined} result
  * @param {string} what        - human label for the step

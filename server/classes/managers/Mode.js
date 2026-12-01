@@ -230,7 +230,7 @@ export class Mode {
             // both which mode is going and which is arriving.
             //
             // Recorded at all because nothing did: the mode was broadcast live
-            // and then forgotten, so "why is the house in Home?" was a question
+            // and then forgotten, so "why is the server in Home?" was a question
             // the log could not answer from any screen. The row carries its
             // parent, so it joins the chain that caused it — the unlock, the
             // watch and the routine that set it — rather than appearing as an
@@ -281,7 +281,7 @@ export class Mode {
 
         await this.app.Database.run(`UPDATE mode SET is_active = 0`);
 
-        // The house leaving a mode is as much a switch as entering one, and it
+        // The server leaving a mode is as much a switch as entering one, and it
         // is recorded against the mode that ENDED — the only cid the row has to
         // hang on, and the timeline that a reader asking "when did Away stop?"
         // is looking at.
@@ -309,7 +309,7 @@ export class Mode {
     /**
      * The active mode changed: every client is told, and so is the watch
      * engine — a watch gated on a mode may owe a state When that came due while
-     * the house was in another one (Watch.gateMayHaveOpened). The one way a
+     * the server was in another one (Watch.gateMayHaveOpened). The one way a
      * mode change is announced, so none of the three ways to change it can
      * forget the watches.
      *

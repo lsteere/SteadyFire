@@ -23,14 +23,14 @@
 //
 // ★ NOTHING IS STORED. The result is memory-only, like HealthMonitor's subsystem
 // state, and rebuilt by each sweep. An available update is not a fact about the
-// house worth surviving a restart — it is a fact about the vendor's ledger, and
+// server worth surviving a restart — it is a fact about the vendor's ledger, and
 // re-asking is cheaper and more honest than trusting a saved copy. The cost is
 // that Home says nothing until the first sweep, which is why that one runs
 // minutes after boot rather than a day later.
 //
 // ★ The one thing that IS stored is which version we last ANNOUNCED for a node
 // (`node.firmware_notified_version`, migration 3023). That is a fact about the
-// house, not the ledger — and kept only in memory, every restart re-announced
+// server, not the ledger — and kept only in memory, every restart re-announced
 // every pending update.
 // ============================================================================
 
@@ -43,7 +43,7 @@ export class Firmware {
     // it matches the cadence Matter uses for its own check.
     static SWEEP_MS = 24 * 60 * 60 * 1000;
 
-    // The first sweep waits for the house to finish coming up: adapters connect,
+    // The first sweep waits for the server to finish coming up: adapters connect,
     // sync walks every node, and asking before that means asking about an empty
     // index. Deliberately longer than any observed boot sync.
     static FIRST_SWEEP_MS = 5 * 60 * 1000;
@@ -71,7 +71,7 @@ export class Firmware {
         });
 
         // The first sweep is a one-off delay, not a cadence: it waits for the
-        // house to finish coming up before the daily loop takes over.
+        // server to finish coming up before the daily loop takes over.
         this._firstTimer = null;
 
         // node_cid → { node_cid, name, protocol, version, version_string,
@@ -356,7 +356,7 @@ export class Firmware {
     }
 
     /**
-     * Protocols in this house whose firmware we cannot speak for.
+     * Protocols on this server whose firmware we cannot speak for.
      *
      * ⚠ SILENCE IS NOT AN ANSWER. A YoLink device simply never appears in the
      * sweep, so a house that is half YoLink reads a Firmware card that has

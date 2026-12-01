@@ -27,7 +27,7 @@ import { formatClock, formatClockShort, formatWallDate } from './display.js';
  * @param {object[]} args.dates    visible date entries (OrganizerContext.dates)
  * @param {{notices:object[], house:object[]}} args.dateNotices
  * @param {string}   args.user_id
- * @param {string}   args.today    'YYYY-MM-DD' on the house clock
+ * @param {string}   args.today    'YYYY-MM-DD' on the server clock
  * @param {number}   args.houseNotice  a house date's notice for anyone who has
  *                   not chosen one (settings.house_notice_days)
  * @returns {object[]} rows: { key, kind: 'own'|'shared'|'house', subject_cid,
@@ -129,7 +129,7 @@ export function comingUpRows(rows, today) {
 //   15 minutes of "just ended" after — and for a moment with no end time, 15
 //   minutes of "now", since at 3:00 it is happening, not over.
 //
-// Moments are wall-clock text on the house clock, 'YYYY-MM-DD HH:MM', which
+// Moments are wall-clock text on the server clock, 'YYYY-MM-DD HH:MM', which
 // sorts as time does, so every comparison here is a string comparison.
 const DUE_BEFORE_MINUTES = 60;
 const DUE_AFTER_MINUTES  = 15;

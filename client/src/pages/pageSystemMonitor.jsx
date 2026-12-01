@@ -9,7 +9,7 @@
 // on Home too). The machine itself: what this server is, how it is faring, and
 // its upkeep — the System card (version, schema, memory, disk, temperatures),
 // the Monitor's cards, Backup, Operating System Updates and Power. How the
-// HOUSE behaves is System Settings; this page is the box it runs on. Backup and
+// SERVER behaves is System Settings; this page is the box it runs on. Backup and
 // OS Updates carry their own schedules and live here anyway: each is one card,
 // and splitting its status from its settings would put one thing on two pages.
 // Only their on/off switches are System Settings → Features.

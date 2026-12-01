@@ -40,7 +40,7 @@ export const PROTOCOL_VERSION = 1;
 
 export const MESSAGE = Object.freeze({
     REDEEM:     'redeem',       // Pi → relay (control): a one-time code
-    REDEEMED:   'redeemed',     // relay → Pi: the house's credential and name
+    REDEEMED:   'redeemed',     // relay → Pi: the server's credential and name
     HELLO:      'hello',        // Pi → relay (control): the credential
     WELCOME:    'welcome',      // relay → Pi: name, session, limits
     ATTACH:     'attach',       // Pi → relay (NEW data connection): join the pool
@@ -48,7 +48,7 @@ export const MESSAGE = Object.freeze({
     ASSIGN:     'assign',       // relay → Pi (pooled data connection): a visitor
     ROTATE:     'rotate',       // Pi → relay: replace the credential (D20)
     ROTATED:    'rotated',      // relay → Pi: the new credential
-    RELEASE:    'release',      // Pi → relay: give the house up (Remove)
+    RELEASE:    'release',      // Pi → relay: give the server up (Remove)
     RELEASED:   'released',     // relay → Pi: done
     GOING_AWAY: 'going_away',   // relay → Pi: restarting, reconnect in 0–5 s
     PING:       'ping',
@@ -57,7 +57,7 @@ export const MESSAGE = Object.freeze({
 });
 
 export const ASSIGN_KIND = Object.freeze({
-    TLS:  'tls',    // a visitor on :443 — the house's own TLS, end to end
+    TLS:  'tls',    // a visitor on :443 — the server's own TLS, end to end
     HTTP: 'http',   // a Let's Encrypt challenge on :80 (§2.2)
 });
 
@@ -66,7 +66,7 @@ export const ERROR_CODE = Object.freeze({
     BAD_CODE:       'bad_code',         // unknown, used or expired one-time code
     SUSPENDED:      'suspended',        // do not retry (§4.2)
     VERSION:        'version',          // this Pi is too old for the relay
-    DISPLACED:      'displaced',        // another connection claimed the house (D20)
+    DISPLACED:      'displaced',        // another connection claimed the server (D20)
     BAD_MESSAGE:    'bad_message',
     RATE_LIMITED:   'rate_limited',
 });
@@ -418,8 +418,8 @@ export function decodeProxyV2(buffer) {
 // fragments are joined first and the handshake message read from the join.
 //
 // ⚠ Encrypted Client Hello would hide the real name in an encrypted extension;
-// the outer SNI is then a public name. We never publish ECH for a house (§2.5),
-// so what is read here is the house.
+// the outer SNI is then a public name. We never publish ECH for a server (§2.5),
+// so what is read here is the server.
 
 const _TLS_HANDSHAKE   = 0x16;
 const _HS_CLIENT_HELLO = 0x01;

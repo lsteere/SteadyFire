@@ -202,7 +202,7 @@ export function systemConfigHandlers(app) {
         // ★★ IT ANSWERS; IT NEVER APPLIES. The client puts the result in the
         // draft beside the coordinates and still waits for Save. Deriving the
         // zone silently whenever coordinates move would re-time every Do, curve
-        // and Allow window in the house AND restart the server, because a zone
+        // and Allow window on the server AND restart the server, because a zone
         // change is restart-class (Config.write). A coordinate nudge must not be
         // able to do that.
         //

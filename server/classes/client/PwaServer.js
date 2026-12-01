@@ -126,7 +126,7 @@ export class PwaServer extends SocketHub {
      * item 1): the SAME files, headers and WebSocket hub as the port above, so
      * a phone away from home gets exactly the app it gets at home.
      *
-     * It binds no port. RemoteAccess ends each visitor's TLS with the house's
+     * It binds no port. RemoteAccess ends each visitor's TLS with the server's
      * certificate and emits the decrypted socket here, which is why this is a
      * plain http.Server — and why the socket a request arrives on carries the
      * tunnel's marks (`via_tunnel`, `proxied_address`) for SocketHub to read.
@@ -228,7 +228,7 @@ const _POLICY_HOST = /^[a-z0-9.-]+(:\d{1,5})?$/i;
  *                        carries one today, but one that did would lose it
  *                        silently. No foreign source: the font is bundled
  *                        (client/src/fonts/), so a phone contacts nothing
- *                        but the house.
+ *                        but the server.
  *   media-src blob:    — the New Sound sheet plays a recording before it is
  *                        saved, from an object URL in the page's own memory.
  *                        Without it, default-src refuses it, and the sheet's ▶
@@ -240,7 +240,7 @@ const _POLICY_HOST = /^[a-z0-9.-]+(:\d{1,5})?$/i;
  *                        HOLD-to-fire tile is exactly what clickjacking aims at.
  *                        X-Frame-Options says the same to older browsers.
  *   nosniff            — a file is only ever what its extension says.
- *   no-referrer        — the house's address never leaves in a Referer header.
+ *   no-referrer        — the server's address never leaves in a Referer header.
  *   HSTS               — HTTPS only (a header sent over plain HTTP is ignored);
  *                        no includeSubDomains/preload, which would bind every
  *                        name under the domain (spec §13).

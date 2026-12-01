@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// remoteHandoff.js — signed in at home → the house's remote address, signed in
+// remoteHandoff.js — signed in at home → the server's remote address, signed in
 // ============================================================================
 // design/Remote_Access_Design.md §4.4. Both halves of the trip:
 //   openRemote(send)    — on the home address: ask for a one-time link, go there

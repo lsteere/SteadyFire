@@ -16,7 +16,7 @@
 //
 //   • an override says DON'T FIGHT THE USER — it suppresses watches, routines
 //     and modes, and deliberately exempts the person standing there.
-//   • an interlock says THE HOUSE CANNOT DO THAT YET — and exempts nobody. A
+//   • an interlock says THE SERVER CANNOT DO THAT YET — and exempts nobody. A
 //     card tap, a routine, a mode and an AI command are all refused alike,
 //     because "I tapped it" is not evidence that the door is shut.
 //

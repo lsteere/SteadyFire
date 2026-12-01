@@ -545,7 +545,7 @@ export function nodeHandlers(app) {
         },
 
         // ====================================================================
-        // MESH PATH — the hops a mesh device's traffic takes to the house
+        // MESH PATH — the hops a mesh device's traffic takes to the server
         // ====================================================================
         // The latest walk's path, each end named. `refresh` walks the mesh now
         // instead — the same walk the poller takes, so it is recorded too. A

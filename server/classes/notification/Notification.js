@@ -385,8 +385,8 @@ export class Notification {
      * email, so ONE check at the top of the fire covered every channel. A Tell
      * Someone step sounds its speaker as a Play COMMAND instead
      * (Routine._announceOnSpeaker), which reaches a device rather than a person
-     * and so never passes through notify() — leaving the loudest channel in the
-     * house as the only one with no repeat gate. A flapping subsystem collapsed
+     * and so never passes through notify() — leaving the loudest channel on the
+     * server as the only one with no repeat gate. A flapping subsystem collapsed
      * to one email and spoke every single cycle, which inverts what the gate is
      * for. Routine asks this directly rather than growing its own copy of it.
      *
@@ -434,7 +434,7 @@ export class Notification {
      * situation in the codebase — HealthMonitor's subsystem transitions,
      * SyncService's offline/online, Server's faults — arrives through
      * fireOffline / fireSubsystem / fireFault, and all three funnel through
-     * HERE. So the alert subsystem stops being the thing the house tells its
+     * HERE. So the alert subsystem stops being the thing the server tells its
      * news to at exactly one function, and the four callers change not at all.
      *
      * ⚠ event_type STAYS 'system', and it is load-bearing three times over:
@@ -461,7 +461,7 @@ export class Notification {
      * the fault text Server.js passes in here. Migration 2039 moved every
      * routine's sentence onto its step and blanked message_template, so the old
      * unconditional write would have replaced this caller's text with the
-     * routine's NAME — the loudest thing the house says, reporting its own title.
+     * routine's NAME — the loudest thing the server says, reporting its own title.
      *
      * @param {string} key
      * @param {object} [context]
@@ -516,7 +516,7 @@ export class Notification {
 
     /**
      * Fire an offline / recovered alert for a node according to the SEVERITY of
-     * it being offline, and the house routing policy in config.json.
+     * it being offline, and the server's routing policy in config.json.
      *
      * ★ ONE OUTAGE IS ONE PIECE OF NEWS. A hub, a switch or a WiFi radio going
      * down takes every device behind it with it, and the callers detect that one
@@ -705,7 +705,7 @@ export class Notification {
      * (2026-09-19). The question asked of each was the contract above: does
      * anything ELSE report this, and does a retry or debounce already cover it?
      *
-     *   Server.js uncaughtException  the house is about to lose its server
+     *   Server.js uncaughtException  the server is about to go down
      *   _deliverEmail                mail is configured and being refused
      *   LocalAdapter.sendClusterCommand     a present speaker was told to sound and could not
      *
@@ -740,7 +740,7 @@ export class Notification {
         // just failed — which fails, which raises a fault. The delivery call
         // sites below each key on a state TRANSITION, which already closes their
         // own version of this; the guard is here because the next call site
-        // might not, and a loop in the notification stack takes the house's
+        // might not, and a loop in the notification stack takes the server's
         // ability to report anything with it.
         //
         // An unrelated fault arriving inside this window is dropped rather than
@@ -1147,7 +1147,7 @@ export class Notification {
      * step names — a step pointing at a real speaker is configured even on a box
      * whose default output is unset — so the caller that knows the step passes it
      * in. It defaults to true in the rule for exactly that reason: a reader with
-     * no step in hand must not be told the house has no speakers.
+     * no step in hand must not be told the server has no speakers.
      */
     channelFacts(Overrides_ = {}) {
         return {
@@ -1473,7 +1473,7 @@ export class Notification {
      *
      * ⚠ AN AGENT IS NOT A RECIPIENT. `ai-agent@local` is a routable-looking
      * string on an account that is a service identity, and mailing the thing that
-     * edits the house is not an audience. The editor already excludes the `ai`
+     * edits the server is not an audience. The editor already excludes the `ai`
      * role when it builds its list; before 2043 the server excluded it only by
      * accident — the agent happened to have no channel row — so the rule is
      * stated here now rather than left to a coincidence that has been removed.
@@ -1486,7 +1486,7 @@ export class Notification {
     }
 
     /**
-     * Collect all user_ids the house can mail.
+     * Collect all user_ids the server can mail.
      */
     _getAllEmailUsers() {
         return [...this.USERS.keys()].filter(id => this.emailAddressOf(id));
@@ -1502,7 +1502,7 @@ export class Notification {
      * list on the way in (see normalizeAudience) so it cannot arrive here beside
      * a name it contradicts.
      *
-     * ⚠ EVERY ARM ASKS emailAddressOf, AND ONLY IT. A user the house cannot mail
+     * ⚠ EVERY ARM ASKS emailAddressOf, AND ONLY IT. A user the server cannot mail
      * is not a recipient however they were named — by role, by name, or by
      * Everyone — and one predicate for all three is what stops the picker and the
      * resolver disagreeing about who exists.
@@ -1727,7 +1727,7 @@ export class Notification {
      * Persist an in-app notification and broadcast it to connected clients.
      *
      * ⚠ NO user_id PARAMETER, ON PURPOSE — see _sendAppNotification. The inbox
-     * is one shared board; the row belongs to the house, so `notification_log
+     * is one shared board; the row belongs to the server, so `notification_log
      * .user_id` stays NULL here. It is the EMAIL path that fills that column,
      * because email is the channel that genuinely addresses one person.
      */

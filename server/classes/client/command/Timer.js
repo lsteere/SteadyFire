@@ -138,7 +138,7 @@ export function timerHandlers(app) {
             //         freshly-started server). This is what makes recent charts
             //         populate at all.
             //         ★ Raw keeps only config.retention_days.telemetry days, which
-            //         the house can set below the 14-day span that picks 'hour'.
+            //         the server can set below the 14-day span that picks 'hour'.
             //         Hours older than that come from the rollup instead — every
             //         one was rolled before it was pruned, so the chart has no
             //         hole. The split is the first WHOLE hour raw still holds.

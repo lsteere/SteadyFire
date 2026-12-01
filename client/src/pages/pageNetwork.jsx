@@ -229,7 +229,7 @@ function NetworkView({ Network, filters, onSelectFilter, devices, onOpenCid, t }
     const [filterOpen, setFilterOpen] = useState(false);
     const connectionLabel = c => (c ? t(`matter.connection_${c}`) : t('network.connection_unknown'));
 
-    // Offered for what this house actually has.
+    // Offered for what this server actually has.
     const Devices_ = Network.nodes.filter(N => !N.infra);
     const connections = [...new Set(Devices_.map(N => N.connection))]
         .sort((a, b) => CONNECTION_ORDER.indexOf(a) - CONNECTION_ORDER.indexOf(b));

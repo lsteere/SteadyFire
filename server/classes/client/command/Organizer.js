@@ -12,7 +12,7 @@ import { dateProblem, NOTICE_DAYS, DEFAULT_HOUSE_NOTICE_DAYS } from '../../../..
 // this is the sync + per-entry share backend
 // ============================================================================
 
-// Every house date a person sees: the house's own special dates and the
+// Every house date a person sees: the server's own special dates and the
 // holidays of every set switched on. Sets overlap (New Year's Day is in more
 // than one), and a date that falls on the same day under the same name is ONE
 // line on the Organizer, the first one the calendar lists.
@@ -685,7 +685,7 @@ export function organizerHandlers(app) {
                 const user_id = actingUserId(params, user);
                 const { limit, offset } = _page(params, 50, 200);
                 // The kind and who can see it are asked IN the query, so the
-                // page is this person's newest of that kind — not the house's
+                // page is this person's newest of that kind — not the server's
                 // newest of every kind, filtered afterwards.
                 const vis  = _visibleWhere('e', user_id);
                 const rows = await app.Database.all(
@@ -791,7 +791,7 @@ export function organizerHandlers(app) {
         // ── Dates: a person's notices (design/Dates_Design.md §3.2, §6) ──────────
         // A row is a choice this person made: how early a house date or a date
         // shared with them reaches Coming Up, or — a house date only — that it is
-        // hidden. `house` is EVERY date the house offers (the house's own special
+        // hidden. `house` is EVERY date the server offers (the server's own special
         // dates and the holidays of every set switched on), with the fields its
         // rule reads so the phone can resolve its day offline
         // (shared/DateRules.js). A house date with no row is on Coming Up on the
@@ -812,7 +812,7 @@ export function organizerHandlers(app) {
 
         // Set one notice, clear it (notice_days: null — back to the default), or
         // hide a house date (hidden: true, which keeps the notice it had). A
-        // special date may be any one the house offers; a date entry must be one
+        // special date may be any one the server offers; a date entry must be one
         // shared WITH the caller — the owner's notice lives on the entry itself,
         // and a shared date cannot be hidden.
         [COMMANDS.ORGANIZER_SET_DATE_NOTICE]: async (params, user) => {

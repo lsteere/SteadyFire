@@ -310,7 +310,7 @@ export default function HomePage({
     );
     const showHighPriority = !!settings?.home_high_priority && organizer.highPriority.length > 0;
     // Coming Up (design/Dates_Design.md D5): only while something is in it.
-    // Now is the HOUSE's now (D13); the card redraws at the next moment a line
+    // Now is the SERVER's now (D13); the card redraws at the next moment a line
     // changes tint or words, and at midnight.
     const now        = houseNow(settings);
     const today      = now.slice(0, 10);
@@ -660,7 +660,7 @@ export default function HomePage({
     // gates the System Monitor page — Home's copy shows nobody anything the page
     // would not.
     // Polled HERE rather than inside the strip because the rollup needs it even
-    // when the strip is hidden: infrastructure is part of "how is the house",
+    // when the strip is hidden: infrastructure is part of "how is the server",
     // and a dead border router leaving every Thread device dark must not leave
     // the home badge reading nominal. The strip receives the rows as a prop, so
     // there is still only one poll.
@@ -817,7 +817,7 @@ export default function HomePage({
                     </div>
 
                     {/* Every card here is live state; old, it would claim the
-                        house is in trouble (or is fine) as of now. */}
+                        server is in trouble (or is fine) as of now. */}
                     {stale ? (
                         <div className="card"><NeedsServer /></div>
                     ) : (<>

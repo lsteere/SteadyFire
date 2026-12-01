@@ -93,7 +93,7 @@ function rangeSig(name, measures, unit, settle, description, bands) {
 // One decimal is as fine as a band edge is ever written.
 const round1 = v => String(+v.toFixed(1));
 
-// Every kind of reading a Range can measure: the house's readings, plus each
+// Every kind of reading a Range can measure: the server's readings, plus each
 // calculated kind, so a Range can be made before the reading that will use it.
 function measureChoices(devices, t) {
     const out = measuresOptions(devices, t);

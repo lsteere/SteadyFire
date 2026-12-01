@@ -10,7 +10,7 @@
 // ★ THIS REPLACED A CARD ON EVERY DEVICE PAGE, and the reason is worth keeping:
 // nobody opens a working lock's page. Firmware is the one device fact a person
 // has no prompt to go looking for, so a surface that waits to be visited is a
-// surface that never reports. It is a maintenance question about the house, and
+// surface that never reports. It is a maintenance question about the server, and
 // it belongs where the other house-level maintenance questions are answered.
 //
 // The list is NOT fetched here. It rides the SYSTEM_STATUS poll the Monitor

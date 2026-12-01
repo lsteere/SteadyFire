@@ -14,7 +14,7 @@
 // otbr-agent (the matter.js store, 2026-11-13), then a THREAD inside
 // pipewire-pulse (the server's own lock, prd, 2026-11-16). kill(id, 0)
 // succeeds on a thread id, and /proc/<id>/cmdline of a thread reads as its
-// owner, so neither tells a server from a stranger. Each time the house
+// owner, so neither tells a server from a stranger. Each time the server
 // stayed down until somebody deleted the file by hand.
 //
 // ONE rule, for both locks: a lock can be held only by a live PROCESS (not

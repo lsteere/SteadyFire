@@ -20,7 +20,7 @@
 //
 // Optional `undo`: a completed left/right swipe does NOT fire immediately.
 // Instead it enters a `pending` state and arms a timer that fires the action
-// after the house's cancel window (config.swipe_cancel_seconds, read from
+// after the server's cancel window (config.swipe_cancel_seconds, read from
 // settings — no caller supplies a number); callers render an UndoBar and call
 // cancel() to abort. Callers that omit `undo` keep firing instantly.
 //   ★ The timer fires the handler of the LATEST render, not the one captured
@@ -53,7 +53,7 @@
 // behaves exactly as the transient left/right swipe above.
 //
 // Hold to arm (ON by default). A row does not slide the moment a finger
-// touches it: the press must sit still for the house's swipe hold first
+// touches it: the press must sit still for the server's swipe hold first
 // (config.swipe_hold_ms, System Settings › User Interface), at which point
 // the row ARMS — it ticks the haptic, rings itself with `.swipe-armed`, and only
 // then does dragging move it. This is what keeps a thumb travelling down a list
@@ -63,7 +63,7 @@
 // the hold does not arm it either. Arming claims the press, so releasing without
 // sliding does nothing rather than reading as a tap; and the slide is measured
 // from where the finger sits AT the arm, not where it first landed.
-// Pass `holdMs` to override the house's delay; `holdMs: 0` opts out and gets
+// Pass `holdMs` to override the server's delay; `holdMs: 0` opts out and gets
 // the old touch-and-slide behaviour. Nothing does now — Notes did, until it
 // took the hold like everywhere else (2026-10-29).
 //
