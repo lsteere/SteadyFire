@@ -11,7 +11,9 @@ val keystore: String? = System.getenv("HELPER_KEYSTORE_FILE")
 
 android {
     namespace = "net.steadyfire.helper"
-    compileSdk = 36
+    // What it is compiled against, which OkHttp decides. targetSdk is the one that
+    // changes how the app behaves: 37 asks for the local network permission.
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "net.steadyfire.helper"
