@@ -480,18 +480,23 @@ export class Event {
      * Answering yes spends it: the next reading passes.
      */
     _isFirstReadingAfterReboot(node_cid, target_cid) {
+        if (!this.isSettlingAfterReboot(node_cid)) return false;
+        const { heard } = this._rebootedNodes.get(node_cid);
+        if (heard.has(target_cid)) return false;
+        heard.add(target_cid);
+        return true;
+    }
+
+    /** Did this device restart so recently that its values may be placeholders? */
+    isSettlingAfterReboot(node_cid) {
         const Reboot = this._rebootedNodes.get(node_cid);
         if (!Reboot) return false;
 
         const secs   = Number(this.app.config?.reboot_settle_seconds);
         const settle = Number.isFinite(secs) && secs >= 0 ? secs : REBOOT_SETTLE_SECONDS_DEFAULT;
-        if (Date.now() - Reboot.at > settle * 1000) {
-            this._rebootedNodes.delete(node_cid);
-            return false;
-        }
-        if (Reboot.heard.has(target_cid)) return false;
-        Reboot.heard.add(target_cid);
-        return true;
+        if (Date.now() - Reboot.at <= settle * 1000) return true;
+        this._rebootedNodes.delete(node_cid);
+        return false;
     }
 
     // ========================================================================

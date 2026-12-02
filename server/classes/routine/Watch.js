@@ -554,15 +554,17 @@ export class Watch {
      * log — a time that passed while nobody was looking fires once, late.
      *
      * @param {string|null} [node_cid]
+     * @param {boolean} [opts.keep]  leave a stay already being timed as it is —
+     *        a device read again with nothing having gone offline
      */
-    async refreshHeld(node_cid = null) {
+    async refreshHeld(node_cid = null, { keep = false } = {}) {
         for (const { watch, sources } of await this._watchesWithSource('held_seconds > 0')) {
             for (const source of sources) {
                 if (!this._isHeld(source)) continue;
                 for (const member_cid of this._readingsOf(source)) {
                     if (node_cid && nodeCidOf(member_cid) !== node_cid) continue;
                     try {
-                        this._dropHeld(`${source.source_cid}|${member_cid}`);
+                        if (!keep) this._dropHeld(`${source.source_cid}|${member_cid}`);
                         await this.app.StateClock?.establish(member_cid);
                         await this._armHeld(watch, source, member_cid, { recover: true });
                     } catch (err) {

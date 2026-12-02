@@ -129,17 +129,35 @@ export class Range {
      * whose value has not moved sends nothing.
      */
     async refreshNode(node_cid) {
-        for (const value_cid of this._readings()) {
-            if (nodeCidOf(value_cid) !== node_cid) continue;
+        for (const value_cid of this._readingsOn(node_cid)) {
             const State_ = this.STATE.get(value_cid);
             if (State_) this.STATE.set(value_cid, { ...State_, machine: null });
-            // Called from the sync path: one reading's trouble must not stop it.
-            try {
-                await this._establish(value_cid, { silent: true });
-                await this.App.Watch?.resumeReminders(value_cid);
-            } catch (error) {
-                log(this.App, 'ERROR', 'Range', `Could not re-establish ${value_cid}`, error);
-            }
+            await this._reestablish(value_cid);
+        }
+    }
+
+    /**
+     * A node's values were read again with it online throughout. A reading that
+     * lost its band, or never had one (its device came after start()), is put in
+     * it now: a sensor whose value does not move never would be. One with a band
+     * takes the value as it would a report — not while its device is fresh from
+     * a restart, when the value may be a placeholder (Event.onNodeRebooted).
+     */
+    async nodeSynced(node_cid) {
+        const settling = !!this.App.Event?.isSettlingAfterReboot(node_cid);
+        for (const value_cid of this._readingsOn(node_cid)) {
+            if (!this.STATE.get(value_cid)?.machine) await this._reestablish(value_cid);
+            else if (!settling) this.onValue(value_cid);
+        }
+    }
+
+    /** Called from the sync path: one reading's trouble must not stop it. */
+    async _reestablish(value_cid) {
+        try {
+            await this._establish(value_cid, { silent: true });
+            await this.App.Watch?.resumeReminders(value_cid);
+        } catch (error) {
+            log(this.App, 'ERROR', 'Range', `Could not re-establish ${value_cid}`, error);
         }
     }
 
@@ -173,6 +191,12 @@ export class Range {
     /** Every reading that wears a Range, its own or a group's. */
     _readings() {
         return [...new Set([...[...this.ATTACH.keys()].filter(v => !this._isGroup(v)), ...this.INHERIT.keys()])];
+    }
+
+    /** Those a node reports, or feeds — a calculated reading has no node of its own. */
+    _readingsOn(node_cid) {
+        return this._readings().filter(value_cid =>
+            [value_cid, ...(this.App.Calc?.inputsOf(value_cid) ?? [])].some(cid => nodeCidOf(cid) === node_cid));
     }
 
     _wears(value_cid) {

@@ -86,16 +86,62 @@ export class DeviceService {
     }
 
     /**
-     * Remove all index entries that belong to a specific fabric.
-     * Called by SyncService before a full sync for one adapter so that
-     * other adapters' nodes/endpoints/clusters are not disturbed.
-     * @param {string} fabric_cid - e.g. "matter.12345"
+     * What every attribute on a node reads now: cluster_cid → (attribute_id →
+     * value). Taken before a rebuild reads the adapter, so replaceStructure can
+     * tell which attributes changed while it was reading.
+     * @param {string} node_cid
      */
-    clearIndexByFabric(fabric_cid) {
+    attributeValues(node_cid) {
+        return new Map(Object.values(this.CLUSTERS)
+            .filter(Cluster => Cluster.cluster_cid.startsWith(node_cid + '.'))
+            .map(Cluster => [Cluster.cluster_cid, new Map(Cluster.Attributes)]));
+    }
+
+    /**
+     * Put a node's rebuilt endpoints and clusters in the index, in place of the
+     * ones it had.
+     *
+     * ★★ ONE SYNCHRONOUS STEP: nobody may ever find a known node without its
+     * values. Emptying the index and then refilling it let a Range read "no
+     * value" at boot, and the reading stayed in no band until it next moved.
+     *
+     * ★ A change reported while the rebuild was reading is NEWER than what it
+     * read, and is kept.
+     *
+     * @param {string}     node_cid
+     * @param {Endpoint[]} Endpoints
+     * @param {Cluster[]}  Clusters
+     * @param {Map}        Before - attributeValues(), from before the reads
+     */
+    replaceStructure(node_cid, Endpoints, Clusters, Before) {
+        for (const Cluster of Clusters) {
+            const Old    = this.CLUSTERS[Cluster.cluster_cid];
+            const values = Before.get(Cluster.cluster_cid);
+            if (!Old || !values) continue;
+            for (const attribute_id of Old.getAttributeIds()) {
+                if (Old.getAttribute(attribute_id) !== values.get(attribute_id)) Cluster.copyAttribute(attribute_id, Old);
+            }
+        }
+        this.removeClustersByNode(node_cid);
+        this.removeEndpointsByNode(node_cid);
+        for (const Endpoint of Endpoints) this.indexEndpoint(Endpoint);
+        for (const Cluster of Clusters)   this.indexCluster(Cluster);
+    }
+
+    /**
+     * Remove the index entries of every node of a fabric that its adapter no
+     * longer lists. Called by SyncService at the start of a full sync; a listed
+     * node keeps its entries until its own rebuild replaces them.
+     * @param {string}      fabric_cid - e.g. "matter.12345"
+     * @param {Set<string>} listed     - node_cids the adapter lists
+     */
+    clearUnlisted(fabric_cid, listed) {
         const prefix = fabric_cid + '.';
-        for (const key of Object.keys(this.NODES))     { if (key.startsWith(prefix)) delete this.NODES[key];     }
-        for (const key of Object.keys(this.ENDPOINTS)) { if (key.startsWith(prefix)) delete this.ENDPOINTS[key]; }
-        for (const key of Object.keys(this.CLUSTERS))  { if (key.startsWith(prefix)) delete this.CLUSTERS[key];  }
+        for (const index of [this.NODES, this.ENDPOINTS, this.CLUSTERS]) {
+            for (const cid of Object.keys(index)) {
+                if (cid.startsWith(prefix) && !listed.has(nodeCidOf(cid))) delete index[cid];
+            }
+        }
     }
 
     /**
@@ -636,15 +682,13 @@ export class DeviceService {
         if (!Cluster) {
             const { node_cid, protocol } = parseId(cluster_cid);
             const is_restoring = this.app.SyncService?.isRestoringNode(node_cid);
-            // A full sync CLEARS this fabric's index entries before refilling
-            // them node by node, and the node ROW still reads ONLINE throughout
-            // — clearing the index does not touch the table. A protocol that
-            // keeps reporting during our boot (YoLink does, continuously) lands
-            // here for a node the rebuild has not reached yet. That is the
-            // documented window `ensureNodeIndexed` exists for, not a fault,
-            // and it is the fourth benign case: the other three below describe a
-            // node we are not expecting to be indexed, and this one describes an
-            // index we are in the middle of rebuilding.
+            // A boot's full sync fills the index node by node, and the node ROW
+            // still reads ONLINE throughout. A protocol that keeps reporting
+            // during our boot (YoLink does, continuously) lands here for a node
+            // the sync has not reached yet. That is the documented window
+            // `ensureNodeIndexed` exists for, not a fault, and it is the fourth
+            // benign case: the other three below describe a node we are not
+            // expecting to be indexed, and this one an index still filling.
             const is_resyncing = this.app.SyncService?.isSyncingProtocol(protocol);
             const node_row = await this.app.Database.get(
                 `SELECT status FROM node WHERE node_cid = ?`, [node_cid]

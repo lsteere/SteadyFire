@@ -9,7 +9,7 @@
 // is one call: syncService.syncAdapter(this.zigbee).
 //
 // Sync paths:
-//   Full sync:        syncAdapter() — clears and rebuilds the entire index.
+//   Full sync:        syncAdapter() — rebuilds every node of one fabric.
 //                     Called on startup and manual sync requests.
 //   Incremental sync: syncNodeById() — adds/updates one node without disturbing
 //                     other nodes already in the index.
@@ -20,7 +20,7 @@
 //     _syncNodes(Adapter)
 //       _syncNode(Adapter, node_info)
 //         _syncEndpoints(Adapter, node)
-//           _syncClusters(Adapter, node_id, endpoint_id) → returns cluster_ids[]
+//           _buildClusters(Adapter, Node, endpoint_id) → Cluster[]
 //
 // Removal:
 //   removeNode() — hard-deletes from the database, cascades broken flags to
@@ -146,10 +146,8 @@ export class SyncService {
         // events (node_added + endpoint_added × N) back-to-back for newly
         // commissioned nodes. Each event fires syncNodeById fire-and-forget
         // from the protocol adapter's dispatchEvent. Without a lock these would
-        // run concurrently and race on the DeviceService cluster index — each
-        // sync wipes the index before rebuilding, so a later sync can blow away
-        // an earlier sync's resolved attribute state mid-flight (lost hot_value
-        // is the symptom that surfaced this bug).
+        // run concurrently and race on the DeviceService cluster index, an
+        // older read replacing a newer one.
         //
         // Maps node_id (number) → currently-running sync promise. The next call
         // chains onto the existing promise via .then() so syncs on the same
@@ -180,11 +178,15 @@ export class SyncService {
         // nothing. Stale data must never overwrite fresh.
         this._lastApplied = new Map();
 
-        // Protocols whose FULL sync is in flight right now. A full sync clears a
-        // fabric's index entries before refilling them, so anything that reads
-        // the index as a whole — AutoName's name sweep is the one — has to wait.
+        // Protocols whose FULL sync is in flight right now. A boot's fills the
+        // fabric's index node by node, so anything that reads the index as a
+        // whole — AutoName's name sweep is the one — has to wait.
         // A Set rather than a flag because two adapters can be syncing at once.
         this._fullSyncs = new Set();
+
+        // Whether the Ranges and the timed states are running (startTimed). Until
+        // then a sync leaves them alone: startTimed covers every node indexed.
+        this._timed_started = false;
     }
 
     /** True while any adapter's full sync is rebuilding the device index. */
@@ -744,9 +746,8 @@ export class SyncService {
         `, [`${Adapter.Fabric.fabric_cid}.%`]);
         const tracked_nodes = new Map(db_rows.map(r => [r.node_cid, r.status]));
 
-        // Clear only this adapter's entries from the index — not the whole index —
-        // so other adapters' nodes are not disturbed on reconnect.
-        this.App.DeviceService.clearIndexByFabric(Adapter.Fabric.fabric_cid);
+        this.App.DeviceService.clearUnlisted(Adapter.Fabric.fabric_cid, new Set(node_list.map(
+            Node_Info => buildId(Adapter.protocol, Adapter.Fabric.fabric_id, Node_Info.node_id))));
 
         for (const Node_Info of node_list) {
             const node_cid = buildId(Adapter.protocol, Adapter.Fabric.fabric_id, Node_Info.node_id);
@@ -928,8 +929,8 @@ export class SyncService {
      * Sync a single node from a node_info object (already fetched from adapter).
      * Handles both full-sync and incremental-sync paths.
      *
-     * For incremental sync, stale index entries for this node are removed
-     * before re-indexing so they don't linger if endpoints changed.
+     * The node's endpoints and clusters replace the ones it had in one step
+     * (DeviceService.replaceStructure), so none lingers and none goes missing.
      *
      * If the adapter reports the node as not available, the node is handed to
      * the verification queue rather than declared offline on the spot, and the
@@ -1024,17 +1025,13 @@ export class SyncService {
             }
 
             if (endpoint_list.length > 0) {
-                // Same stale-entry cleanup as the online path so an incremental
-                // re-sync of an offline node can't leave orphaned index entries.
-                this.App.DeviceService.removeClustersByNode(Node.node_cid);
-                this.App.DeviceService.removeEndpointsByNode(Node.node_cid);
-                this.App.DeviceService.removeNode(Node.node_cid);
                 this.App.DeviceService.indexNode(Node);
                 await this._syncEndpoints(Adapter, Node, endpoint_list);
             } else {
                 this.App.DeviceService.indexNode(Node);
                 await this._indexEndpointsFromDatabase(Node);
             }
+            await this._nodeSynced(Node);
             return;
         }
 
@@ -1054,18 +1051,12 @@ export class SyncService {
 
         // Mark restoring for the whole index-rebuild window. @matter/main can push
         // attribute_updated events the moment start_listening completes — if one
-        // lands while CLUSTERS is half-empty, DeviceService.processAttributeChange
+        // lands before a new node is indexed, DeviceService.processAttributeChange
         // uses this flag to log DEBUG instead of ERROR (which would fire the
         // system error alert on every boot).
         this._restoringNodes.add(Node.node_cid);
 
         try {
-            // Remove stale index entries for this node before re-indexing
-            // (handles incremental updates where endpoints may have changed)
-            this.App.DeviceService.removeClustersByNode(Node.node_cid);
-            this.App.DeviceService.removeEndpointsByNode(Node.node_cid);
-            this.App.DeviceService.removeNode(Node.node_cid);
-
             // Add to flat node index
             this.App.DeviceService.indexNode(Node);
 
@@ -1098,6 +1089,8 @@ export class SyncService {
                 // the refetch, so its bands come back with them.
                 await this._refreshTimedNode(Node.node_cid);
                 this.App.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, {});
+            } else {
+                await this._nodeSynced(Node);
             }
 
             // A node that has just appeared for the first time may be a device
@@ -1265,9 +1258,8 @@ export class SyncService {
     /**
      * Guarantee a node is present in the DeviceService index, hydrating it
      * (plus its endpoints) from the database when missing. The offline/restore
-     * handlers can fire while the index is empty or partial — during the boot
-     * full-sync window (clearIndexByFabric has run, re-indexing hasn't) — and
-     * everything downstream that renders a user-facing name (cidName, scrubCids)
+     * handlers can fire while the index is empty or partial — while the boot
+     * full sync is still filling it — and everything downstream that renders a user-facing name (cidName, scrubCids)
      * resolves through the index. Without this, those alerts show the raw cid.
      *
      * ★ PUBLIC because the index is a cache of what the adapter currently
@@ -1275,7 +1267,7 @@ export class SyncService {
      * asking "which node is this?" has to be able to fall back to the table.
      * NODE_REMOVE is the second such caller, and its case is not a transient
      * window but a permanent one: a node the adapter has stopped listing is
-     * dropped by clearIndexByFabric on every later sync and never re-indexed,
+     * dropped by clearUnlisted on every later sync and never re-indexed,
      * because _syncNodes only hydrates leftovers whose row still reads ONLINE.
      * Without this the one device that most needs removing is the one the
      * remove command cannot name.
@@ -1392,9 +1384,42 @@ export class SyncService {
      * nothing, offline — and the Ranges and timed Whens are worked out again.
      */
     async _refreshTimedNode(node_cid) {
+        if (!this._timed_started) return;
         await this.App.StateClock?.refreshNode(node_cid);
         await this.App.Range?.refreshNode(node_cid);
         await this.App.Watch?.refreshHeld(node_cid);
+    }
+
+    /**
+     * A node was read again without having been offline. Whatever has no band
+     * or no start time — its device came after boot, or the reading was missed
+     * — gets one now; what is already running is left running.
+     */
+    async _nodeSynced(Node) {
+        if (!this._timed_started || Node.status !== 1) return;
+        try {
+            await this.App.StateClock?.nodeSynced(Node.node_cid);
+            await this.App.Range?.nodeSynced(Node.node_cid);
+            await this.App.Watch?.refreshHeld(Node.node_cid, { keep: true });
+        } catch (error) {
+            log(this.App, 'ERROR', 'SyncService._nodeSynced',
+                `Ranges and timed states could not be refreshed for ${Node.node_cid}`, error);
+        }
+    }
+
+    /**
+     * Boot, once the index holds current values: since when each service has
+     * been in its state, every reading wearing a Range put in its band
+     * (silently — the server started, nothing changed), and every When that
+     * waits on how long a state lasts timed from the log — one whose time
+     * passed while the server was down fires once.
+     */
+    async startTimed() {
+        // First, so a node synced from here on is not missed by both.
+        this._timed_started = true;
+        await this.App.StateClock.start();
+        await this.App.Range.start();
+        await this.App.Watch.refreshHeld();
     }
 
     async _handleNodeOffline(node_cid) {
@@ -1471,6 +1496,10 @@ export class SyncService {
     // walked the sync cache twice and logged every endpoint's type resolution
     // twice for one sync.
     async _syncEndpoints(Adapter, Node, Endpoint_List = null) {
+        const Before    = this.App.DeviceService.attributeValues(Node.node_cid);
+        const Endpoints = [];
+        const Clusters  = [];
+
         Endpoint_List ??= await Adapter.getEndpointList(Node.node_id);
 
         // Detect whether this node is a bridge — an Aggregator endpoint says so.
@@ -1492,11 +1521,11 @@ export class SyncService {
 
             const endpoint_type_id = Ep_Info.endpoint_type_id;
 
-            // Sync clusters for every endpoint — including root endpoint 0
+            // Build clusters for every endpoint — including root endpoint 0
             // which holds node-level attributes (WiFi RSSI etc.)
             // Pass endpoint_type_id so ValueResolver can select the correct
             // adapter row even before the endpoint is indexed into DeviceService.
-            await this._syncClusters(Adapter, Node, Ep_Info.endpoint_id, endpoint_type_id ?? 0);
+            Clusters.push(...await this._buildClusters(Adapter, Node, Ep_Info.endpoint_id, endpoint_type_id ?? 0));
 
             if (endpoint_type_id == null) {
                 log(this.App, 'WARN', 'SyncService', `Endpoint type missing for ${endpoint_cid} — skipped`);
@@ -1519,15 +1548,18 @@ export class SyncService {
             Ep.endpoint_type_name     = Dict_Entry?.name     || Ep.endpoint_type_name;
             Ep.endpoint_type_category = Dict_Entry?.category || Ep.endpoint_type_category;
 
-            // Add to DeviceService flat index — no hierarchy wiring.
             // The endpoint's type is persisted by Device.syncNode() into
             // device_service (runs right after this walk); the endpoint domain
             // object itself is memory-only, like clusters and attributes.
-            this.App.DeviceService.indexEndpoint(Ep);
+            Endpoints.push(Ep);
         }
+
+        this.App.DeviceService.replaceStructure(Node.node_cid, Endpoints, Clusters, Before);
     }
 
-    async _syncClusters(Adapter, Node, endpoint_id, endpoint_type_id = 0) {
+    /** One endpoint's clusters, resolved but not indexed (_syncEndpoints indexes a whole node). */
+    async _buildClusters(Adapter, Node, endpoint_id, endpoint_type_id = 0) {
+        const Clusters     = [];
         const Cluster_List = await Adapter.getClusterList(Node.node_id, endpoint_id);
 
         for (const Cluster_Info of Cluster_List) {
@@ -1572,7 +1604,8 @@ export class SyncService {
                 .filter(row => (feature_map_value & (1 << row.bit_position)) !== 0)
                 .map(row => row.code);
 
-            this.App.DeviceService.indexCluster(Cluster);
+            Clusters.push(Cluster);
         }
+        return Clusters;
     }
 }

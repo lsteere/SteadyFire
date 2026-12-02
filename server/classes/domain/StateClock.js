@@ -67,6 +67,18 @@ export class StateClock {
     }
 
     /**
+     * A node's values were read again with it online throughout: a state no
+     * longer the one timed is forgotten, and any not known is timed from the log.
+     */
+    async nodeSynced(node_cid) {
+        for (const [attribute_cid, Known_] of [...this.SINCE]) {
+            if (nodeCidOf(attribute_cid) !== node_cid) continue;
+            if (this.App.DeviceService?.readState(attribute_cid) !== Known_.state) this.SINCE.delete(attribute_cid);
+        }
+        await this.start(node_cid);
+    }
+
+    /**
      * An attribute changed (DeviceService, as the index takes the new value). A
      * state seen to change begins now; a first report after boot or a return
      * from offline (no old value) is not a change anybody saw — establish

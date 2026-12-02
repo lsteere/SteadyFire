@@ -608,15 +608,8 @@ class AutoServer {
             // a lock is unguarded. Keep this ahead of everything that commands.
             await this.Interlocks.load();
 
-            // Every reading wearing a Range, put in its band now that the index
-            // holds current values. Silent — the server started, nothing changed.
-            // Since when each service has been in its state (its last logged
-            // change), for every When that waits on it.
-            await this.StateClock.start();
-            await this.Range.start();
-            // Every When that waits on how long a state lasts, timed from the
-            // log — one whose time passed while the server was down fires once.
-            await this.Watch.refreshHeld();
+            // Ranges and timed states, now that the index holds current values.
+            await this.SyncService.startTimed();
 
             // Arm the curve follower now that both the device index and each
             // service's curve assignment are loaded — it re-asserts a service's

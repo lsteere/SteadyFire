@@ -109,6 +109,21 @@ export class Cluster {
     }
 
     /**
+     * Take one attribute, every resolved facet of it, from another copy of this
+     * cluster.
+     * @param {number}  attribute_id
+     * @param {Cluster} Other
+     */
+    copyAttribute(attribute_id, Other) {
+        this.applyResolvedValue(attribute_id, {
+            new_value:    Other.getAttribute(attribute_id),
+            display_name: Other.getDisplayName(attribute_id),
+            hot_value:    Other.getHotValue(attribute_id),
+            is_active:    Other.getActiveState(attribute_id),
+        });
+    }
+
+    /**
      * Get the human-readable display string for an attribute.
      * Returns undefined if no display name has been stored.
      * @param {number} attribute_id
