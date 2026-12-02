@@ -117,6 +117,17 @@ const MAX_UNSIGNED_BYTES = 256 * 1024;
 // refused before the name is logged or echoed.
 const MAX_COMMAND_LENGTH = 100;
 
+// A request's id, echoed in every reply to it: the app sends a counter, the MCP
+// bridge a UUID.
+const MAX_ID_LENGTH = 100;
+
+// Bytes of replies a socket may leave unread. Echoed ids piled up without limit
+// for a socket that never read and never signed in: 300 MB sent, 424 MB held
+// (2026-12-02). Signed in, it is room for several of the largest replies (the
+// device catalog, ~2 MB) on a slow phone.
+const MAX_UNSIGNED_BACKLOG = 256 * 1024;
+const MAX_BACKLOG          = 32 * 1024 * 1024;
+
 export class SocketHub {
     /**
      * @param {object} app
@@ -306,7 +317,7 @@ export class SocketHub {
 
         ws.on('pong',    ()     => { ws.isAlive = true; });
         ws.on('message', (data) => { ws.unsigned_bytes = 0; this._onMessage(ws, data); });
-        this._capUnsigned(ws, req?.socket);
+        this._capUnread(ws, req?.socket);
         ws.on('close',   ()     => {
             this._clients.delete(ws);
             this._log(ws, 'INFO', `Disconnected: ${ws.clientId}`);
@@ -319,13 +330,16 @@ export class SocketHub {
     }
 
     /**
-     * Close a socket that piles up an unfinished message before signing in.
-     * Counted on the raw socket, because ws reports a message only once all of
-     * it has been buffered. See MAX_UNSIGNED_BYTES.
+     * Close a socket that piles up what it sends or what it is owed: an
+     * unfinished message before signing in (MAX_UNSIGNED_BYTES), or replies it
+     * does not read (_fellBehind). Counted on the raw socket, because ws reports
+     * a message only once all of it has been buffered — and answers a ping
+     * without reporting it at all.
      */
-    _capUnsigned(ws, socket) {
+    _capUnread(ws, socket) {
         if (!socket) return;
         const count = (chunk) => {
+            if (this._fellBehind(ws)) { socket.off('data', count); return; }
             if (ws.session) { ws.unsigned_bytes = 0; return; }
             ws.unsigned_bytes += chunk.length;
             if (ws.unsigned_bytes <= MAX_UNSIGNED_BYTES) return;
@@ -334,6 +348,16 @@ export class SocketHub {
             ws.terminate();
         };
         socket.on('data', count);
+    }
+
+    /** True when a socket is too far behind on what it is owed; it is closed. See MAX_UNSIGNED_BACKLOG. */
+    _fellBehind(ws) {
+        if (ws.bufferedAmount <= (ws.session ? MAX_BACKLOG : MAX_UNSIGNED_BACKLOG)) return false;
+        if (ws.readyState === ws.OPEN) {
+            this._log(ws, 'WARN', `Closing ${ws.clientId}: it is not reading its replies`);
+        }
+        ws.terminate();
+        return true;
     }
 
     /**
@@ -453,7 +477,8 @@ export class SocketHub {
         const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
         const { id, command, params, token } = isObject(message) ? message : {};
 
-        if (!id || typeof command !== 'string' || !command) {
+        const id_ok = (typeof id === 'string' && id.length <= MAX_ID_LENGTH) || typeof id === 'number';
+        if (!id || !id_ok || typeof command !== 'string' || !command) {
             this._send(ws, buildError(null, ERRORS.INVALID_REQUEST,
                 'Messages must include id and command'));
             return;
@@ -508,7 +533,7 @@ export class SocketHub {
     // ========================================================================
 
     _send(ws, message) {
-        if (ws.readyState === ws.OPEN) {
+        if (ws.readyState === ws.OPEN && !this._fellBehind(ws)) {
             ws.send(JSON.stringify(message));
         }
     }

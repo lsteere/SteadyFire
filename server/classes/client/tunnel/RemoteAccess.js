@@ -395,7 +395,9 @@ export class RemoteAccess {
         const queue = [];
         const waiters = [];
         socket.on('data', (chunk) => {
-            for (const line of framer.push(chunk).lines) {
+            const { lines, error } = framer.push(chunk);
+            if (error) return socket.destroy();
+            for (const line of lines) {
                 const parsed = parseMessage(line);
                 const message = parsed.ok ? parsed.message : null;
                 const waiter = waiters.shift();
@@ -430,7 +432,11 @@ export class RemoteAccess {
         socket.on('data', (chunk) => {
             const { lines, error } = framer.push(chunk);
             if (error) return socket.destroy();
-            for (const line of lines) this._onControlLine(line);
+            for (const line of lines) {
+                // Closed by the line before it: one packet can carry hundreds.
+                if (this._control !== socket || socket.destroyed) return;
+                this._onControlLine(line);
+            }
         });
         socket.on('close', () => this._onControlClosed(socket));
 
@@ -449,6 +455,8 @@ export class RemoteAccess {
 
         switch (message.type) {
             case MESSAGE.WELCOME:
+                // One per connection: each writes config.json and starts a heartbeat watch.
+                if (this._session) return;
                 return this._onWelcome(message).catch(err => log(this.App, 'ERROR', _LABEL, `After connecting: ${err.message}`));
             case MESSAGE.PING:       return this._send(MESSAGE.PONG);
             case MESSAGE.NEED:       return this._dialData();

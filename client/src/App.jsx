@@ -1074,7 +1074,29 @@ export default function App() {
 
     // ---- Login -------------------------------------------------------------
 
+    /**
+     * A new session on a device still holding someone else's: an invite opened
+     * where a person is signed in, a sign-in after theirs was dropped. Theirs
+     * ends first and what it kept here goes, as at sign-out, and the app starts
+     * again as the new person. True when that is under way.
+     */
+    function takesOver(newUser, token) {
+        const before = userRef.current?.user_id;
+        if (!before || before === newUser.user_id) return false;
+        (async () => {
+            await forgetEntries(hasToken() ? send : null, before);
+            if (hasToken()) { try { await send(COMMANDS.USER_LOGOUT, {}, { timeout_ms: 5000 }); } catch { /* already over, or no answer */ } }
+            clearEmail();
+            clearCache();
+            setToken(token);
+            if (newUser.email) saveString('auto_email', newUser.email);
+            window.location.reload();
+        })();
+        return true;
+    }
+
     function handleLogin(loggedInUser, token, siteSettings) {
+        if (takesOver(loggedInUser, token)) return;
         setToken(token);
         setUser(loggedInUser);
         // USER_AUTH only runs on socket connect, and logging in doesn't reconnect
@@ -1111,6 +1133,7 @@ export default function App() {
     }
 
     function handlePasswordSet(loggedInUser, token) {
+        if (takesOver(loggedInUser, token)) return;
         setToken(token);
         setUser(loggedInUser);
         setNeedsPasswordSetup(false);

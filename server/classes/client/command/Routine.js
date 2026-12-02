@@ -534,6 +534,38 @@ async function _stampActionTypes(app, actions) {
     return actions;
 }
 
+// The questions whose answer is one of a list.
+const _CHOICE_INPUTS = new Set(['command', 'option', 'enum']);
+
+/**
+ * Refuse an answer the routine does not offer.
+ *
+ * ★★ WHOEVER MAY RUN A ROUTINE ANSWERS ITS QUESTION, AND NO MORE. The answer can
+ * BE the command, and routine.run needs no device capability — so unchecked it
+ * sent any command the device has, past the is_operable rule cluster.toggle
+ * keeps. Checked against what the app's own picklist offers
+ * (_buildRoutineParam); a question that cannot be described right now cannot be
+ * answered either.
+ */
+async function _requireOfferedValue(app, params) {
+    const refuse = (message) => { throw new CommandError(ERRORS.INVALID_REQUEST, message); };
+    const { value } = params;
+    if (value !== null && !['string', 'number', 'boolean'].includes(typeof value)) {
+        refuse("A routine's answer must be one value");
+    }
+
+    const Param_ = await _buildRoutineParam(app, params.routine_cid);
+    if (!Param_) refuse('What this routine asks for is not available right now');
+    if (value === null) {
+        if (!Param_.is_nullable) refuse('This routine asks for a value — supply one to run it');
+        return;
+    }
+    if (_CHOICE_INPUTS.has(Param_.input_type)
+        && !(Param_.options ?? []).some(O_ => String(O_.value) === String(value))) {
+        refuse('That is not one of the choices this routine offers');
+    }
+}
+
 /**
  * Refuse to run a parameterized routine that was given no value.
  *
@@ -544,9 +576,13 @@ async function _stampActionTypes(app, actions) {
  * that produces an error a person can read.)
  */
 async function _requireParamValue(app, params) {
-    if (params.value !== undefined) return;
+    const asks = hasParam(await loadSteps(app.Database, params.routine_cid));
+    if (params.value !== undefined) {
+        if (asks) await _requireOfferedValue(app, params);
+        return;
+    }
 
-    if (hasParam(await loadSteps(app.Database, params.routine_cid))) {
+    if (asks) {
         throw new CommandError(ERRORS.MISSING_PARAMS,
             'This routine asks for a value — supply one to run it');
     }

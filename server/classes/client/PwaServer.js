@@ -47,6 +47,13 @@ const _MANIFEST_PATH = '/manifest.webmanifest';
 const _TUNNEL_REQUEST_MS = 30_000;
 const _TUNNEL_HTTP_MS    = 5 * 60_000;
 
+// Requests one connection may have waiting for an answer. A browser sends the
+// next only when it has the last; the rest of the number is room for timing.
+const _MAX_UNANSWERED    = 4;
+
+// The built client is a few MB. Past this the kept files are dropped and read again.
+const _FILES_MAX_BYTES   = 64 * 1024 * 1024;
+
 const MIME_TYPES = {
     '.html':        'text/html',
     '.js':          'text/javascript',
@@ -66,6 +73,8 @@ export class PwaServer extends SocketHub {
         this.pwaDir  = config.pwaDir;
         this.tls     = config.tls ?? null;
         this.secure  = false;   // set by start(): whether HTTPS actually came up
+        this._FILES      = new Map();   // file path -> { stamp, data } (a promise of the bytes)
+        this._file_bytes = 0;
     }
 
     // The key and certificate config.tls names, or null for plain HTTP.
@@ -188,7 +197,54 @@ export class PwaServer extends SocketHub {
     // one is where the next gap goes unnoticed. A future HTTP endpoint belongs
     // behind Commands.handle with a token, and must cap what it will read.
 
+    /**
+     * A file's bytes, kept in memory and shared by every response that sends it.
+     *
+     * ★★ SHARED, NOT READ PER REQUEST. Each request used to read its own copy and
+     * hold it until the visitor took it, so 62 KB of requests for the largest
+     * file, from someone who never read an answer and never signed in, held over
+     * 1 GB (2026-12-02). Read again when the file changes, so a rebuild needs no
+     * restart.
+     */
+    async _file(file_path) {
+        const Stat_ = await fs.promises.stat(file_path);
+        if (!Stat_.isFile()) throw new Error('not a file');
+        const stamp = `${Stat_.mtimeMs}:${Stat_.size}`;
+
+        const Kept_ = this._FILES.get(file_path);
+        if (Kept_?.stamp === stamp) return Kept_.data;
+
+        if (this._file_bytes + Stat_.size > _FILES_MAX_BYTES) {
+            this._FILES.clear();
+            this._file_bytes = 0;
+        }
+        const Entry_ = { stamp, data: fs.promises.readFile(file_path) };
+        this._FILES.set(file_path, Entry_);
+        this._file_bytes += Stat_.size;
+        Entry_.data.catch(() => { if (this._FILES.get(file_path) === Entry_) this._FILES.delete(file_path); });
+        return Entry_.data;
+    }
+
+    /**
+     * False when this connection already has too many requests unanswered; it is
+     * closed. One packet can carry over a thousand, and each would be taken up
+     * before the first was answered. Every request in it arrives here even after
+     * the close, hence the `destroyed` test.
+     */
+    _takesRequest(req, res) {
+        const { socket } = req;
+        if (socket.destroyed) return false;
+        if ((socket._unanswered ?? 0) >= _MAX_UNANSWERED) {
+            socket.destroy();
+            return false;
+        }
+        socket._unanswered = (socket._unanswered ?? 0) + 1;
+        res.once('close', () => { socket._unanswered--; });
+        return true;
+    }
+
     _serveStatic(req, res, secure = this.secure) {
+        if (!this._takesRequest(req, res)) return;
         const pathname = req.url.split('?')[0];
 
         // The manifest names THIS server (shared/Manifest.js), so it is built
@@ -215,12 +271,7 @@ export class PwaServer extends SocketHub {
         const ext      = path.extname(filePath);
         const mimeType = MIME_TYPES[ext] || 'application/octet-stream';
 
-        fs.readFile(filePath, (err, data) => {
-            if (err) {
-                res.writeHead(404);
-                res.end('Not found');
-                return;
-            }
+        this._file(filePath).then((data) => {
             // sw.js must never be cached — the browser must always fetch the
             // latest version so it can detect updates. Everything else uses
             // no-cache (revalidate on each request) since the service worker
@@ -234,6 +285,10 @@ export class PwaServer extends SocketHub {
                 ..._securityHeaders(req, secure),
             });
             res.end(data);
+        }).catch(() => {
+            if (res.headersSent) return res.destroy();
+            res.writeHead(404);
+            res.end('Not found');
         });
     }
 }
