@@ -123,6 +123,11 @@ export const COMMANDS = {
     BLUETOOTH_PICKER:       'bluetooth.picker',
     BLUETOOTH_RELAY_ANSWER: 'bluetooth.relayAnswer',
     BLUETOOTH_RELAY_EVENT:  'bluetooth.relayEvent',
+    // The helper app (design/Bluetooth_Helper_Design.md): the same
+    // relay without a sign-in. HELPER_PASS is asked for by the signed-in app;
+    // the helper presents it with HELPER_JOIN, which starts the pairing.
+    BLUETOOTH_HELPER_PASS:  'bluetooth.helperPass',
+    BLUETOOTH_HELPER_JOIN:  'bluetooth.helperJoin',
 
     // Nodes (protocol-agnostic)
     //
@@ -1048,6 +1053,9 @@ export const ERRORS = {
     PAIRING_STOPPED:        'PAIRING_STOPPED',
     // The phone lending its Bluetooth lost the device, or went away itself.
     RELAY_LOST:             'RELAY_LOST',
+    // The helper app's own answers to these are built in (it is in no session).
+    HELPER_PASS_INVALID:    'HELPER_PASS_INVALID',
+    HELPER_TOO_OLD:         'HELPER_TOO_OLD',
 
     // Mode / Watch
     MODE_NOT_FOUND:         'MODE_NOT_FOUND',
@@ -1181,23 +1189,57 @@ export function buildRelay(id, seq, op, args = {}) {
 }
 
 /**
- * The GATT steps a relay carries out. Generic: a relay knows nothing about the
+ * The steps a relay carries out. Generic: a relay knows nothing about the
  * protocol it carries (design/Phone_Bluetooth_Design.md D3).
+ *
+ * ★ EVERY STEP ON A DEVICE NAMES IT (`device`), and so does every event from one
+ * (design/Bluetooth_Helper_Design.md C1): a typed code can match several devices,
+ * and the library tries them at once. A browser has the one device its person
+ * picked, and neither reads nor sends `device`.
  */
 export const RELAY_OPS = Object.freeze({
-    CONNECT:     'connect',       // { service, characteristics[] } → { found[] }
-    READ:        'read',          // { characteristic } → { data } (base64)
-    WRITE:       'write',         // { characteristic, data (base64) } — with response
-    SUBSCRIBE:   'subscribe',     // { characteristic } → its values arrive as events
-    UNSUBSCRIBE: 'unsubscribe',   // { characteristic }
-    DISCONNECT:  'disconnect',
+    SCAN:        'scan',          // { services[] } — service DATA to listen for; devices arrive as events. The helper app only
+    STOP_SCAN:   'stop_scan',     // the helper app only
+    CONNECT:     'connect',       // { device, service, characteristics[], mtu } → { found[], mtu? }
+    READ:        'read',          // { device, characteristic } → { data } (base64)
+    WRITE:       'write',         // { device, characteristic, data (base64), with_response? } — with response unless false
+    SUBSCRIBE:   'subscribe',     // { device, characteristic } → its values arrive as events
+    UNSUBSCRIBE: 'unsubscribe',   // { device, characteristic }
+    DISCONNECT:  'disconnect',    // { device } — ends a connect still under way too
+    SHOW:        'show',          // { title, text, busy } — the helper app only
     CLOSE:       'close',         // the relay is over: let go of everything
+});
+
+/**
+ * What a browser's relay can do. The helper app says what it can do when it
+ * joins; a relay is never asked for anything outside its own list.
+ */
+export const BROWSER_RELAY_OPS = Object.freeze([
+    RELAY_OPS.CONNECT, RELAY_OPS.READ, RELAY_OPS.WRITE, RELAY_OPS.SUBSCRIBE,
+    RELAY_OPS.UNSUBSCRIBE, RELAY_OPS.DISCONNECT, RELAY_OPS.CLOSE,
+]);
+
+/**
+ * The oldest helper protocol this server works with. Raised only when a helper
+ * below it cannot be served at all; one that merely lacks a step is asked for less.
+ */
+export const HELPER_PROTOCOL_NEEDED = 1;
+
+/** What the helper app is told to show, each { title, text } in the person's language. */
+export const HELPER_WORDS = Object.freeze({
+    SEARCHING: 'searching',
+    PAIRING:   'pairing',
+    DONE:      'done',
+    FAILED:    'failed',
+    STOPPED:   'stopped',
+    TOO_OLD:   'too_old',
 });
 
 /** What a relay reports, in order (each carries its own counter, `n`). */
 export const RELAY_EVENTS = Object.freeze({
-    VALUE:        'value',        // { characteristic, data (base64) }
-    DISCONNECTED: 'disconnected',
+    VALUE:        'value',        // { device, characteristic, data (base64) }
+    DISCONNECTED: 'disconnected', // { device }
+    ADVERT:       'advert',       // { device, name, rssi, service_data: { uuid: base64 } }
 });
 
 // ========================================================================

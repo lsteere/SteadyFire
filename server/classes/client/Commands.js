@@ -17,7 +17,7 @@
 
 import { ERRORS } from '../../../shared/Shared.js';
 import { log }    from '../../../shared/Utils.js';
-import { CommandError, validateParams, PUBLIC_COMMANDS } from './command/_shared.js';
+import { CommandError, validateParams, PUBLIC_COMMANDS, PASS_COMMANDS } from './command/_shared.js';
 import { sweepAfterCommand } from '../storage/CidReferences.js';
 
 import { systemHandlers }        from './command/System.js';
@@ -208,7 +208,13 @@ export class Commands {
         }
 
         let user = null;
-        if (!PUBLIC_COMMANDS.has(command)) {
+        if (connection?.has_pass) {
+            // The helper app, which never signs in: its pass is worth these and
+            // nothing else, public commands included.
+            if (!PASS_COMMANDS.has(command)) {
+                throw new CommandError(ERRORS.FORBIDDEN, `Command "${command}" cannot be sent with a pairing pass`);
+            }
+        } else if (!PUBLIC_COMMANDS.has(command)) {
             // The socket learns the verdict either way: a valid token is what
             // lets it hear broadcasts, and a refused one takes that away
             // (SocketHub). Told before the capability check — a token too weak

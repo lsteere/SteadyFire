@@ -52,7 +52,7 @@ import { matterReadiness }        from './MatterReadiness.js';
 import { ProtocolAdapter }        from '../ProtocolAdapter.js';
 import { installRoot }            from '../../Config.js';
 import { log }                    from '../../../../shared/Utils.js';
-import { COMMISSION_TIMEOUT_MS, ERRORS, formatDurationWords } from '../../../../shared/Shared.js';
+import { COMMISSION_TIMEOUT_MS, ERRORS, RELAY_OPS, formatDurationWords } from '../../../../shared/Shared.js';
 import { buildId, parseId }       from '../../../../shared/cid.js';
 import { GLOBAL_ATTRIBUTE }       from '../../../../shared/GlobalAttributes.js';
 import { canOpenRawBluetooth }    from '../../host/Bluetooth.js';
@@ -2501,10 +2501,19 @@ export class MatterAdapter extends ProtocolAdapter {
      *        while it is lent it is the only Bluetooth the pairing uses
      */
     async _pair(Find_, abort, Relay = null) {
-        const giveBack = Relay ? this._Link.lendPhone(Relay, phoneAdvert(Find_)) : null;
+        if (!Relay) return this._pairWith(Find_, abort, false);
+        // A phone that goes away or cannot look before it has reached a device
+        // leaves nothing to wait for: the search would run on to its limit.
+        // Once it has reached one the library decides — the device may be on
+        // the network already, where the phone is not needed.
+        const Lost = new AbortController();
+        const offClose = Relay.onClose(reason => { if (!Relay.reached) Lost.abort(reason); });
+        let giveBack = null;
         try {
-            return await this._pairWith(Find_, abort, !!Relay);
+            giveBack = this._Link.lendPhone(Relay, phoneAdvert(Find_), error => Lost.abort(error));
+            return await this._pairWith(Find_, AbortSignal.any([abort, Lost.signal]), true);
         } finally {
+            offClose();
             await giveBack?.().catch(error =>
                 log(this.app, 'WARN', 'MatterAdapter._pair', `Could not take the phone's Bluetooth back: ${error.message}`));
         }
@@ -2552,11 +2561,16 @@ export class MatterAdapter extends ProtocolAdapter {
     /**
      * Refuse a pick that is plainly another device (D6), and say what was
      * picked: a device named after its product is listed under that name, and
-     * the log is where a mismatch is explained. The discriminator is broadcast
+     * the log is where a mismatch is explained. A helper app picks nothing: it
+     * listens, and the library matches what it hears. The discriminator is broadcast
      * by the device itself; the passcode is never logged.
      */
     _checkPhonePick(Find_, Relay) {
         const discriminator = Find_.longDiscriminator ?? `${Find_.shortDiscriminator ?? '?'} (short)`;
+        if (Relay.can(RELAY_OPS.SCAN)) {
+            log(this.app, 'INFO', 'MatterAdapter.pairThroughPhone', `The phone looks for discriminator ${discriminator}`);
+            return;
+        }
         log(this.app, 'INFO', 'MatterAdapter.pairThroughPhone',
             `The phone picked "${Relay.name ?? '(no name)'}" for discriminator ${discriminator}`);
         const refusal = pickedDeviceRefusal(Find_, Relay.name);

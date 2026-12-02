@@ -374,6 +374,15 @@ export const PUBLIC_COMMANDS = new Set([
     'system.ping',              // transport liveness probe — sent without a token by design
     'system.bootstrapStatus',   // lets the login page know whether to ask for a password
     'session.redeemHandoff',    // the handoff token IS the credential (Remote_Access_Design §4.4)
+    'bluetooth.helperJoin',     // the pass IS the credential (Bluetooth_Helper_Design H2)
+]);
+
+// All a socket holding a helper pass may send (Bluetooth_Helper_Design C2): its
+// relay's answers and events, which App.BluetoothRelay refuses for any relay
+// but its own.
+export const PASS_COMMANDS = new Set([
+    'bluetooth.relayAnswer',
+    'bluetooth.relayEvent',
 ]);
 
 // ============================================================================

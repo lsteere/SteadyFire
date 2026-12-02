@@ -35,6 +35,12 @@
 // a person whose sessions were all revoked is disconnected, so their app
 // reconnects, is refused, and drops what it kept for offline use.
 //
+// ★ A SOCKET HOLDING A HELPER PASS IS NEITHER (Bluetooth_Helper_Design C2). The
+// helper app never signs in, so it hears no broadcasts and may send only its
+// relay's answers and events (Commands.handle) — but a pairing sends hundreds of
+// those, so it is not held to the limits on strangers (_isStranger). It lasts as
+// long as its pairing, or the session that asked for the pass.
+//
 // ★ AND A BROWSER MAY ONLY CONNECT FROM THIS SERVER'S OWN HOST NAME — see
 // _allowsOrigin. Defence in depth for the login and setup-code paths, which
 // are public by necessity.
@@ -73,7 +79,7 @@ const _QUIET_COMMANDS = new Set([
 // The server doing its job, not failing at it — a caller turned away. Logged as
 // WARN so a mistyped password or setup code never reads as a server fault.
 const _REFUSALS = new Set([ERRORS.FORBIDDEN, ERRORS.LOGIN_FAILED, ERRORS.LOGIN_THROTTLED, ERRORS.SETUP_CODE_INVALID,
-    ERRORS.PASSWORD_INCORRECT]);
+    ERRORS.PASSWORD_INCORRECT, ERRORS.HELPER_PASS_INVALID, ERRORS.HELPER_TOO_OLD]);
 
 // The same, from a socket that has not signed in: a stranger's malformed
 // request is the stranger's fault. From a signed-in client these stay ERROR —
@@ -310,6 +316,8 @@ export class SocketHub {
         // Who it has proven to be: { user_id, token } once a command carries a
         // valid token, null until then. Broadcasts skip a socket without one.
         ws.session  = null;
+        // The helper app's pass, once redeemed: { user_id, token }. Never both.
+        ws.pass     = null;
         ws.unsigned_since = Date.now();
         // The connection under it, told when it signs in (RemoteAccess counts
         // the visitors that have not).
@@ -353,7 +361,7 @@ export class SocketHub {
         if (!socket) return;
         const count = (chunk) => {
             if (this._fellBehind(ws)) { socket.off('data', count); return; }
-            if (ws.session) { ws.unsigned_bytes = 0; return; }
+            if (!this._isStranger(ws)) { ws.unsigned_bytes = 0; return; }
             ws.unsigned_bytes += chunk.length;
             if (ws.unsigned_bytes <= MAX_UNSIGNED_BYTES) return;
             socket.off('data', count);
@@ -369,7 +377,7 @@ export class SocketHub {
      * carries over a thousand, and ws delivers every one of them.
      */
     _tooManyUnsigned(ws) {
-        if (ws.session || ++ws.unsigned_messages <= MAX_UNSIGNED_MESSAGES) return false;
+        if (!this._isStranger(ws) || ++ws.unsigned_messages <= MAX_UNSIGNED_MESSAGES) return false;
         if (ws.unsigned_messages === MAX_UNSIGNED_MESSAGES + 1) {
             this._log(ws, 'WARN', `Closing ${ws.clientId}: too many messages before signing in`);
             ws.terminate();
@@ -379,7 +387,7 @@ export class SocketHub {
 
     /** True when a socket is too far behind on what it is owed; it is closed. See MAX_UNSIGNED_BACKLOG. */
     _fellBehind(ws) {
-        if (ws.bufferedAmount <= (ws.session ? MAX_BACKLOG : MAX_UNSIGNED_BACKLOG)) return false;
+        if (ws.bufferedAmount <= (this._isStranger(ws) ? MAX_UNSIGNED_BACKLOG : MAX_BACKLOG)) return false;
         if (ws.readyState === ws.OPEN) {
             this._log(ws, 'WARN', `Closing ${ws.clientId}: it is not reading its replies`);
         }
@@ -394,7 +402,7 @@ export class SocketHub {
      */
     _shedUnsigned(address) {
         // A Set keeps the order things were added in, so the first is the oldest.
-        const unsigned = [...this._clients].filter(ws => !ws.session);
+        const unsigned = [...this._clients].filter(ws => this._isStranger(ws));
         const same     = unsigned.filter(ws => ws.address === address);
         const oldest   = same.length     > MAX_UNSIGNED_PER_ADDRESS ? same[0]
                        : unsigned.length > MAX_UNSIGNED_TOTAL       ? unsigned[0]
@@ -414,7 +422,7 @@ export class SocketHub {
      */
     _log(ws, level, message, error) {
         // A DEBUG line with debug off is written nowhere, so it costs nothing.
-        if (ws?.session || (level === 'DEBUG' && !isDebug())) {
+        if ((ws && !this._isStranger(ws)) || (level === 'DEBUG' && !isDebug())) {
             log(this.app, level, this.label, message, error);
             return;
         }
@@ -437,12 +445,35 @@ export class SocketHub {
         }
     }
 
+    /** Has it shown neither a valid token nor a helper's pass? */
+    _isStranger(ws) {
+        return !ws.session && !ws.pass;
+    }
+
+    /** It is a stranger no longer: what it cost the strangers' log budget comes back. */
+    _giveBackLines(ws) {
+        this._Unsigned_.count = Math.max(0, this._Unsigned_.count - ws.unsigned_lines);
+        ws.unsigned_lines = 0;
+    }
+
+    /** The helper app has redeemed a pass. Held until the socket closes. */
+    _holdPass(ws, { user_id, token }) {
+        if (!this._isStranger(ws)) {
+            const error = new Error('A pairing pass needs a connection of its own');
+            error.code = ERRORS.FORBIDDEN;
+            throw error;
+        }
+        this._giveBackLines(ws);
+        ws.pass = { user_id, token };
+        if (ws.transport) ws.transport.signed_in = true;
+    }
+
     /** A socket has shown a valid token (or lost its session: `user` null). */
     _setSession(ws, user, token) {
-        if (user && !ws.session) {
-            this._Unsigned_.count = Math.max(0, this._Unsigned_.count - ws.unsigned_lines);
-            ws.unsigned_lines = 0;
-        }
+        // A pass holder takes no session, whatever was still on its way when it
+        // redeemed the pass: it must never hear a broadcast.
+        if (ws.pass) return;
+        if (user && !ws.session) this._giveBackLines(ws);
         this._holdSession(ws, user ? { user_id: user.user_id, token } : null);
     }
 
@@ -469,7 +500,7 @@ export class SocketHub {
                 ws.terminate();          // emits 'close' → removed from _clients
                 continue;
             }
-            if (!ws.session && Date.now() - ws.unsigned_since > MAX_UNSIGNED_MS) {
+            if (this._isStranger(ws) && Date.now() - ws.unsigned_since > MAX_UNSIGNED_MS) {
                 this._log(ws, 'INFO', `Closing ${ws.clientId}: it never signed in`);
                 ws.close(1008, 'Sign in');
                 continue;
@@ -541,6 +572,9 @@ export class SocketHub {
                     },
                     address:       ws.address,
                     via_tunnel:    ws.via_tunnel,
+                    has_pass:      !!ws.pass,
+                    holdPass:      (Pass_) => this._holdPass(ws, Pass_),
+                    end:           () => ws.close(1000, 'Done'),
                     authenticated: (user, valid_token) => this._setSession(ws, user, valid_token),
                 }
             );
@@ -601,6 +635,11 @@ export class SocketHub {
      */
     forgetSessions({ token = null, user_id = null, except_token = null } = {}) {
         for (const ws of this._clients) {
+            // A pass is worth no more than the session that asked for it.
+            if (ws.pass && !(except_token && ws.pass.token === except_token)
+                && ((user_id && ws.pass.user_id === user_id) || (token && ws.pass.token === token))) {
+                ws.close(1008, 'Signed out');
+            }
             if (!ws.session) continue;
             if (except_token && ws.session.token === except_token) continue;
             if (user_id && ws.session.user_id === user_id) {

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { COMMANDS, EVENTS, ERRORS } from '../../../../shared/Shared.js';
-import { CommandError, requireParams, actingPerson } from './_shared.js';
+import { COMMANDS } from '../../../../shared/Shared.js';
+import { requireParams, actingPerson } from './_shared.js';
 import { openRelay } from './Bluetooth.js';
 
 // ============================================================================
@@ -58,34 +58,16 @@ export function discoveryHandlers(app) {
         // pairing.withCode — only for a device heard over Bluetooth.
         [COMMANDS.DISCOVERY_COMMISSION]: async (params, user, token, onProgress, connection) => {
             requireParams(params, ['discovery_id']);
-            const { setup_pin_code, setup_code } = params;
-            const has_code = typeof setup_code === 'string' && setup_code !== '';
-            if (!has_code && !Number.isInteger(setup_pin_code)) {
-                throw new CommandError(ERRORS.INVALID_REQUEST, 'A setup code or PIN is required');
-            }
-            if (!app.Discovery) {
-                throw new CommandError(ERRORS.INVALID_REQUEST, 'Discovery is not available');
-            }
-            const Relay = params.relay
-                ? openRelay(app, connection, params.relay, { discovery_id: params.discovery_id })
-                : null;
+            const { discovery_id, setup_code, setup_pin_code } = params;
+            const Target_ = { discovery_id, setup_code, setup_pin_code };
+            const Prepared_ = app.Pairing.prepare(Target_);
+            const Relay = params.relay ? openRelay(app, connection, params.relay, Target_) : null;
             onProgress?.('Commissioning device...');
-            const Card = app.Discovery.getSeen().find(d => d.discovery_id === params.discovery_id);
-            let result;
             try {
-                result = await app.Pairing.run(
-                    { protocol: Card?.protocol ?? null, label: Card?.display_name ?? null, by: actingPerson(user), token },
-                    Hooks_ => app.Discovery.commissionDiscovered(
-                        params.discovery_id, has_code ? { setup_code } : { passcode: setup_pin_code },
-                        Relay ? { ...Hooks_, relay: Relay } : Hooks_));
+                return await app.Pairing.pair(Prepared_, { by: actingPerson(user), token }, Relay);
             } finally {
                 Relay?.close();
             }
-            const node_id = result.node_id;
-            // The adapter fires node_added itself; broadcasting here mirrors
-            // PAIRING_WITH_CODE and drives the immediate list refresh.
-            app.broadcastEvent(EVENTS.DEVICE_ADDED, { node_id, result });
-            return { node_id, result };
         },
 
     };

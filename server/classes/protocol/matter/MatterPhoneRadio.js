@@ -11,7 +11,12 @@
 // handshake, the session — is here, and the session is the library's own
 // (BtpSessionHandler), the one the Pi's radio uses.
 //
-// ★ THE BROWSER CANNOT READ THE DEVICE'S ADVERTISEMENT. The person picked the
+// ★ TWO KINDS OF PHONE. The helper app (design/Bluetooth_Helper_Design.md)
+// listens and reports what devices announce, so the library's scanner does the
+// matching, as with the Pi's radio. A typed code can match several devices, and
+// the library tries them at once: one channel each, every step naming its device.
+//
+// ★ A BROWSER CANNOT READ THE DEVICE'S ADVERTISEMENT. The person picked the
 // device in the phone's own list, so the radio announces it itself, built from
 // the setup code's discriminator, the way a device announces itself: again and
 // again while anything searches. Finding, matching and waiting are then the
@@ -21,9 +26,9 @@
 // background scan for devices waiting to be added) would list the device being
 // paired as waiting.
 //
-// ★ The browser does not tell us the link's packet size, and negotiates the
-// largest itself. So the handshake asks for an ATT MTU of 247, which the phone
-// tests got (segment 244); a device that stalls on that size is renegotiated at
+// ★ The helper app says what packet size the link got. A browser does not, and
+// negotiates the largest itself, so the handshake asks for an ATT MTU of 247,
+// which the phone tests got (segment 244); a device that stalls on that size is renegotiated at
 // the smallest, as the library's Pi channel does.
 //
 // Structure follows the library's NobleBleChannel (@matter/nodejs-ble), less
@@ -34,6 +39,12 @@ import { RELAY_OPS, RELAY_EVENTS } from '../../../../shared/Shared.js';
 
 const _ATT_MTU_ASKED   = 247;
 const _ANNOUNCE_MS     = 1000;
+const _ATT_MTU_MIN     = 23;
+const _ATT_MTU_MAX     = 517;
+// Devices a helper app may report in one pairing; a real room has a handful.
+const _HEARD_MAX       = 256;
+const _DEVICE_ID_MAX   = 64;
+const _NAME_SHOWN_MAX  = 40;
 const _CONNECT_TRIES   = 3;
 // What the device's announcement would carry: [opcode 0][D][VID][PID][flags].
 const _ADVERT_LENGTH   = 8;
@@ -46,11 +57,13 @@ let _Classes = null;
  * @param {object} Lib      - the loaded library
  * @param {object} Relay    - from App.BluetoothRelay: { id, request, onEvent, onClose }
  * @param {object} Advert_  - { discriminator, vendor_id, product_id } to announce
- * @param {Function} onLog  - (level, text)
+ *        for a phone that cannot listen
+ * @param {{onLog: Function, onUnusable: Function}} Hooks_ - onLog(level, text);
+ *        onUnusable(error) when the phone cannot look for devices at all
  */
-export function createPhoneRadio(Lib, Relay, Advert_, onLog) {
+export function createPhoneRadio(Lib, Relay, Advert_, Hooks_) {
     _Classes ??= _define(Lib);
-    return new _Classes.PhoneRadio(Relay, Advert_, onLog);
+    return new _Classes.PhoneRadio(Relay, Advert_, Hooks_);
 }
 
 function _define(Lib) {
@@ -82,12 +95,40 @@ function _define(Lib) {
             : new BleDisconnectedError(`The phone lost the device: ${error?.message ?? error}`, { cause: error });
     }
 
+    /** Is this event from `device`? A browser has one device and names none. */
+    const _isFrom = (Event_, device) => Event_.data?.device === undefined || Event_.data.device === device;
+
+    /**
+     * Ask the phone to connect. Stopped, it lets go at once: the library waits
+     * for every device it was trying, and a device out of reach takes its full
+     * time to say so.
+     */
+    function _connect(Relay, Args_, abort) {
+        return new Promise((resolve, reject) => {
+            const onAbort = () => {
+                Relay.request(RELAY_OPS.DISCONNECT, { device: Args_.device }).catch(() => {});
+                reject(new AbortedError('Connecting through the phone was stopped'));
+            };
+            if (abort?.aborted) { reject(new AbortedError('Connecting through the phone was stopped')); return; }
+            abort?.addEventListener('abort', onAbort, { once: true });
+            Relay.request(RELAY_OPS.CONNECT, Args_)
+                .then(resolve, error => reject(_lost(error)))
+                .finally(() => abort?.removeEventListener('abort', onAbort));
+        });
+    }
+
+    /** The ATT MTU a connect answered with, or what was asked for when it did not say. */
+    function _attMtuOf(Found_) {
+        const mtu = Found_?.mtu;
+        return Number.isInteger(mtu) && mtu >= _ATT_MTU_MIN && mtu <= _ATT_MTU_MAX ? mtu : _ATT_MTU_ASKED;
+    }
+
     /**
      * Write the handshake request and wait for the device's answer on C2.
      *
      * @returns {Promise<Uint8Array>} the handshake response
      */
-    function _handshake(Relay, segment_size, abort) {
+    function _handshake(Relay, device, segment_size, abort) {
         const Request_ = BtpCodec.encodeBtpHandshakeRequest({
             versions:         MatterBle.BTP_SUPPORTED_VERSIONS,
             attMtu:           segment_size,
@@ -105,6 +146,7 @@ function _define(Lib) {
                 settle(value);
             };
             const offEvent = Relay.onEvent(Event_ => {
+                if (!_isFrom(Event_, device)) return;
                 if (Event_.event === RELAY_EVENTS.DISCONNECTED) {
                     finish(reject, new BleDisconnectedError('The device dropped the connection during the handshake'));
                 } else if (Event_.event === RELAY_EVENTS.VALUE && Event_.data?.characteristic === _C2) {
@@ -119,40 +161,41 @@ function _define(Lib) {
             if (abort?.aborted) { onAbort(); return; }
             abort?.addEventListener('abort', onAbort, { once: true });
             (async () => {
-                await Relay.request(RELAY_OPS.WRITE, { characteristic: _C1, data: _toBase64(Request_) });
-                await Relay.request(RELAY_OPS.SUBSCRIBE, { characteristic: _C2 });
+                await Relay.request(RELAY_OPS.WRITE, { device, characteristic: _C1, data: _toBase64(Request_) });
+                await Relay.request(RELAY_OPS.SUBSCRIBE, { device, characteristic: _C2 });
             })().catch(error => finish(reject, _lost(error)));
         });
     }
 
     /** A Matter channel to the device, every byte carried by the phone. */
     class PhoneChannel extends BleChannel {
-        static async create(Radio, listener, abort) {
+        static async create(Radio, device, listener, abort) {
             const Relay = Radio.relay;
-            const Found_ = await Relay.request(RELAY_OPS.CONNECT, {
-                service: _SERVICE, characteristics: [_C1, _C2, _C3],
-            }).catch(error => { throw _lost(error); });
+            const Found_ = await _connect(Relay, {
+                device, service: _SERVICE, characteristics: [_C1, _C2, _C3], mtu: _ATT_MTU_ASKED,
+            }, abort);
             const found = new Set((Found_?.found ?? []).map(uuid => String(uuid).toLowerCase()));
             if (!found.has(_C1) || !found.has(_C2)) {
-                Relay.request(RELAY_OPS.DISCONNECT).catch(() => {});
-                throw new BleError('The device the phone picked is not a Matter device waiting to pair');
+                Relay.request(RELAY_OPS.DISCONNECT, { device }).catch(() => {});
+                throw new BleError('The device the phone reached is not a Matter device waiting to pair');
             }
-            const segment_size = MatterBle.btpSegmentSizeFromAttMtu(_ATT_MTU_ASKED);
-            const Channel = new PhoneChannel(Radio, listener);
+            const segment_size = MatterBle.btpSegmentSizeFromAttMtu(_attMtuOf(Found_));
+            const Channel = new PhoneChannel(Radio, device, listener);
             try {
-                const Response_ = await _handshake(Relay, segment_size, abort);
+                const Response_ = await _handshake(Relay, device, segment_size, abort);
                 await Channel._adopt(Response_, segment_size);
             } catch (error) {
                 Channel._release();
-                Relay.request(RELAY_OPS.DISCONNECT).catch(() => {});
+                Relay.request(RELAY_OPS.DISCONNECT, { device }).catch(() => {});
                 throw error;
             }
             return Channel;
         }
 
-        constructor(Radio, listener) {
+        constructor(Radio, device, listener) {
             super();
             this._Radio    = Radio;
+            this._device   = device;
             this._Relay    = Radio.relay;
             this._listener = listener;
             this._connected    = true;
@@ -172,7 +215,7 @@ function _define(Lib) {
         }
 
         get name() {
-            return `${this.type}://${this._Radio.address}`;
+            return `${this.type}://${this._Radio.address}/${this._device}`;
         }
 
         get connected() {
@@ -184,6 +227,7 @@ function _define(Lib) {
         }
 
         _onEvent(Event_) {
+            if (!_isFrom(Event_, this._device)) return;
             if (Event_.event === RELAY_EVENTS.DISCONNECTED) {
                 this._onLost('the device disconnected');
                 return;
@@ -220,16 +264,16 @@ function _define(Lib) {
                 Response_,
                 async Data => {
                     try {
-                        await this._Relay.request(RELAY_OPS.WRITE, { characteristic: _C1, data: _toBase64(Data) });
+                        await this._Relay.request(RELAY_OPS.WRITE, { device: this._device, characteristic: _C1, data: _toBase64(Data) });
                     } catch (error) {
                         throw new BleDisconnectedError(error?.message ?? String(error), { cause: error });
                     }
                 },
                 async () => {
                     if (!this._connected) return;
-                    this._Relay.request(RELAY_OPS.UNSUBSCRIBE, { characteristic: _C2 })
+                    this._Relay.request(RELAY_OPS.UNSUBSCRIBE, { device: this._device, characteristic: _C2 })
                         .catch(() => {})
-                        .then(() => this._Relay.request(RELAY_OPS.DISCONNECT))
+                        .then(() => this._Relay.request(RELAY_OPS.DISCONNECT, { device: this._device }))
                         .catch(() => {});
                 },
                 async Data => {
@@ -265,9 +309,9 @@ function _define(Lib) {
         async _renegotiate(Replay_) {
             this._routes_values = false;
             this._Radio.log('INFO', `The device did not answer any Bluetooth packet; retrying with ${MatterBle.MINIMUM_ATT_MTU}-byte segments`);
-            await this._Relay.request(RELAY_OPS.UNSUBSCRIBE, { characteristic: _C2 });
+            await this._Relay.request(RELAY_OPS.UNSUBSCRIBE, { device: this._device, characteristic: _C2 });
             this._assertUsable();
-            const Response_ = await _handshake(this._Relay, MatterBle.MINIMUM_ATT_MTU, this._Lifetime.signal);
+            const Response_ = await _handshake(this._Relay, this._device, MatterBle.MINIMUM_ATT_MTU, this._Lifetime.signal);
             this._assertUsable();
             await this._adopt(Response_, MatterBle.MINIMUM_ATT_MTU);
             this._assertUsable();
@@ -326,7 +370,7 @@ function _define(Lib) {
             this._release();
             this._terminateIterator();
             await this._Session?.close();
-            if (was_connected) this._Relay.request(RELAY_OPS.DISCONNECT).catch(() => {});
+            if (was_connected) this._Relay.request(RELAY_OPS.DISCONNECT, { device: this._device }).catch(() => {});
             this.emitClosed();
         }
     }
@@ -361,12 +405,50 @@ function _define(Lib) {
         }
     }
 
-    /** The phone's side of the transport: one device, the one it picked. */
+    /** Reports what the helper app hears while the library searches. */
+    class _Listener {
+        constructor(Radio) {
+            this._Radio = Radio;
+            this._callback = null;
+            this._offEvent = Radio.relay.onEvent(Event_ => {
+                if (Event_.event === RELAY_EVENTS.ADVERT) this._heard(Event_.data ?? {});
+            });
+        }
+
+        setDiscoveryCallback(callback) {
+            this._callback = callback;
+        }
+
+        // Asked again whenever a search starts; a phone already scanning goes on.
+        async startScanning() {
+            try {
+                await this._Radio.relay.request(RELAY_OPS.SCAN, { services: [_SERVICE] });
+            } catch (error) {
+                this._Radio.unusable(error);
+                throw _lost(error);
+            }
+        }
+
+        async stopScanning() {
+            if (!this._Radio.relay.closed) await this._Radio.relay.request(RELAY_OPS.STOP_SCAN);
+        }
+
+        _heard({ device, name, rssi, service_data }) {
+            const data = service_data?.[_SERVICE];
+            if (typeof device !== 'string' || device === '' || device.length > _DEVICE_ID_MAX || typeof data !== 'string') return;
+            const address = this._Radio.hear(device, name, rssi);
+            if (address !== null) this._callback?.({ address }, _fromBase64(data));
+        }
+    }
+
+    /** The phone's side of the transport: one channel per device. */
     class _PhoneCentral {
         constructor(Radio) {
             this._Radio = Radio;
             this._listener = undefined;
-            this._Channel = undefined;
+            // device address -> its channel, and the ones on their way
+            this._CHANNELS = new Map();
+            this._CONNECTING = new Set();
         }
 
         onData(listener) {
@@ -375,7 +457,7 @@ function _define(Lib) {
         }
 
         async close() {
-            await this._Channel?.close();
+            await Promise.all([...this._CHANNELS.values()].map(Channel => Channel.close()));
         }
 
         supports(type) {
@@ -384,19 +466,32 @@ function _define(Lib) {
 
         async openChannel(Address_, Options_ = {}) {
             const { abort } = Options_;
-            if (Address_?.peripheralAddress !== this._Radio.address) {
-                throw new BleError(`The phone can reach only the device it picked, not ${Address_?.peripheralAddress}`);
-            }
+            const address = Address_?.peripheralAddress;
+            const device = this._Radio.deviceAt(address);
+            if (device === undefined) throw new BleError(`The phone has not found a device at ${address}`);
             if (!this._listener) throw new InternalError('The Bluetooth transport was not added yet');
-            if (this._Channel && !this._Channel.isClosed) throw new BleError('The phone is already connected to the device');
+            const Open = this._CHANNELS.get(address);
+            if (this._CONNECTING.has(address) || (Open && !Open.isClosed)) {
+                throw new BleError('The phone is already connected to the device');
+            }
+            this._CONNECTING.add(address);
+            try {
+                return await this._open(address, device, abort);
+            } finally {
+                this._CONNECTING.delete(address);
+            }
+        }
+
+        async _open(address, device, abort) {
             let Last;
             for (let attempt = 1; attempt <= _CONNECT_TRIES; attempt++) {
                 if (abort?.aborted) throw new AbortedError('Connecting through the phone was stopped');
                 if (this._Radio.relay.closed) throw _lost(Last ?? new Error('the phone went away'));
                 try {
-                    this._Channel = await PhoneChannel.create(this._Radio, this._listener, abort);
+                    const Channel = await PhoneChannel.create(this._Radio, device, this._listener, abort);
+                    this._CHANNELS.set(address, Channel);
                     this._Radio.log('INFO', 'Connected to the device through the phone');
-                    return this._Channel;
+                    return Channel;
                 } catch (error) {
                     if (abort?.aborted || error instanceof AbortedError) throw error;
                     Last = error;
@@ -408,13 +503,42 @@ function _define(Lib) {
     }
 
     class PhoneRadio {
-        constructor(Relay, Advert_, onLog) {
+        constructor(Relay, Advert_, { onLog, onUnusable } = {}) {
             this.relay   = Relay;
             this.address = `relay:${Relay.id}`;
             this.searches_for_one = true;
             this._onLog  = onLog;
-            this.scanner = new BleScanner(new _Announcer(this.address, Advert_));
+            this._onUnusable = onUnusable;
+            this._listens = Relay.can(RELAY_OPS.SCAN);
+            // our address for a device -> the phone's own name for it. A browser's
+            // one device has no name of its own.
+            this._DEVICES = new Map(this._listens ? [] : [[this.address, null]]);
+            this.scanner = new BleScanner(this._listens ? new _Listener(this) : new _Announcer(this.address, Advert_));
             this.centralInterface = new _PhoneCentral(this);
+        }
+
+        /** A helper app heard a device. @returns {?string} its address here; null past the limit */
+        hear(device, name, rssi) {
+            const address = `${this.address}/${device}`;
+            if (!this._DEVICES.has(address)) {
+                if (this._DEVICES.size >= _HEARD_MAX) return null;
+                this._DEVICES.set(address, device);
+                this.log('INFO', `The phone hears "${String(name || '(no name)').slice(0, _NAME_SHOWN_MAX)}" (${device}, ${Number(rssi) || '?'} dBm)`);
+            }
+            return address;
+        }
+
+        /** The phone's name for a device (null for a browser's one); undefined when there is none. */
+        deviceAt(address) {
+            return this._DEVICES.get(address);
+        }
+
+        /** The phone refused to look: nothing will be found through it. */
+        unusable(error) {
+            this.log('WARN', `The phone cannot look for devices: ${error?.message ?? error}`);
+            this._onUnusable?.(new Error(
+                'The phone could not look for the device. Check that Bluetooth is on and that the helper app may use it, then try again.',
+                { cause: error }));
         }
 
         get peripheralInterface() {

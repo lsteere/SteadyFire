@@ -23,10 +23,16 @@
 // sign-in check before it runs, so two events sent in order can reach their
 // handlers out of it. Each event carries the phone's own counter (`n`) and is
 // held until the ones before it have been applied.
+//
+// ★★ THE HELPER APP JOINS WITH A PASS (design/Bluetooth_Helper_Design.md H2).
+// The signed-in app asks for one; it names the person, their session and the
+// device to pair, and the setup code stays here. The helper never signs in: the
+// pass is good for one join, within two minutes, and grants one relay.
+// Memory only, like the relays, and kept by digest so a heap dump holds none.
 // ============================================================================
 
 import crypto from 'crypto';
-import { ERRORS, RELAY_OPS, buildRelay } from '../../../shared/Shared.js';
+import { BROWSER_RELAY_OPS, ERRORS, HELPER_WORDS, RELAY_OPS, buildRelay } from '../../../shared/Shared.js';
 import { log } from '../../../shared/Utils.js';
 
 // A connect is a Bluetooth connection and a service lookup; the rest are one
@@ -36,6 +42,20 @@ const _STEP_TIMEOUT_MS    = 15000;
 // Events waiting on an earlier one. A pairing sends a few hundred in all, and a
 // gap this wide is a phone that lost one, not one that is slow.
 const _HELD_EVENTS_MAX    = 256;
+
+const _PASS_BYTES        = 16;
+const _PASS_LIFE_MS      = 2 * 60_000;
+const _WORDS_MAX_LENGTH  = 300;
+const _HELPER_OPS_MAX    = 64;
+
+const _digest = (secret) => crypto.createHash('sha256').update(String(secret)).digest('hex');
+
+/** The words a pass carries, kept to the ones known and to a length. */
+function _cleanWords(Words_) {
+    const clean = (text) => typeof text === 'string' ? text.slice(0, _WORDS_MAX_LENGTH) : '';
+    return Object.fromEntries(Object.values(HELPER_WORDS).map(key =>
+        [key, { title: clean(Words_?.[key]?.title), text: clean(Words_?.[key]?.text) }]));
+}
 
 function _relayError(message, cause) {
     const error = new Error(message, cause ? { cause } : undefined);
@@ -50,16 +70,58 @@ export class BluetoothRelay {
         this._BY_ID = new Map();
         // socket id -> relay
         this._BY_SOCKET = new Map();
+        // session token digest -> pass. One per session: asking again replaces it.
+        this._PASSES = new Map();
+    }
+
+    /**
+     * A pass for the helper app to lend this phone's Bluetooth to one pairing.
+     *
+     * @param {object} Pass_
+     * @param {string} Pass_.user_id
+     * @param {string} Pass_.token   the asking session; checked again at the join
+     * @param {object} Pass_.Target_ what to pair (App.Pairing.prepare)
+     * @param {object} Pass_.Words_  HELPER_WORDS -> { title, text }
+     * @returns {{pass: string, expires_in_ms: number}}
+     */
+    mintPass({ user_id, token, Target_, Words_ }) {
+        this._forgetOldPasses();
+        const pass = crypto.randomBytes(_PASS_BYTES).toString('base64url');
+        this._PASSES.set(_digest(token), {
+            pass_digest: _digest(pass),
+            expires_at:  Date.now() + _PASS_LIFE_MS,
+            user_id, token, Target_,
+            Words_: _cleanWords(Words_),
+        });
+        return { pass, expires_in_ms: _PASS_LIFE_MS };
+    }
+
+    /** Spend a pass. @returns {?object} what it was minted with; null when it is not good */
+    redeemPass(pass) {
+        this._forgetOldPasses();
+        const digest = _digest(pass);
+        for (const [key, Pass_] of this._PASSES) {
+            if (Pass_.pass_digest !== digest) continue;
+            this._PASSES.delete(key);
+            return Pass_;
+        }
+        return null;
+    }
+
+    _forgetOldPasses() {
+        const now = Date.now();
+        for (const [key, Pass_] of this._PASSES) if (Pass_.expires_at <= now) this._PASSES.delete(key);
     }
 
     /**
      * Open a relay on the socket that sent the pairing request.
      *
      * @param {object} connection - from SocketHub: { socket_id, isOpen, send, onClose }
-     * @param {{name: ?string}} Pick_ - the device as the phone's list showed it
-     * @returns {object} the relay: { id, name, closed, request, onEvent, onClose, close }
+     * @param {{name: ?string, ops: ?string[]}} Lend_ - name: the device as the
+     *        phone's list showed it; ops: what a helper app says it can do
+     * @returns {object} the relay: { id, name, closed, reached, can, request, show, onEvent, onReached, onClose, close }
      */
-    open(connection, { name = null } = {}) {
+    open(connection, { name = null, ops = null } = {}) {
         if (!connection?.send || !connection.onClose || !connection.isOpen?.()) {
             throw _relayError('Only an open app connection can lend its Bluetooth');
         }
@@ -68,7 +130,10 @@ export class BluetoothRelay {
             busy.code = ERRORS.CONFLICT;
             throw busy;
         }
-        const Relay = new _Relay(this, crypto.randomUUID(), connection, typeof name === 'string' ? name : null);
+        const Relay = new _Relay(this, crypto.randomUUID(), connection, {
+            name: typeof name === 'string' ? name : null,
+            ops:  Array.isArray(ops) ? ops.filter(op => typeof op === 'string').slice(0, _HELPER_OPS_MAX) : BROWSER_RELAY_OPS,
+        });
         this._BY_ID.set(Relay.id, Relay);
         this._BY_SOCKET.set(connection.socket_id, Relay);
         return Relay;
@@ -101,10 +166,11 @@ export class BluetoothRelay {
 }
 
 class _Relay {
-    constructor(Owner, id, connection, name) {
+    constructor(Owner, id, connection, { name, ops }) {
         this._Owner      = Owner;
         this.id          = id;
         this.name        = name;
+        this._OPS        = new Set(ops);
         this.socket_id   = connection.socket_id;
         this._connection = connection;
         this.closed      = false;
@@ -117,7 +183,21 @@ class _Relay {
         this._HELD       = new Map();
         this._EVENT_LISTENERS = new Set();
         this._CLOSE_LISTENERS = new Set();
+        // Has the phone connected to any device yet?
+        this.reached     = false;
+        this._onReached  = null;
         this._offSocket  = connection.onClose(() => this.close(_relayError('The phone disconnected from the server')));
+    }
+
+    /** Can this phone do a step at all? */
+    can(op) {
+        return this._OPS.has(op);
+    }
+
+    /** Put words on the helper's screen. Never a reason to fail: a browser shows its own. */
+    show({ title, text } = {}, { busy = false } = {}) {
+        if (!this.can(RELAY_OPS.SHOW)) return;
+        this.request(RELAY_OPS.SHOW, { title, text, busy }).catch(() => {});
     }
 
     /**
@@ -129,6 +209,7 @@ class _Relay {
      */
     request(op, Args_ = {}) {
         if (this.closed) return Promise.reject(this._close_reason);
+        if (!this.can(op)) return Promise.reject(_relayError(`This phone cannot do "${op}"`));
         const seq = ++this._seq;
         const timeout_ms = op === RELAY_OPS.CONNECT ? _CONNECT_TIMEOUT_MS : _STEP_TIMEOUT_MS;
         return new Promise((resolve, reject) => {
@@ -146,7 +227,13 @@ class _Relay {
         if (!Pending) return;   // timed out already, or never asked
         this._PENDING.delete(Number(seq));
         clearTimeout(Pending.timer);
-        if (ok === true) Pending.resolve(result ?? {});
+        if (ok === true) {
+            if (Pending.op === RELAY_OPS.CONNECT && !this.reached) {
+                this.reached = true;
+                if (this._onReached) this._guard(this._onReached);
+            }
+            Pending.resolve(result ?? {});
+        }
         else Pending.reject(_relayError(`The phone could not ${Pending.op}: ${error ?? 'no reason given'}`));
     }
 
@@ -170,6 +257,11 @@ class _Relay {
     onEvent(listener) {
         this._EVENT_LISTENERS.add(listener);
         return () => this._EVENT_LISTENERS.delete(listener);
+    }
+
+    /** Called once, when the phone first connects to a device. */
+    onReached(listener) {
+        this._onReached = listener;
     }
 
     /** Called once, with the reason, when the relay ends. @returns {Function} stops listening */

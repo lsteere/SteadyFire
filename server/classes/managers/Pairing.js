@@ -40,6 +40,63 @@ export class Pairing {
     }
 
     /**
+     * What a pairing request names, checked before anything starts. The one
+     * reading of it: the two pairing commands and the helper app's join all
+     * come here.
+     *
+     * @param {object} Target_  { setup_code } — a code, scanned or typed — or
+     *        { discovery_id, setup_code | setup_pin_code } — a waiting device
+     * @returns {{protocol: ?string, label: ?string, start: Function}} the rest is pair()'s
+     */
+    prepare({ setup_code, discovery_id, setup_pin_code } = {}) {
+        const refuse = (message) => {
+            const error = new Error(message);
+            error.code = ERRORS.INVALID_REQUEST;
+            throw error;
+        };
+        if (discovery_id !== undefined) {
+            const has_code = typeof setup_code === 'string' && setup_code !== '';
+            if (!has_code && !Number.isInteger(setup_pin_code)) refuse('A setup code or PIN is required');
+            if (!this.App.Discovery) refuse('Discovery is not available');
+            const Card = this.App.Discovery.getSeen().find(d => d.discovery_id === discovery_id);
+            return {
+                protocol: Card?.protocol ?? null,
+                label:    Card?.display_name ?? null,
+                start: Hooks_ => this.App.Discovery.commissionDiscovered(
+                    discovery_id, has_code ? { setup_code } : { passcode: setup_pin_code }, Hooks_),
+            };
+        }
+        // Handed to the protocol that recognises the code's form, so no caller
+        // names one. A code names no product, so it has no label.
+        const Adapter = (this.App.Adapters ?? []).find(A => A.acceptsSetupCode(setup_code));
+        if (!Adapter) refuse('That is not a setup code any protocol on this server can pair with');
+        return {
+            protocol: Adapter.protocol,
+            label:    null,
+            start:    Hooks_ => Adapter.commissionWithCode(setup_code, Hooks_),
+        };
+    }
+
+    /**
+     * Pair what prepare() read, and tell every client it arrived.
+     *
+     * @param {object}  Prepared_
+     * @param {object}  Who_  { by, token } as run()'s
+     * @param {?object} Relay a phone lending its Bluetooth; the caller closes it
+     * @returns {Promise<{node_id: *, result: object}>}
+     */
+    async pair({ protocol, label, start }, { by, token }, Relay = null) {
+        const result = await this.run({ protocol, label, by, token },
+            Hooks_ => start(Relay ? { ...Hooks_, relay: Relay } : Hooks_));
+        const node_id = result.node_id;
+        // The sync is NOT run here — the adapter fires node_added right after
+        // pairing, which syncs through the event handler. Calling it here too
+        // races that handler into a duplicate key.
+        this.App.broadcastEvent(EVENTS.DEVICE_ADDED, { node_id, result });
+        return { node_id, result };
+    }
+
+    /**
      * Run one pairing request, listed while it runs.
      *
      * @param {object}   Info_
