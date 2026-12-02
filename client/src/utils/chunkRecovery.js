@@ -84,13 +84,21 @@ export function recoverFromChunkError(error, {
 // Wraps the import function a lazy page is built from. On an unrecoverable
 // error the original rejection is preserved for the ErrorBoundary.
 export function retryChunk(load) {
-    return load().catch((error) => {
-        if (!recoverFromChunkError(error)) throw error;
-        // The reload is in flight but does not stop this tick. Resolving or
-        // rejecting now would paint the crash screen for the instant before the
-        // page goes away, so this promise is deliberately left pending.
-        return new Promise(() => {});
-    });
+    // The reload is in flight but does not stop this tick. Resolving or
+    // rejecting now would paint the crash screen for the instant before the
+    // page goes away, so this promise is deliberately left pending.
+    const untilReload = () => new Promise(() => {});
+
+    return load().then(
+        // ⚠ No module at all is the OTHER way a missing chunk arrives: the
+        // listener below prevented Vite's rethrow, so the import RESOLVES, to
+        // undefined, with its reload already in flight.
+        (Module_) => Module_ ?? untilReload(),
+        (error) => {
+            if (!recoverFromChunkError(error)) throw error;
+            return untilReload();
+        },
+    );
 }
 
 // Vite preloads a lazy chunk's dependencies before importing it, and a preload
