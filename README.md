@@ -15,6 +15,8 @@ SteadyFire server is designed to run on a Raspberry Pi 4 or 5 — running the **
 | Node.js | **22+ required, 24.x recommended — install this before installing SteadyFire** |
 
 > **⚠️ Raspberry Pi owners, read this one.** A Pi 3, 4, 5 or Zero 2 W is 64-bit *hardware* — but Raspberry Pi Imager will happily write the **32-bit** Raspberry Pi OS onto it, and then `uname -m` prints `armv7l` and SteadyFire won't install. Choose a **64-bit** image (in Raspberry Pi Imager, look under *Raspberry Pi OS (other)* if the 64-bit build isn't offered as the default). There is no way to convert an existing 32-bit install — it needs a fresh card.
+>
+> Older boards — the Pi 1, Pi 2, and the original Pi Zero and Zero W — are 32-bit hardware. They can't run a 64-bit OS, so SteadyFire can't be installed on them at all.
 
 ## Install
 
