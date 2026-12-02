@@ -230,8 +230,12 @@ export class Session {
     // an ordinary session. Single-use, short-lived, bound to the one user.
     // ★ MEMORY ONLY: a restart voids every outstanding one, which costs a tap,
     // and nothing that signs someone in is ever written to disk.
+    // ★★ IT DIES WITH THE SESSION IT WAS ASKED FOR ON. Redeeming one mints a
+    // full session, so a stolen one that kept a fresh handoff in hand outlived
+    // the password change or forced reset meant to end it. Checked when it is
+    // redeemed, against the session row, so every way a session ends is covered.
 
-    createHandoffToken(user_id) {
+    createHandoffToken(user_id, session_token) {
         const now = Date.now();
         this._pruneHandoffs(now);
         // A bound on what one account can hold: each tap of Open mints one.
@@ -240,17 +244,25 @@ export class Session {
 
         const token   = buildCid(ENTITY.TOKEN);
         const seconds = this.App.config.session?.handoff_seconds ?? 60;
-        this._handoffs.set(_digest(token), { user_id, expires_at: now + seconds * 1000 });
+        this._handoffs.set(_digest(token), {
+            user_id, session_id: _digest(session_token), expires_at: now + seconds * 1000,
+        });
         return token;
     }
 
-    // The user_id it was issued to, or null when it is unknown, used or expired.
-    // Consumed on the first look, whatever the answer.
-    redeemHandoffToken(token) {
+    // The user_id it was issued to, or null when it is unknown, used or expired,
+    // or the session that asked for it is gone. Consumed on the first look,
+    // whatever the answer.
+    async redeemHandoffToken(token) {
         const key   = _digest(token);
         const entry = this._handoffs.get(key);
         this._handoffs.delete(key);
-        return entry && entry.expires_at > Date.now() ? entry.user_id : null;
+        if (!entry || entry.expires_at <= Date.now()) return null;
+        const row = await this.App.Database.get(
+            `SELECT 1 AS ok FROM session_token WHERE token_id = ? AND user_id = ? AND expires_at > ?`,
+            [entry.session_id, entry.user_id, new Date().toISOString()]
+        );
+        return row ? entry.user_id : null;
     }
 
     _pruneHandoffs(now) {

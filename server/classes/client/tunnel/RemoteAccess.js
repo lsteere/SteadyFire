@@ -43,7 +43,7 @@ import { NAME as BRAND_NAME } from '../../../../shared/Brand.js';
 import { installRoot } from '../../Config.js';
 import {
     PROTOCOL_VERSION, MESSAGE, ASSIGN_KIND, ERROR_CODE,
-    encodeMessage, parseMessage, splitLine, LineFramer, decodeProxyV2, houseHostname,
+    encodeMessage, parseMessage, splitLine, LineFramer, decodeProxyV2, houseHostname, boundedLimits,
 } from './Protocol.js';
 import {
     Acme, AcmeError, LETS_ENCRYPT, generateKey, certificateId, certificateExpiry,
@@ -69,6 +69,16 @@ const _DAY_MS           = 86400_000;
 const _CERT_RETRY_MS    = 3600_000; // failed validations are rate-limited: never sooner
 const _EXPIRY_WARN_DAYS = [14, 7, 2];   // §4.3 item 12
 const _CAA_RECHECK_MS   = 10 * 60_000;  // while the CAA record is not in place yet
+const _RELAY_TEXT_CHARS = 300;      // how much of the relay's own words reaches the log or a page
+const _DISPLACED_AGAIN_MS = 60_000; // displaced twice inside this: the ordinary backoff, not at once
+
+// ★★ HOW MANY VISITORS THAT HAVE NOT SIGNED IN MAY BE OPEN AT ONCE. The relay
+// carries a fixed number of streams per house (64), and a visitor needs no
+// password to hold one, so without this a few strangers could hold them all and
+// keep the family out. Over it the OLDEST is closed, never the new one refused:
+// the app signs in within a second or two of connecting and then no longer
+// counts. Half the relay's number, so there is always room behind it.
+const _MAX_UNSIGNED_VISITORS = 32;
 
 const _sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -82,8 +92,9 @@ export class RemoteAccess {
 
         this._control   = null;
         this._session   = null;
-        this._limits    = { pool_size: 3, heartbeat_seconds: 25, missed_heartbeats: 2 };
+        this._limits    = boundedLimits(null);
         this._idle      = new Set();    // pooled data connections not yet assigned
+        this._visitors  = new Set();    // open visitor sockets, oldest first
         this._dialing   = 0;            // data connections being dialled now
         this._pool_fails   = 0;         // refused data connections in a row (_refillLater)
         this._refill_timer = null;
@@ -93,6 +104,8 @@ export class RemoteAccess {
         this._not_before   = 0;         // the relay asked us to wait (rate_limited) until then
         this._timers       = new Set();
         this._displaced    = false;     // reconnecting after `displaced`: rotate once in
+        this._displaced_at = 0;         // when it was last displaced
+        this._at_once      = false;     // reconnect without the backoff (first displacement)
         this._waiting      = null;      // { type, resolve, reject } for rotate/release replies
         this._announced    = null;      // a full name the relay gave that the admin has not accepted
 
@@ -249,7 +262,7 @@ export class RemoteAccess {
             socket.destroy();
         }
 
-        if (reply?.type === MESSAGE.ERROR) throw new Error(reply.text);
+        if (reply?.type === MESSAGE.ERROR) throw new Error(reply.text.slice(0, _RELAY_TEXT_CHARS));
         if (reply?.type !== MESSAGE.REDEEMED) throw new Error('The relay did not answer. Try again in a minute.');
         const full = houseHostname(reply, relay);
         if (!full) throw new Error(`The relay offered "${reply.house_name}.${reply.domain}", which is not under ${relay}'s own domain. Refused.`);
@@ -465,7 +478,7 @@ export class RemoteAccess {
         }
 
         this._session = welcome.session;
-        this._limits  = { ...this._limits, ...welcome.limits };
+        this._limits  = boundedLimits(welcome.limits);
         this._connected_at = Date.now();
         this._setState(REMOTE_STATE.CONNECTED, null);
 
@@ -498,12 +511,17 @@ export class RemoteAccess {
     }
 
     _onError({ code, text }) {
-        log(this.App, 'WARN', _LABEL, `Relay: ${code} — ${text}`);
+        log(this.App, 'WARN', _LABEL, `Relay: ${code.slice(0, 40)} — ${text.slice(0, _RELAY_TEXT_CHARS)}`);
+        // The relay always closes after an error, so this side does too: one
+        // that kept sending them would write a log line for each.
+        this._control?.destroy();
         switch (code) {
             case ERROR_CODE.DISPLACED:
                 // D20: reconnect once, at once, and take the server back.
+                // Displaced again soon after is not that: it takes the backoff.
                 this._displaced = true;
-                this._backoff_ms = 0;
+                this._at_once = Date.now() - this._displaced_at > _DISPLACED_AGAIN_MS;
+                this._displaced_at = Date.now();
                 return;
             case ERROR_CODE.BAD_CREDENTIAL: {
                 // After `displaced`, a refused credential means the other party replaced it first (D20).
@@ -561,7 +579,9 @@ export class RemoteAccess {
         this._setState(REMOTE_STATE.BACKOFF, reason);
 
         let wait = 0;
-        if (!this._displaced) {
+        const at_once = this._at_once;
+        this._at_once = false;
+        if (!at_once) {
             this._backoff_ms = Math.min(Math.max(this._backoff_ms * 2, 1000), _BACKOFF_MAX_MS);
             wait = this._backoff_ms / 2 + Math.random() * this._backoff_ms / 2;
         }
@@ -696,12 +716,17 @@ export class RemoteAccess {
     /** Hands one visitor to the app (tls) or to the challenge responder (http). */
     _visitor(socket, kind, address) {
         if (kind === ASSIGN_KIND.HTTP) {
+            // Let's Encrypt's fetch is one short request, and this server never
+            // listens, so Node enforces no timeout on it (see PwaServer.tunnelServer).
+            const deadline = setTimeout(() => socket.destroy(), _REPLY_TIMEOUT_MS);
+            socket.once('close', () => clearTimeout(deadline));
             this._responder.emit('connection', socket);
             socket.resume();   // http.Server does not resume a paused socket (tls.Server does)
             return;
         }
         if (!this._secure_context || !this._tunnel) return socket.destroy();   // no certificate yet
 
+        this._makeRoom();
         const secure = new tls.TLSSocket(socket, {
             isServer:      true,
             secureContext: this._secure_context,
@@ -715,8 +740,15 @@ export class RemoteAccess {
         // A visitor that never finishes its handshake does not hold the socket.
         const handshake = setTimeout(() => secure.destroy(), 30_000);
         secure.once('secure', () => clearTimeout(handshake));
-        secure.once('close', () => clearTimeout(handshake));
+        secure.once('close', () => { clearTimeout(handshake); this._visitors.delete(secure); });
+        this._visitors.add(secure);
         this._tunnel.emit('connection', secure);
+    }
+
+    /** Closes the oldest visitor that has not signed in, when there are too many (SocketHub sets `signed_in`). */
+    _makeRoom() {
+        const unsigned = [...this._visitors].filter(visitor => !visitor.signed_in);
+        if (unsigned.length >= _MAX_UNSIGNED_VISITORS) unsigned[0].destroy();
     }
 
     /** :80 through the tunnel: only this server's outstanding challenge tokens. */

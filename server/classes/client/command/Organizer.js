@@ -426,6 +426,14 @@ export function organizerHandlers(app) {
             log(app, 'WARN', 'Organizer', `Refused a write to entry ${c.entry_id}: not visible to ${user_id}`);
             return null;
         }
+        // A new entry belongs to whoever made it, which need not be who is signed
+        // in: a phone two people use can still hold one that the first made
+        // offline. Stored under this caller it would be theirs, private text and
+        // all. Skipped, so the phone keeps it for its owner.
+        if (!existing && c.owner_user_id != null && c.owner_user_id !== user_id) {
+            log(app, 'WARN', 'Organizer', `Refused new entry ${c.entry_id} from ${user_id}: it belongs to someone else`);
+            return null;
+        }
         // The client's clock decides last-write-wins, so a time in the future
         // would win every comparison after it — the owner's later edits to the
         // title or sharing would lose to it indefinitely. No edit is newer than now.

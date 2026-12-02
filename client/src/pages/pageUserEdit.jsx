@@ -29,10 +29,11 @@
 import { useState, useRef, useEffect } from 'react';
 import { useUser }       from '../context/UserContext.js';
 import { formatDateTime } from '../utils/display.js';
-import { COMMANDS }      from '../../../shared/Shared.js';
+import { COMMANDS, ERRORS } from '../../../shared/Shared.js';
 import SaveButton from '../parts/buttonSave.jsx';
 import Page         from '../parts/page.jsx';
 import NameInput    from '../parts/inputName.jsx';
+import PasswordInput from '../parts/inputPassword.jsx';
 import ModalConfirm from '../parts/modalConfirm.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }     from '../context/I18nContext.jsx';
@@ -62,7 +63,7 @@ function RoleChip({ label, active, disabled, onClick, title }) {
 }
 
 export default function UserEditPage({ open, initialAccount, roleOptions = [], send, onSaved, showToast, onClose, navGuardRef, active }) {
-    const { t }         = useT();
+    const { t, tError } = useT();
     const { user }      = useUser();
     const currentUserId = user?.user_id;
     const settings      = user?.settings;
@@ -80,6 +81,7 @@ export default function UserEditPage({ open, initialAccount, roleOptions = [], s
     const [nameValue,  setNameValue]  = useState('');
     const [emailValue, setEmailValue] = useState('');
     const [editRole,   setEditRole]   = useState('user');
+    const [password,   setPassword]   = useState('');   // your own, to change your own email
     const [saving,     setSaving]     = useState(false);
     const [error,      setError]      = useState(null);
     const [resetOpen,  setResetOpen]  = useState(false);
@@ -92,6 +94,7 @@ export default function UserEditPage({ open, initialAccount, roleOptions = [], s
         setNameValue(initialAccount?.display_name ?? '');
         setEmailValue(initialAccount?.email ?? '');
         setEditRole(role);
+        setPassword('');
         setError(null);
         loadedSig.current = `${(initialAccount?.display_name ?? '').trim()}|${(initialAccount?.email ?? '').trim()}|${role}`;
     }, [open, initialAccount?.user_id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -114,6 +117,7 @@ export default function UserEditPage({ open, initialAccount, roleOptions = [], s
                 if (name !== (initialAccount.display_name ?? null) || email !== (initialAccount.email ?? '')) {
                     const result = await send(COMMANDS.USER_UPDATE, {
                         user_id: initialAccount.user_id, display_name: name, email,
+                        ...(needsPassword ? { current_password: password } : {}),
                     });
                     updated = { ...updated, ...result.user };
                 }
@@ -126,7 +130,7 @@ export default function UserEditPage({ open, initialAccount, roleOptions = [], s
                 onSaved?.(updated);
             }
         } catch (err) {
-            setError(err.message || t('common.save_failed'));
+            setError(err.code === ERRORS.PASSWORD_INCORRECT ? tError(err) : (err.message || t('common.save_failed')));
             setSaving(false);
             return;
         }
@@ -149,6 +153,11 @@ export default function UserEditPage({ open, initialAccount, roleOptions = [], s
     // ── Dirty tracking + unsaved-changes guard ─────────────────────────────────
     const currentSig = `${nameValue.trim()}|${emailValue.trim().toLowerCase() === (initialAccount?.email ?? '').toLowerCase() ? (initialAccount?.email ?? '').trim() : emailValue.trim()}|${editRole}`;
     const isDirty    = open && currentSig !== loadedSig.current;
+
+    // Your own email is how you sign in, so the server asks for your password
+    // with it (USER_UPDATE).
+    const needsPassword = isSelf
+        && emailValue.trim().toLowerCase() !== (initialAccount?.email ?? '').toLowerCase();
 
     // Holds the navigation continuation (`proceed`) while the discard modal is
     // open, so confirm can complete a Home/hamburger jump instead of just
@@ -176,7 +185,7 @@ export default function UserEditPage({ open, initialAccount, roleOptions = [], s
     return (
         <Page open={open} title={isNew ? t('useredit.title_new') : t('useredit.title_edit')} onClose={onClose}
             actions={
-                <SaveButton onSave={saveEditor} ready={isDirty && emailValid} saving={saving}
+                <SaveButton onSave={saveEditor} ready={isDirty && emailValid && (!needsPassword || !!password)} saving={saving}
                             title={isNew ? t('useredit.invite') : undefined} />
             }>
             <main className="card-grid">
@@ -195,6 +204,18 @@ export default function UserEditPage({ open, initialAccount, roleOptions = [], s
                                 onChange={e => setEmailValue(e.target.value)}
                                 placeholder={t('useredit.email_placeholder')} />
                         </div>
+                        {needsPassword && (
+                            <div className="field">
+                                <label className="dim">{t('useredit.email_password')}</label>
+                                <PasswordInput
+                                    placeholder={t('account.current_password')}
+                                    value={password}
+                                    onChange={e => setPassword(e.target.value)}
+                                    autoComplete="current-password"
+                                    disabled={saving}
+                                />
+                            </div>
+                        )}
                     </div>
 
                     {/* Account timestamps (existing users only) */}

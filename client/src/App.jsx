@@ -108,6 +108,7 @@ import { useNavStack } from './hooks/useNavStack.js';
 import { holdMsOf } from './hooks/useHoldToFire.js';
 import { featureOffer, rangesInUse } from './hooks/useFeature.js';
 import { readCache, writeCache, clearCache, readConnectedBefore, markConnectedBefore } from './utils/appCache.js';
+import { forgetEntries } from './utils/organizer.js';
 import { loadString, saveString } from './utils/localPrefs.js';
 import { takeHandoffToken } from './utils/remoteHandoff.js';
 import { flushCrashes, onCrashQueued } from './utils/crashReports.js';
@@ -967,8 +968,10 @@ export default function App() {
         // No session — show the login screen and send nothing. We must bail
         // before the reconcile below: hasConnectedBefore survives a sign-out
         // reload via sessionStorage, but that must not drive an unauthenticated
-        // USER_AUTH / data load.
+        // USER_AUTH / data load. Nothing cached belongs to anyone now, whatever
+        // ended the session.
         if (!hasToken()) {
+            clearCache();
             setNeedsLogin(true);
             return;
         }
@@ -995,7 +998,13 @@ export default function App() {
                 loadAuthenticatedData(result.user);
                 flushCrashes(send);
             })
-            .catch(() => {
+            .catch(err => {
+                // The server was asked and said no: this session is over, so
+                // what it kept on the device goes too, as at sign-out.
+                if (err?.code === ERRORS.FORBIDDEN) { forgetThisDevice(); return; }
+                // It never answered. That says nothing about the session, and
+                // the reconnect asks again.
+                if (err?.code === 'CONNECTION_CLOSED' || err?.code?.startsWith('CLIENT_')) return;
                 setToken(null);
                 setNeedsLogin(true);
             });
@@ -1083,11 +1092,19 @@ export default function App() {
     }
 
     async function handleSignOut() {
+        // Entries first: unsynced work can only be sent while still signed in.
+        await forgetEntries(send, userRef.current?.user_id);
         try { await send(COMMANDS.USER_LOGOUT); } catch { /* ignore */ }
+        await forgetThisDevice();
+    }
+
+    // Clear everything this session kept here, so "logged out = no offline
+    // access" is enforced by the data, not just the login gate: the token, the
+    // email, the organizer, and every cached value (user, device data,
+    // hasConnectedBefore, …).
+    async function forgetThisDevice() {
+        await forgetEntries();
         setToken(null);
-        // Clear cached identity so "logged out = no offline access" is enforced
-        // by the data, not just the login gate: drop the email and every cached
-        // value (user, device data, hasConnectedBefore, …).
         clearEmail();
         clearCache();
         window.location.reload();

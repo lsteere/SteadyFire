@@ -31,7 +31,9 @@
 // the client sends on every connect (USER_AUTH). An event about one person
 // names them (`broadcastEvent`'s `user_id`) and reaches only their sockets.
 // A revoked token is forgotten here too (forgetSessions), so signing out or a
-// forced reset stops the stream rather than waiting for the next command.
+// forced reset stops the stream rather than waiting for the next command — and
+// a person whose sessions were all revoked is disconnected, so their app
+// reconnects, is refused, and drops what it kept for offline use.
 //
 // ★ AND A BROWSER MAY ONLY CONNECT FROM THIS SERVER'S OWN HOST NAME — see
 // _allowsOrigin. Defence in depth for the login and setup-code paths, which
@@ -70,7 +72,8 @@ const _QUIET_COMMANDS = new Set([
 
 // The server doing its job, not failing at it — a caller turned away. Logged as
 // WARN so a mistyped password or setup code never reads as a server fault.
-const _REFUSALS = new Set([ERRORS.FORBIDDEN, ERRORS.LOGIN_FAILED, ERRORS.LOGIN_THROTTLED, ERRORS.SETUP_CODE_INVALID]);
+const _REFUSALS = new Set([ERRORS.FORBIDDEN, ERRORS.LOGIN_FAILED, ERRORS.LOGIN_THROTTLED, ERRORS.SETUP_CODE_INVALID,
+    ERRORS.PASSWORD_INCORRECT]);
 
 // The same, from a socket that has not signed in: a stranger's malformed
 // request is the stranger's fault. From a signed-in client these stay ERROR —
@@ -88,6 +91,10 @@ const _STRANGER_REFUSALS = new Set([ERRORS.UNKNOWN_COMMAND, ERRORS.INVALID_REQUE
 // and it reconnects.
 const MAX_UNSIGNED_PER_ADDRESS = 16;
 const MAX_UNSIGNED_TOTAL       = 256;
+
+// And how long one may stay. The sign-in page reconnects by itself, so the most
+// this costs anyone is a fresh socket under a form they left open.
+const MAX_UNSIGNED_MS = 10 * 60_000;
 
 // Log lines: one budget for the whole house, not one per address — an address
 // costs nothing to change. A socket that signs in gives back what it spent, so
@@ -285,6 +292,10 @@ export class SocketHub {
         // Who it has proven to be: { user_id, token } once a command carries a
         // valid token, null until then. Broadcasts skip a socket without one.
         ws.session  = null;
+        ws.unsigned_since = Date.now();
+        // The connection under it, told when it signs in (RemoteAccess counts
+        // the visitors that have not).
+        ws.transport = req?.socket ?? null;
         // Log lines it has cost while not signed in — given back when it does.
         ws.unsigned_lines = 0;
         // Bytes received since its last whole message, while not signed in.
@@ -381,7 +392,14 @@ export class SocketHub {
             this._Unsigned_.count = Math.max(0, this._Unsigned_.count - ws.unsigned_lines);
             ws.unsigned_lines = 0;
         }
-        ws.session = user ? { user_id: user.user_id, token } : null;
+        this._holdSession(ws, user ? { user_id: user.user_id, token } : null);
+    }
+
+    /** The one place a socket's session is set or cleared. */
+    _holdSession(ws, session) {
+        if (!session && ws.session) ws.unsigned_since = Date.now();
+        ws.session = session;
+        if (ws.transport) ws.transport.signed_in = !!session;
     }
 
     /**
@@ -395,6 +413,11 @@ export class SocketHub {
             if (!ws.isAlive) {
                 this._log(ws, 'INFO', `Terminating unresponsive client: ${ws.clientId}`);
                 ws.terminate();          // emits 'close' → removed from _clients
+                continue;
+            }
+            if (!ws.session && Date.now() - ws.unsigned_since > MAX_UNSIGNED_MS) {
+                this._log(ws, 'INFO', `Closing ${ws.clientId}: it never signed in`);
+                ws.close(1008, 'Sign in');
                 continue;
             }
             ws.isAlive = false;
@@ -515,7 +538,9 @@ export class SocketHub {
      * Stop sending to sockets whose session was just revoked — one token
      * (sign-out) or every token a person holds (forced reset, deleted account),
      * less the one that asked (a password change keeps its own session).
-     * The socket stays open; its next command is refused and it signs in again.
+     * A person's sockets are closed as well: their app reconnects and is refused
+     * at once, rather than at its next command. Signing out leaves the socket
+     * open, since it is the one answering.
      *
      * @param {{token?: string, user_id?: string, except_token?: string}} match
      */
@@ -523,8 +548,11 @@ export class SocketHub {
         for (const ws of this._clients) {
             if (!ws.session) continue;
             if (except_token && ws.session.token === except_token) continue;
-            if ((token && ws.session.token === token) || (user_id && ws.session.user_id === user_id)) {
-                ws.session = null;
+            if (user_id && ws.session.user_id === user_id) {
+                this._holdSession(ws, null);
+                ws.close(1008, 'Signed out');
+            } else if (token && ws.session.token === token) {
+                this._holdSession(ws, null);
             }
         }
     }

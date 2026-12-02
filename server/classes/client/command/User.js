@@ -73,6 +73,18 @@ export function userHandlers(app) {
         }
     }
 
+    // The signed-in person proves they know their password. Counted like a
+    // sign-in, under the account, so a stolen session cannot guess freely.
+    async function requireOwnPassword(current_password, user, missing = 'Current password is incorrect') {
+        if (!current_password) throw new CommandError(ERRORS.PASSWORD_INCORRECT, missing);
+        const throttle_keys = { user_id: user.user_id };
+        countAttempt(throttle_keys);
+        const valid = user.password_hash != null
+            && await bcrypt.compare(String(current_password), user.password_hash);
+        if (!valid) throw new CommandError(ERRORS.PASSWORD_INCORRECT, 'Current password is incorrect');
+        Throttle.clear(throttle_keys);
+    }
+
     return {
 
         // Find or create user.
@@ -172,6 +184,15 @@ export function userHandlers(app) {
             let result_user = null;
             if (params.settings) {
                 result_user = await app.User.update(params.user_id, params.settings);
+            }
+            // ★ YOUR OWN EMAIL IS HOW YOU SIGN IN, and where a reset link goes, so
+            // changing it takes the password, as changing the password does: a
+            // stolen session could otherwise lock its owner out. An admin
+            // changing someone else's has no such password to give.
+            if (params.email !== undefined && params.user_id === user.user_id
+                && String(params.email).trim().toLowerCase() !== user.email) {
+                await requireOwnPassword(params.current_password, user,
+                    'Type your current password to change your email address');
             }
             if (params.display_name !== undefined || params.email !== undefined) {
                 result_user = await app.User.updateProfile(params.user_id, {
@@ -464,13 +485,7 @@ export function userHandlers(app) {
             // Before the count: a new password that is too short is not a guess.
             validateNewPassword(params.new_password);
 
-            const throttle_keys = { user_id: user.user_id };
-            countAttempt(throttle_keys);
-            const valid = await bcrypt.compare(String(params.current_password), user.password_hash);
-            if (!valid) {
-                throw new CommandError(ERRORS.FORBIDDEN, 'Current password is incorrect');
-            }
-            Throttle.clear(throttle_keys);
+            await requireOwnPassword(params.current_password, user);
 
             const hash = await bcrypt.hash(params.new_password, 12);
             await app.Database.run(
@@ -478,6 +493,8 @@ export function userHandlers(app) {
                 [hash, user.user_id]
             );
             await app.Session.invalidateOthersForUser(user.user_id, token);
+            // A reset link still outstanding would let its holder set it again.
+            await app.Session.clearInviteTokens(user.user_id);
             return {};
         },
 
@@ -490,13 +507,13 @@ export function userHandlers(app) {
         // Signed in at home → the server's remote address, already signed in.
         // The token rides in the URL FRAGMENT, which no request ever carries,
         // so the relay and every server log never see it.
-        [COMMANDS.SESSION_HANDOFF]: async (_params, user) => {
+        [COMMANDS.SESSION_HANDOFF]: async (_params, user, token) => {
             if (!app.Remote?.isServing()) {
                 throw new CommandError(ERRORS.INVALID_OPERATION,
                     'Remote access is not working right now. Open Server Config → Remote Access to see why.');
             }
-            const token = app.Session.createHandoffToken(user.user_id);
-            return { url: `${app.Remote.servingUrl()}/#handoff=${encodeURIComponent(token)}` };
+            const handoff = app.Session.createHandoffToken(user.user_id, token);
+            return { url: `${app.Remote.servingUrl()}/#handoff=${encodeURIComponent(handoff)}` };
         },
 
         // ★ Counted on the ADDRESS only (D18): it carries no email, and a
@@ -506,7 +523,7 @@ export function userHandlers(app) {
             const throttle_keys = { address: connection?.address, via_tunnel: connection?.via_tunnel === true };
             countAttempt(throttle_keys);
 
-            const user_id = app.Session.redeemHandoffToken(String(params.token));
+            const user_id = await app.Session.redeemHandoffToken(String(params.token));
             const user = user_id == null ? null : await app.Database.get(
                 `SELECT * FROM user_account WHERE user_id = ?`, [user_id]
             );

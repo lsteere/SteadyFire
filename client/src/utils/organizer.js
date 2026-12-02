@@ -71,6 +71,7 @@ const _LS_KEY      = 'auto_organizer';   // fallback when IndexedDB is unavailab
 
 let _cache    = [];
 let _hydrated = false;
+let _forgotten = false;   // forgetEntries has run: nothing is written again before the reload
 let _dbPromise = null;
 
 function _idbUsable() {
@@ -219,6 +220,7 @@ export function loadEntries() {
 }
 
 function _persist(entries) {
+    if (_forgotten) return Promise.resolve();
     if (_idbUsable()) return _idbSet(_ENTRIES_KEY, entries);
     localStorage.setItem(_LS_KEY, JSON.stringify(entries));
     return Promise.resolve();
@@ -232,6 +234,37 @@ export function saveEntries(entries) {
     } catch (err) {
         console.error('[organizer] failed to persist entries', err);
     }
+}
+
+// What sign-out waits for the server to take unsynced work before going on.
+const _LAST_SYNC_MS = 5000;
+
+/**
+ * Take this person's entries off the device — at sign-out, and when the server
+ * says they are no longer signed in. The caller reloads right after.
+ *
+ * ★ UNSYNCED WORK STAYS, because nothing else holds it. It is invisible to
+ * anyone else who signs in here, is never sent as theirs (syncEntries), and goes
+ * to the server when its owner signs in again.
+ *
+ * @param {Function} [send]    given at sign-out, to send unsynced work first
+ * @param {string}   [user_id]
+ */
+export async function forgetEntries(send = null, user_id = null) {
+    try {
+        await hydrateEntries();
+        if (send && user_id && _cache.some(c => c.dirty)) {
+            await Promise.race([
+                syncEntries(send, user_id),
+                new Promise(resolve => setTimeout(resolve, _LAST_SYNC_MS)),
+            ]);
+        }
+    } catch { /* unreachable: the unsynced work stays */ }
+    const kept = _cache.filter(c => c.dirty);
+    try { await _persist(kept); } catch { /* storage unavailable: nothing is kept in it */ }
+    _cache = kept;
+    _forgotten = true;   // a sync still in flight must not put the rest back
+    removeKey(_DATE_NOTICES_KEY);
 }
 
 // ── Entry factories ──────────────────────────────────────────────────────────
@@ -435,11 +468,19 @@ function _baseOf(entry) {
     };
 }
 
+// May this person send this entry? Their own, or one the server already shares
+// with them. ★★ Anything else dirty on the device was left by someone else who
+// used it and signed out before it synced: sent from here, the server would take
+// it as a new entry of THIS person's, private text and all.
+function _maySend(entry, user_id) {
+    return entry.owner_user_id === user_id || (entry.base != null && canSee(entry, user_id));
+}
+
 export async function syncEntries(send, user_id) {
     const local = loadEntries();
 
     // Strip the local-only `dirty` flag before sending; `base` rides along.
-    const outgoing = local.filter(c => c.dirty).map(({ dirty, ...c }) => c);
+    const outgoing = local.filter(c => c.dirty && _maySend(c, user_id)).map(({ dirty, ...c }) => c);
 
     const { entries: remote = [] } = await send(COMMANDS.ORGANIZER_SYNC, { user_id, entries: outgoing });
 
@@ -451,6 +492,8 @@ export async function syncEntries(send, user_id) {
         seen.add(l.entry_id);
         const r = remoteById.get(l.entry_id);
         if (!r) {
+            // Someone else's unsent work: untouched until they sign in here again.
+            if (l.dirty && !_maySend(l, user_id)) { result.push(l); continue; }
             // Archived entries drop out of the active window (ORGANIZER_SYNC returns
             // only archived = 0), so they aren't echoed. A resolved round trip
             // means the server stored it — clear dirty so it's pruned below and

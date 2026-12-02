@@ -96,10 +96,20 @@ export const MAX_LINE_BYTES = 16 * 1024;
 
 const _NEWLINE = 0x0a;
 
+// The reason for refusing a message is sent back inside another message, and
+// `type` is the peer's own text: unclipped, a long enough one made the refusal
+// too long to encode, which threw.
+const _MAX_REASON_CHARS = 200;
+
 /** Why `fields` is not a valid `type` message, or null when it is. */
 function _invalidReason(type, fields) {
+    // ★★ A STRING, and one of OURS. Looking up whatever arrived turns it into a
+    // string first, which throws for an object such as {"toString":1} — one
+    // line from a stranger ended the process on either side — and finds
+    // inherited names such as "constructor".
+    if (typeof type !== 'string') return 'the message type must be a string';
+    if (!Object.hasOwn(_FIELDS, type)) return `unknown message type "${type.slice(0, _MAX_REASON_CHARS)}"`;
     const required = _FIELDS[type];
-    if (!required) return `unknown message type "${type}"`;
 
     for (const [name, kind] of Object.entries(required)) {
         const value = fields[name];
@@ -112,7 +122,7 @@ function _invalidReason(type, fields) {
     }
 
     if (type === MESSAGE.ASSIGN && !Object.values(ASSIGN_KIND).includes(fields.kind))
-        return `assign.kind "${fields.kind}" is not one of ${Object.values(ASSIGN_KIND).join(', ')}`;
+        return `assign.kind "${fields.kind.slice(0, _MAX_REASON_CHARS)}" is not one of ${Object.values(ASSIGN_KIND).join(', ')}`;
 
     return null;
 }
@@ -146,6 +156,24 @@ export function parseMessage(line) {
 
     const reason = _invalidReason(message.type, message);
     return reason ? { ok: false, reason } : { ok: true, message };
+}
+
+// What a house takes from a relay's `welcome.limits`: anything missing or out of
+// range falls back or is brought into range. The relay is trusted to carry
+// bytes, not to run the house — a pool of a billion, or a heartbeat of zero
+// seconds, would have stopped the house's server, at home included.
+const _LIMITS = Object.freeze({
+    pool_size:         { fallback: 3,  min: 1,  max: 16 },
+    heartbeat_seconds: { fallback: 25, min: 5,  max: 120 },
+    missed_heartbeats: { fallback: 2,  min: 1,  max: 10 },
+});
+
+/** @returns {{pool_size: number, heartbeat_seconds: number, missed_heartbeats: number}} */
+export function boundedLimits(limits) {
+    return Object.fromEntries(Object.entries(_LIMITS).map(([name, { fallback, min, max }]) => {
+        const value = limits?.[name];
+        return [name, Number.isFinite(value) ? Math.min(Math.max(Math.round(value), min), max) : fallback];
+    }));
 }
 
 /**

@@ -1069,6 +1069,7 @@ export const ERRORS = {
     LOGIN_THROTTLED:        'LOGIN_THROTTLED',
     // First sign-in on a new install without the right setup code (SetupCode).
     SETUP_CODE_INVALID:     'SETUP_CODE_INVALID',
+    PASSWORD_INCORRECT:     'PASSWORD_INCORRECT',     // the CURRENT password, asked for by a signed-in person
 };
 
 // ========================================================================

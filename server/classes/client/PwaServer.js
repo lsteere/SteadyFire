@@ -41,6 +41,12 @@ import { webManifest }     from '../../../shared/Manifest.js';
 
 const _MANIFEST_PATH = '/manifest.webmanifest';
 
+// What a visitor through the tunnel gets before its socket is the app's own (a
+// WebSocket): this long for its first whole request, and this long in all. The
+// second is what a slow phone needs to download the app, several times over.
+const _TUNNEL_REQUEST_MS = 30_000;
+const _TUNNEL_HTTP_MS    = 5 * 60_000;
+
 const MIME_TYPES = {
     '.html':        'text/html',
     '.js':          'text/javascript',
@@ -131,13 +137,35 @@ export class PwaServer extends SocketHub {
      * plain http.Server — and why the socket a request arrives on carries the
      * tunnel's marks (`via_tunnel`, `proxied_address`) for SocketHub to read.
      * Every response is HTTPS to the visitor, so it gets HSTS.
+     *
+     * ★★ IT NEVER LISTENS, SO NODE'S OWN TIMEOUTS NEVER RUN: http.Server starts
+     * the timer behind headersTimeout and requestTimeout on 'listening'. A
+     * visitor that finished its TLS handshake and sent nothing was held for
+     * ever, and the relay carries a fixed number per house. Hence _holdToTime.
      */
     tunnelServer() {
         if (this._Tunnel) return this._Tunnel;
         const Server_ = http.createServer((req, res) => this._serveStatic(req, res, true));
+        this._holdToTime(Server_);
         this._serveAlso(new WebSocketServer({ server: Server_, ...this._socketOptions() }));
         this._Tunnel = Server_;
         return Server_;
+    }
+
+    /**
+     * Ends a visitor that does not get to a request in time, or is still plain
+     * HTTP long after. A socket that becomes a WebSocket is let go of here;
+     * SocketHub has its own rules for one that never signs in.
+     */
+    _holdToTime(Server_) {
+        Server_.on('connection', (socket) => {
+            const first = setTimeout(() => socket.destroy(), _TUNNEL_REQUEST_MS);
+            const whole = setTimeout(() => socket.destroy(), _TUNNEL_HTTP_MS);
+            socket.once('close', () => { clearTimeout(first); clearTimeout(whole); });
+            socket._endHold = (upgraded) => { clearTimeout(first); if (upgraded) clearTimeout(whole); };
+        });
+        Server_.on('request', (req) => req.socket._endHold?.(false));
+        Server_.on('upgrade', (req) => req.socket._endHold?.(true));
     }
 
     // ========================================================================
