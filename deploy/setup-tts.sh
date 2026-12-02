@@ -67,24 +67,34 @@ ENV_FILE="$PREFIX/piper.env"
 # it — and asking people to pass --break-system-packages to install an optional
 # feature is not an answer.
 # ----------------------------------------------------------------------------
+# ★ AS THE SERVICE ACCOUNT, never root: the venv is that account's, so as root
+# this would run whatever it had put there.
+SERVICE_GROUP=$(id -gn "$SERVICE_USER")
+SERVICE_HOME=$(getent passwd "$SERVICE_USER" | cut -d: -f6)
+as_user() { runuser -u "$SERVICE_USER" -- env HOME="$SERVICE_HOME" "$@"; }
+for dir in "$VENV" "$VOICES"; do
+    [ ! -L "$dir" ] || fail "$dir is a link; refusing to write through it."
+    [ -d "$dir" ] || install -d -o "$SERVICE_USER" -g "$SERVICE_GROUP" "$dir"
+    chown -hR "$SERVICE_USER":"$SERVICE_GROUP" "$dir"
+done
+
 say "Installing piper-tts into $VENV ..."
-[ -d "$VENV" ] || python3 -m venv "$VENV"
-"$VENV/bin/pip" install --quiet --upgrade pip
+[ -x "$VENV/bin/python" ] || as_user python3 -m venv "$VENV"
+as_user "$VENV/bin/pip" install --quiet --upgrade pip
 # flask is what piper.http_server needs and the wheel does not pull in — the
 # module ships in the package but its dependency is an extra.
-"$VENV/bin/pip" install --quiet --upgrade piper-tts flask
+as_user "$VENV/bin/pip" install --quiet --upgrade piper-tts flask
 
 # ----------------------------------------------------------------------------
 # A voice. Two files per voice, <name>.onnx and <name>.onnx.json; the service
 # resolves them BY NAME out of this directory, which is also what lets the
 # server ask for a different one per request.
 # ----------------------------------------------------------------------------
-mkdir -p "$VOICES"
 if [ -f "$VOICES/$VOICE.onnx" ]; then
     say "Voice $VOICE already present."
 else
     say "Downloading voice $VOICE ..."
-    ( cd "$VOICES" && "$VENV/bin/python" -m piper.download_voices "$VOICE" ) \
+    ( cd "$VOICES" && as_user "$VENV/bin/python" -m piper.download_voices "$VOICE" ) \
         || fail "Could not download voice '$VOICE'. Check the name against https://huggingface.co/rhasspy/piper-voices and your network."
 fi
 
@@ -105,9 +115,9 @@ if [ -f "$PREFIX/config.json" ] && command -v node >/dev/null 2>&1; then
         say "Preloading the voice config.json already names: $PRELOAD"
     fi
 fi
+rm -f "$ENV_FILE"   # replaced, never written through a link
 printf 'PIPER_VOICE=%s\n' "$PRELOAD" > "$ENV_FILE"
-
-chown -R "$SERVICE_USER":"$(id -gn "$SERVICE_USER")" "$VENV" "$VOICES" "$ENV_FILE"
+chown -h "$SERVICE_USER":"$SERVICE_GROUP" "$ENV_FILE"
 
 # ----------------------------------------------------------------------------
 # The unit. __NODE__ and __WORKDIR__ go unused by this template; render_unit

@@ -208,7 +208,11 @@ ensure_persistent_journal
 # OWNERSHIP + SYSTEMD
 # ============================================================================
 if [ "$(id -u)" -eq 0 ]; then
-    chown -R "$SERVICE_USER":"$(id -gn "$SERVICE_USER")" "$PREFIX"
+    # Everything but the code, which is root's (secure_install), and never
+    # through a link.
+    find "$PREFIX" -mindepth 1 -maxdepth 1 ! -name releases ! -name current ! -name ot-br-posix \
+        -exec chown -hR "$SERVICE_USER":"$(id -gn "$SERVICE_USER")" {} +
+    secure_install "$RELEASE_DIR"
 fi
 
 if [ "$NO_SYSTEMD" -eq 0 ]; then

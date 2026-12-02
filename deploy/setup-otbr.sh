@@ -166,6 +166,9 @@ else
         fi
     done
 
+    # Built and run as root, so never from a checkout another account could edit.
+    if [ -e "$SRC" ] && [ "$(stat -c %u "$SRC")" -ne 0 ]; then rm -rf "$SRC"; fi
+
     say "Fetching OpenThread Border Router ${OTBR_REF:0:8} into $SRC ..."
     [ -d "$SRC/.git" ] || git clone --quiet "$OTBR_REPO" "$SRC"
     git -C "$SRC" fetch --quiet origin

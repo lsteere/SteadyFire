@@ -131,16 +131,16 @@ async function _migrateHere(prefix, db, release, say) {
         say(`${release} could not update the database: ${err.message}`);
         return false;
     } finally {
-        _giveBack(path.dirname(db.path), prefix);
+        _giveBack(path.dirname(db.path));
     }
     return true;
 }
 
-function _giveBack(dir, prefix) {
+function _giveBack(dir) {
     if (process.getuid?.() !== 0) return;
-    const { uid, gid } = fs.statSync(prefix);
+    const { uid, gid } = fs.statSync(dir);
     for (const name of fs.readdirSync(dir)) {
         const file = path.join(dir, name);
-        if (fs.statSync(file).uid === 0) fs.chownSync(file, uid, gid);
+        if (fs.lstatSync(file).uid === 0) fs.lchownSync(file, uid, gid);
     }
 }

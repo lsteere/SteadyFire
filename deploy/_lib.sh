@@ -47,8 +47,10 @@ render_unit() {
 #
 # Deliberately NOT a blanket rule. Each entry names an absolute path and its
 # full argument list, so this grants precisely: reboot, power off, starting the OS update unit. It cannot start any other unit, edit a unit, or run systemctl
-# with any other verb. The one wildcard is the WiFi adapter's name, which
-# differs between machines: `nmcli device connect` joins a saved network with
+# with any other verb. No wildcard: in sudoers a `*` matches spaces too, so it
+# would allow any arguments where it stands. The WiFi entries name the adapters
+# this machine has now; one plugged in later waits for the next update, which
+# writes this file again. `nmcli device connect` joins a saved network with
 # the secret NetworkManager already holds, and cannot read or change either;
 # `ip link set <adapter> down|up` restarts one that went deaf while connected,
 # which the server's own CAP_NET_ADMIN already allows. `nmcli device wifi list
@@ -61,7 +63,7 @@ render_unit() {
 # to parse can lock the machine out of sudo entirely, so it is validated before
 # it is ever placed.
 #
-# The authoritative list is in the code that invokes it: Host.PRIVILEGED_COMMANDS
+# The authoritative list is in the code that invokes it: Host.privilegedCommands
 # plus each adapter's sudoCommands(). That is what the running server composes
 # into the rule the config page tells the user to paste, so if this ever falls
 # behind, the UI still prints the correct line. Keep this a superset of both.
@@ -73,6 +75,14 @@ install_sudoers() {
 
     [ "$(id -u)" -eq 0 ] || { say "Not root — skipping sudoers rule."; return 0; }
     [ -n "$user" ]       || { say "No service user — skipping sudoers rule."; return 0; }
+
+    local wifi="" net name
+    for net in /sys/class/net/*; do
+        { [ -e "$net/phy80211" ] || [ -e "$net/wireless" ]; } || continue
+        name=${net##*/}
+        [[ "$name" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}$ ]] || continue
+        wifi="$wifi, /usr/bin/nmcli --wait 0 device connect $name, /usr/sbin/ip link set $name down, /usr/sbin/ip link set $name up"
+    done
 
     tmp=$(mktemp)
     cat > "$tmp" <<EOF
@@ -86,7 +96,7 @@ install_sudoers() {
 #   Host.unblockBluetooth()     — Server Config -> Bluetooth -> Turn on
 #   Host.startOsUpdate()        — System Settings -> Operating System Updates
 # (Bootable backups have their OWN file, written by setup-backup.sh.)
-$user ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/systemctl --no-block start $SLUG-os-update.service, /usr/bin/nmcli --wait 0 device connect *, /usr/bin/nmcli device wifi list --rescan yes, /usr/sbin/ip link set * down, /usr/sbin/ip link set * up, /usr/sbin/rfkill unblock bluetooth
+$user ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/systemctl --no-block start $SLUG-os-update.service, /usr/bin/nmcli device wifi list --rescan yes, /usr/sbin/rfkill unblock bluetooth$wifi
 EOF
 
     if ! visudo -cqf "$tmp" 2>/dev/null; then
@@ -553,7 +563,7 @@ remove_matterjs_server() {
     local unit=/etc/systemd/system/matterjs-server.service
     local data="$PREFIX/matter_data"
 
-    [ -d "$data/fabric" ] || return 0
+    [ -d "$data/fabric" ] && [ ! -L "$data" ] || return 0   # never through a link: what follows deletes, as root
     [ "$(id -u)" -eq 0 ] || { say "Not root — leaving the old Matter server's files in place."; return 0; }
     if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet matterjs-server.service; then
         say "WARNING: matterjs-server is running — leaving it and its files in place."
@@ -618,6 +628,66 @@ converge_host() {
         remove_matterjs_server
     fi
 
+    secure_install "$release_dir" || say "WARNING: could not finish making $PREFIX private."
+}
+
+# ----------------------------------------------------------------------------
+# install_owner — the account the server runs as: whoever owns the data.
+# NOT the prefix's owner, which is root (secure_install), and NOT $SUDO_USER:
+# the person running the updater is not necessarily that account, and a root
+# shell has no SUDO_USER at all.
+# ----------------------------------------------------------------------------
+install_owner() {
+    stat -c %U "$PREFIX/data" 2>/dev/null || stat -c %U "$PREFIX"
+}
+
+# ----------------------------------------------------------------------------
+# secure_install <release-dir> — who may read the server's data, and who may
+# change its code. Root only; safe to run again.
+#
+# ★★ THE CODE IS ROOT'S. The next update runs this release's scripts as root, so
+# an account that could write them — and the server is the one part of this that
+# answers the network — could become root by waiting. The release, the list of
+# releases and the `current` link belong to root; the prefix does too, sticky
+# and writable by the server's group, so the server still keeps its own files in
+# it (setup code, lock, remote_access/) but cannot rename what is root's.
+#
+# ★★ ONLY THE RELEASE BEING INSTALLED. Releases before 0.13 write their lock
+# inside their own directory and will not start if they cannot; they stay as
+# they are, so rolling back still works, and prune_releases removes them.
+#
+# ★ THE DATA IS THE SERVER'S ALONE: the database (password hashes), the Matter
+# fabric's private keys, the remote-access key. chmod runs AS THE OWNER — as
+# root it would follow a link planted there to anything on the machine.
+#
+# It does not make the service account harmless: that account is normally the
+# one a person logs in to and uses sudo from.
+# ----------------------------------------------------------------------------
+secure_install() {
+    local release_dir prefix owner group path
+    [ "$(id -u)" -eq 0 ] || return 0
+    prefix=$(readlink -f "$PREFIX")
+    release_dir=$(readlink -f "$1")
+    case "$release_dir" in "$prefix"/releases/?*) ;; *) return 0 ;; esac
+    owner=$(install_owner)
+    group=$(id -gn "$owner")
+
+    for path in config.json .env data matter_data remote_access certs logs; do
+        [ -e "$prefix/$path" ] || continue
+        runuser -u "$owner" -- chmod go= "$prefix/$path" \
+            || say "WARNING: could not make $prefix/$path private."
+    done
+
+    # X, not x: execute only where something already may. An updater run under a
+    # strict umask leaves files only root can read, and the server must start.
+    chown -R root:root "$release_dir"
+    chmod -R u=rwX,go=rX "$release_dir"
+    chown -h root:root "$prefix/releases"
+    chmod 0755 "$prefix/releases"
+    [ ! -L "$prefix/current" ] || chown -h root:root "$prefix/current"
+
+    chown "root:$group" "$prefix"
+    chmod 1775 "$prefix"
 }
 
 # ----------------------------------------------------------------------------

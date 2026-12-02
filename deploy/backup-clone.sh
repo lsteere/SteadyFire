@@ -389,6 +389,16 @@ _requireOwned() {
     fi
 }
 
+# A path on the COPY must be a plain path too. Mounted here, an absolute link on
+# the copy points back into the RUNNING system, and root would write through it.
+_requirePlainOnCopy() {
+    local root want
+    root=$(realpath -- "$MNT/root")
+    want="$root$1"
+    [ "$(realpath -m -- "$want")" = "$want" ] \
+        || die not_owned "$1 passes through a link on the copy; refusing to write there."
+}
+
 phaseSettle() {
     local ptuuid=${1:-} dev snapshot="" db_path="" paths=() names=() p n root_part left
     shift || true
@@ -417,6 +427,9 @@ phaseSettle() {
     mkdir -p "$MNT/root"
     trap _unmountAll EXIT
     mount "$root_part" "$MNT/root" || die mount_failed "Could not mount $root_part."
+
+    _requirePlainOnCopy "$db_path"
+    for p in "${paths[@]}"; do _requirePlainOnCopy "$p"; done
 
     stage settling
     local rsync_ex=()

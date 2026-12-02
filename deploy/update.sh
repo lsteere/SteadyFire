@@ -83,18 +83,11 @@ say "Unpacked release $VERSION"
 
 wire_release "$RELEASE_DIR"
 
-# The account that owns this install. install.sh chowns the whole prefix to the
-# service user, so the prefix's owner is that account — under --no-systemd too,
-# where there is no unit to read it from. NOT $SUDO_USER: the person running the
-# updater is not necessarily the account the service runs as, and a root shell
-# has no SUDO_USER at all. Files written as the wrong account leave the next
-# update failing on permissions inside the checkout.
-OWNER=$(stat -c %U "$PREFIX")
-
 if [ "$(id -u)" -eq 0 ]; then
-    chown -R "$OWNER":"$(id -gn "$OWNER")" "$RELEASE_DIR"
-    # Made by wire_release on the first update that has it — as root, here.
-    chown "$OWNER":"$(id -gn "$OWNER")" "$PREFIX/sounds"
+    # Made by wire_release on the first update that has it — as root, here. The
+    # release itself stays root's (secure_install, through converge_host).
+    OWNER=$(install_owner)
+    chown -h "$OWNER":"$(id -gn "$OWNER")" "$PREFIX/sounds"
 fi
 
 # Can this release's migrations reach the installed database? Asked BEFORE
