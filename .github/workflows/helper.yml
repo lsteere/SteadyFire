@@ -1,0 +1,86 @@
+# The SteadyFire Helper (helper/android), which cannot be built on a Raspberry Pi.
+#
+# A push that touches it builds it; a helper-v* tag builds the one to release.
+# Signed when the signing key is set (secrets HELPER_KEYSTORE_BASE64 and
+# HELPER_KEYSTORE_PASSWORD), unsigned as a compile check when it is not.
+#
+# The key is given to the one step that signs, and to nothing but Gradle, the
+# plugins helper/android names and GitHub's own actions, each pinned.
+name: helper
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['helper/android/**', '.github/workflows/helper.yml']
+    tags: ['helper-v*']
+
+permissions:
+  contents: read
+
+env:
+  GRADLE_VERSION: 9.9.3
+  GRADLE_SHA256: 4f2135b741f272acc88c168a52202a0a63fceee0cd61ee753da79694cd2b1e4b
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: A tag names the version it builds
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version=$(sed -n 's/^helper\.versionName=//p' helper/android/gradle.properties)
+          [ "$GITHUB_REF_NAME" = "helper-v$version" ] || {
+            echo "Tag $GITHUB_REF_NAME does not match version $version"; exit 1; }
+
+      - name: Gradle
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/gradle.zip" "https://services.gradle.org/distributions/gradle-$GRADLE_VERSION-bin.zip"
+          echo "$GRADLE_SHA256  $RUNNER_TEMP/gradle.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/gradle-$GRADLE_VERSION/bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        working-directory: helper/android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.HELPER_KEYSTORE_BASE64 }}
+          HELPER_KEYSTORE_PASSWORD: ${{ secrets.HELPER_KEYSTORE_PASSWORD }}
+          HELPER_KEY_ALIAS: helper
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            export HELPER_KEYSTORE_FILE="$RUNNER_TEMP/helper.jks"
+            trap 'rm -f "$HELPER_KEYSTORE_FILE"' EXIT
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$HELPER_KEYSTORE_FILE"
+          elif [ "${GITHUB_REF_TYPE}" = tag ]; then
+            echo "A release needs the signing key"; exit 1
+          fi
+          unset KEYSTORE_BASE64
+          gradle --no-daemon --console=plain :app:assembleRelease
+
+      - name: Sign check and names
+        run: |
+          mkdir out
+          version=$(sed -n 's/^helper\.versionName=//p' helper/android/gradle.properties)
+          dir=helper/android/app/build/outputs/apk/release
+          if [ -f "$dir/app-release.apk" ]; then
+            "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$dir/app-release.apk"
+            cp "$dir/app-release.apk" "out/steadyfire-helper-$version.apk"
+          else
+            cp "$dir/app-release-unsigned.apk" "out/steadyfire-helper-$version-unsigned.apk"
+          fi
+          (cd out && sha256sum *.apk | tee SHA256SUMS && ls -l)
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: steadyfire-helper
+          path: out/

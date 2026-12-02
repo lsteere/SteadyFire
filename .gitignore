@@ -37,3 +37,10 @@ logs/
 
 # The house's own sounds — outside the shipped library (server/sounds)
 server/house_sounds/
+
+# The helper app's build output, and any signing key left beside it.
+helper/android/.gradle/
+helper/android/**/build/
+helper/android/local.properties
+*.jks
+*.keystore

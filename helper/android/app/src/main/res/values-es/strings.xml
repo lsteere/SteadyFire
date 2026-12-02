@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SteadyFire Helper</string>
+    <string name="idle_title">Aquí no hay nada que hacer</string>
+    <string name="idle_text">SteadyFire abre esta aplicación cuando necesita el Bluetooth de este teléfono. Empiece a agregar un dispositivo en SteadyFire.</string>
+    <string name="approve_title">¿Ayudar a este servidor?</string>
+    <string name="approve_text">¿Usar el Bluetooth de este teléfono para emparejar dispositivos para %1$s, en %2$s?\n\nAcepte solo si este es su propio servidor.</string>
+    <string name="approve_text_unnamed">¿Usar el Bluetooth de este teléfono para emparejar dispositivos para el servidor en %1$s?\n\nAcepte solo si este es su propio servidor.</string>
+    <string name="agree">Aceptar</string>
+    <string name="refuse">No</string>
+    <string name="link_broken_title">Ese enlace no funciona</string>
+    <string name="link_broken_text">Vuelva a SteadyFire e inténtelo de nuevo.</string>
+    <string name="permission_title">El Bluetooth no está permitido</string>
+    <string name="permission_text">SteadyFire Helper necesita permiso para los dispositivos cercanos, para poder llegar al dispositivo que está agregando.</string>
+    <string name="permission_text_location">En esta versión de Android, buscar dispositivos Bluetooth necesita el permiso de ubicación. SteadyFire Helper no usa su ubicación.</string>
+    <string name="open_settings">Abrir ajustes</string>
+    <string name="bluetooth_off_title">El Bluetooth está apagado</string>
+    <string name="bluetooth_off_text">Encienda el Bluetooth para llegar al dispositivo que está agregando.</string>
+    <string name="turn_on">Encender</string>
+    <string name="no_bluetooth_title">Sin Bluetooth</string>
+    <string name="no_bluetooth_text">Este teléfono no puede llegar a dispositivos Bluetooth.</string>
+    <string name="location_off_title">La ubicación está apagada</string>
+    <string name="location_off_text">En esta versión de Android, buscar dispositivos Bluetooth necesita que la ubicación esté encendida. SteadyFire Helper no usa su ubicación.</string>
+    <string name="try_again">Reintentar</string>
+    <string name="cancel">Cancelar</string>
+    <string name="close">Cerrar</string>
+    <string name="connecting_title">Conectando con el servidor</string>
+    <string name="expired_title">Ese enlace ha caducado</string>
+    <string name="expired_text">Vuelva a SteadyFire e inténtelo de nuevo.</string>
+    <string name="unreachable_title">No se pudo llegar al servidor</string>
+    <string name="unreachable_text">Compruebe que este teléfono esté en la misma red que el servidor, vuelva a SteadyFire e inténtelo de nuevo.</string>
+    <string name="lost_title">Se perdió la conexión con el servidor</string>
+    <string name="lost_text">Vuelva a SteadyFire para ver si se agregó el dispositivo.</string>
+    <string name="too_old_title">Esta aplicación necesita una actualización</string>
+    <string name="too_old_text">Instale la versión más reciente de SteadyFire Helper desde su servidor.</string>
+    <string name="refused_title">El servidor lo rechazó</string>
+    <string name="refused_text">Vuelva a SteadyFire e inténtelo de nuevo.</string>
+    <string name="cancelled_title">Cancelado</string>
+    <string name="cancelled_text">Vuelva a SteadyFire.</string>
+    <string name="channel">Emparejamiento</string>
+    <string name="version">Versión %1$s</string>
+</resources>
