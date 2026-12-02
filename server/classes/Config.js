@@ -501,6 +501,20 @@ export function unbootableSections(patch, live_config = {}, env = process.env) {
     });
 }
 
+/**
+ * Does a patch carry a key named `__proto__` anywhere?
+ *
+ * ★★ The refusals in write() ask whether a section HAS a key, and one hidden in
+ * `__proto__` it does not have — but _deepMerge assigning it makes it the
+ * section's prototype, and the setting then reads as if it were there. That
+ * moved the mail server a stored password is sent to, past secretsRedirected.
+ */
+function _hidesPrototype(value) {
+    if (value === null || typeof value !== 'object') return false;
+    if (Object.hasOwn(value, '__proto__')) return true;
+    return Object.values(value).some(_hidesPrototype);
+}
+
 export class Config {
     constructor(App) {
         this.App = App;
@@ -527,6 +541,10 @@ export class Config {
         // FROM THE APP: the settings page is served by the process the bad value
         // stops from starting, so the only way back is a text editor over SSH.
         // Refuse while something is still running to say why.
+        if (_hidesPrototype(patch)) {
+            throw new Error('A setting cannot be named "__proto__".');
+        }
+
         const unbootable = unbootableSections(patch, this.App.config);
         if (unbootable.length > 0) {
             const { section, env_key } = unbootable[0];

@@ -58,6 +58,16 @@ export function saveString(key, value) {
     } catch { /* ignore */ }
 }
 
+// Tell `onChange` when ANOTHER tab writes or removes `key`, with what is stored
+// now (null = nothing). Returns the unsubscribe.
+export function onKeyChanged(key, onChange) {
+    const listener = (event) => {
+        if (event.key === key || event.key === null) onChange(loadString(key, null));
+    };
+    window.addEventListener('storage', listener);
+    return () => window.removeEventListener('storage', listener);
+}
+
 // ── Removal (any key) ────────────────────────────────────────────────────────
 export function removeKey(key) {
     try {

@@ -465,6 +465,11 @@ export function userHandlers(app) {
                 `SELECT * FROM user_account WHERE user_id = ?`, [user_id]
             );
             const token = await app.Session.createToken(updated_user.user_id);
+            // Every other session ends, as for Change Password. This socket takes
+            // the new one first, or the closing that follows could catch it with
+            // an old one and the answer would never arrive.
+            connection?.authenticated?.(updated_user, token);
+            await app.Session.invalidateOthersForUser(updated_user.user_id, token);
             return { user: app.User.parse(updated_user), token };
         },
 

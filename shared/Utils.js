@@ -807,6 +807,16 @@ function _errorReplacer(key, value) {
     return Detail_;
 }
 
+// How long a line's message, or its data, may be. Both can quote what someone
+// sent, and one request wrote a 5 MB row. Far above anything the server logs on
+// its own: a stack trace is a few thousand.
+const _LOG_MAX_CHARS = 20_000;
+
+function _clipLog(text) {
+    if (text.length <= _LOG_MAX_CHARS) return text;
+    return `${text.slice(0, _LOG_MAX_CHARS)}… (${text.length - _LOG_MAX_CHARS} more characters)`;
+}
+
 export function log(app, level, category, message, data = null) {
     // DEBUG output is gated behind debug mode — neither shown nor stored when off.
     if (level === 'DEBUG' && !_debugEnabled) return;
@@ -818,10 +828,11 @@ export function log(app, level, category, message, data = null) {
 
     // An Error prints its message, and its stack too on an ERROR line: the
     // console is where a live fault is read, and a message alone names no file.
+    message = _clipLog(String(message));
     const dataStr = data
-        ? (data instanceof Error
+        ? _clipLog(String(data instanceof Error
             ? (level === 'ERROR' ? (data.stack ?? data.message) : data.message)
-            : (typeof data === 'object' ? JSON.stringify(data, _errorReplacer, 2) : String(data)))
+            : (typeof data === 'object' ? JSON.stringify(data, _errorReplacer, 2) : data)))
         : '';
 
     // Composite IDs must never reach a user, so any message or data carrying one
@@ -867,7 +878,7 @@ function _emitLog(app, level, category, at, message, dataStr, data) {
                 level,
                 category,
                 message,
-                data ? JSON.stringify(data, _errorReplacer) : null
+                data ? _clipLog(JSON.stringify(data, _errorReplacer)) : null
             ]
         ).catch((err) => {
             console.error('LOG WRITE FAILED:', err.message);

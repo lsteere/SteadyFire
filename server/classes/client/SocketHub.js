@@ -113,6 +113,13 @@ const UNSIGNED_LOG_CHARS = 300;
 // but a client may send its first real request in the same breath as its token.
 const MAX_UNSIGNED_BYTES = 256 * 1024;
 
+// Messages one may send before it signs in. A sign-in page left open the whole
+// MAX_UNSIGNED_MS pings 60 times; the rest is room for a client that sends its
+// first requests in the same breath as its token. Size alone was no limit:
+// 2 MB of 48-byte messages from four sockets stopped the server for 6 s
+// (2026-12-02).
+const MAX_UNSIGNED_MESSAGES = 200;
+
 // No command's name is near this long (the longest is under 40). Longer is
 // refused before the name is logged or echoed.
 const MAX_COMMAND_LENGTH = 100;
@@ -311,12 +318,18 @@ export class SocketHub {
         ws.unsigned_lines = 0;
         // Bytes received since its last whole message, while not signed in.
         ws.unsigned_bytes = 0;
+        // Messages and pings received while not signed in.
+        ws.unsigned_messages = 0;
 
         this._clients.add(ws);
         this._log(ws, 'INFO', `Connected: ${ws.clientId}${ws.via_tunnel ? ' via tunnel' : ''}`);
 
         ws.on('pong',    ()     => { ws.isAlive = true; });
-        ws.on('message', (data) => { ws.unsigned_bytes = 0; this._onMessage(ws, data); });
+        ws.on('ping',    ()     => { this._tooManyUnsigned(ws); });
+        ws.on('message', (data) => {
+            ws.unsigned_bytes = 0;
+            if (!this._tooManyUnsigned(ws)) this._onMessage(ws, data);
+        });
         this._capUnread(ws, req?.socket);
         ws.on('close',   ()     => {
             this._clients.delete(ws);
@@ -348,6 +361,20 @@ export class SocketHub {
             ws.terminate();
         };
         socket.on('data', count);
+    }
+
+    /**
+     * Counts one message from a socket that has not signed in; true past
+     * MAX_UNSIGNED_MESSAGES, and it is closed. Still asked after that: one packet
+     * carries over a thousand, and ws delivers every one of them.
+     */
+    _tooManyUnsigned(ws) {
+        if (ws.session || ++ws.unsigned_messages <= MAX_UNSIGNED_MESSAGES) return false;
+        if (ws.unsigned_messages === MAX_UNSIGNED_MESSAGES + 1) {
+            this._log(ws, 'WARN', `Closing ${ws.clientId}: too many messages before signing in`);
+            ws.terminate();
+        }
+        return true;
     }
 
     /** True when a socket is too far behind on what it is owed; it is closed. See MAX_UNSIGNED_BACKLOG. */
@@ -421,7 +448,10 @@ export class SocketHub {
 
     /** The one place a socket's session is set or cleared. */
     _holdSession(ws, session) {
-        if (!session && ws.session) ws.unsigned_since = Date.now();
+        if (!session && ws.session) {
+            ws.unsigned_since    = Date.now();
+            ws.unsigned_messages = 0;
+        }
         ws.session = session;
         if (ws.transport) ws.transport.signed_in = !!session;
     }

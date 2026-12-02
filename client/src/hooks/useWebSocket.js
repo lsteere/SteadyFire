@@ -40,7 +40,7 @@
 import { useEffect, useRef, useCallback } from 'react';
 import CONFIG from '../config.js';
 import { refusalMessage, REQUEST_TIMEOUT_MS } from '../../../shared/Shared.js';
-import { loadString, saveString, removeKey } from '../utils/localPrefs.js';
+import { loadString, saveString, removeKey, onKeyChanged } from '../utils/localPrefs.js';
 import { handleRelayMessage } from '../utils/bluetoothRelay.js';
 
 // The session token. This hook is its only reader and writer — App asks
@@ -426,6 +426,11 @@ export function useWebSocket({ onConnected, onDisconnected, onEvent, onStatus, o
         document.addEventListener('visibilitychange', onVisibilityChange);
         window.addEventListener('online', onOnline);
         window.addEventListener('offline', onOffline);
+        // Another tab signed in or out: this one starts again as whoever is
+        // signed in now, rather than go on as someone who is not.
+        const offToken = onKeyChanged(TOKEN_KEY, stored => {
+            if (stored !== tokenRef.current) window.location.reload();
+        });
         connect();
 
         return () => {
@@ -439,22 +444,31 @@ export function useWebSocket({ onConnected, onDisconnected, onEvent, onStatus, o
             document.removeEventListener('visibilitychange', onVisibilityChange);
             window.removeEventListener('online', onOnline);
             window.removeEventListener('offline', onOffline);
+            offToken();
             wsRef.current?.close();
         };
     }, []); // empty deps — connect only once on mount
 
     function setToken(token) {
+        const ended = tokenRef.current;
         tokenRef.current = token;
         if (token) {
             saveString(TOKEN_KEY, token);
-        } else {
-            removeKey(TOKEN_KEY);
+        } else if (loadString(TOKEN_KEY, null) === ended) {
+            removeKey(TOKEN_KEY);   // only its own: another tab may have signed in since
         }
+    }
+
+    // Has another tab stored a different session? What this device keeps is then
+    // that person's, and not this tab's to clear.
+    function tokenReplaced() {
+        const stored = loadString(TOKEN_KEY, null);
+        return stored !== null && stored !== tokenRef.current;
     }
 
     function hasToken() {
         return !!tokenRef.current;
     }
 
-    return { send, setToken, hasToken };
+    return { send, setToken, hasToken, tokenReplaced };
 }

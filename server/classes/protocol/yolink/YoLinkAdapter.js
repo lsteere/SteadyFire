@@ -346,7 +346,14 @@ export class YoLinkAdapter extends ProtocolAdapter {
                         log(this.app, 'ERROR', 'YoLinkAdapter.mqtt', `Deferred sync failed`, e));
                 });
             });
-            client.on('message', (t, payload) => this._handleMqttMessage(t, payload));
+            // ★ A throw here is an uncaught exception, which ends the server.
+            client.on('message', (t, payload) => {
+                try {
+                    this._handleMqttMessage(t, payload);
+                } catch (err) {
+                    log(this.app, 'ERROR', 'YoLinkAdapter.mqtt', `Could not read a report on ${t}`, err);
+                }
+            });
             client.on('error', (err) => {
                 // Transient/self-healing: reconnectPeriod means mqtt.js retries
                 // on its own, and a cloud broker across the public internet
@@ -371,6 +378,10 @@ export class YoLinkAdapter extends ProtocolAdapter {
         try { msg = JSON.parse(payload.toString()); }
         catch (e) {
             log(this.app, 'WARN', 'YoLinkAdapter.mqtt', `Unparseable report on ${topic}`);
+            return;
+        }
+        if (msg === null || typeof msg !== 'object') {
+            log(this.app, 'WARN', 'YoLinkAdapter.mqtt', `Not a report on ${topic}`);
             return;
         }
 

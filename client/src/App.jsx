@@ -1017,7 +1017,7 @@ export default function App() {
         }
     }
 
-    const { send, setToken, hasToken } = useWebSocket({
+    const { send, setToken, hasToken, tokenReplaced } = useWebSocket({
         onConnected,
         onDisconnected: () => setConnected(false),
         onEvent: handleEvent,
@@ -1114,6 +1114,7 @@ export default function App() {
     }
 
     async function handleSignOut() {
+        if (tokenReplaced()) { window.location.reload(); return; }
         // Entries first: unsynced work can only be sent while still signed in.
         await forgetEntries(send, userRef.current?.user_id);
         try { await send(COMMANDS.USER_LOGOUT); } catch { /* ignore */ }
@@ -1124,7 +1125,10 @@ export default function App() {
     // access" is enforced by the data, not just the login gate: the token, the
     // email, the organizer, and every cached value (user, device data,
     // hasConnectedBefore, …).
+    // ★ Unless another tab has signed someone in since: all of it is theirs, so
+    // this tab only starts again.
     async function forgetThisDevice() {
+        if (tokenReplaced()) { window.location.reload(); return; }
         await forgetEntries();
         setToken(null);
         clearEmail();
