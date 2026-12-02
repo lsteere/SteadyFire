@@ -99,6 +99,10 @@ export class YoLinkAdapter extends ProtocolAdapter {
         this.app      = app;
         this.protocol = YoLinkAdapter.PROTOCOL;
 
+        // ⚠ NOT ENCRYPTED, and the username it carries is the account's access
+        // token. YoLink offers nothing else to an account's own credentials:
+        // port 8883 answers TLS but demands a client certificate, and no other
+        // port or wss path answered (tried 2026-12-01). The HTTPS API is encrypted.
         this._mqttUrl   = config.mqtt_url   || 'mqtt://api.yosmart.com:8003';
 
         this._Catalog = new YoLinkCatalog(app, this.protocol);

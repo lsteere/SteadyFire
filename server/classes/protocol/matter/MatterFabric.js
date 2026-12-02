@@ -425,6 +425,14 @@ export class MatterFabric {
             throw new Error(`Store ${store} is missing from ${storage_path}, and a new fabric would orphan the paired devices`);
         }
         // Before the registry services and the node take their locks.
+        // It holds the fabric's private keys: no other account may read it.
+        try {
+            fs.mkdirSync(storage_path, { recursive: true });
+            fs.chmodSync(storage_path, 0o700);
+        } catch (error) {
+            log(this.app, 'WARN', 'MatterFabric', `Could not make ${storage_path} private: ${error.message}`);
+        }
+
         _clearStaleLocks(this.app, storage_path);
 
         const { Environment, Logger, ServerNode, ControllerBehavior, DclBehavior, FabricId, VendorId, NodeId,

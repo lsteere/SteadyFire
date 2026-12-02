@@ -238,6 +238,7 @@ export default function AccessCodesSection({ cluster_cid, send, className = 'w-f
                                 type="text"
                                 inputMode="numeric"
                                 autoComplete="off"
+                                spellCheck={false}
                                 value={newPin}
                                 placeholder={t('accesscodes.new_pin_placeholder')}
                                 onChange={e => setNewPin(e.target.value)}
@@ -268,6 +269,7 @@ export default function AccessCodesSection({ cluster_cid, send, className = 'w-f
                                 type="text"
                                 inputMode="numeric"
                                 autoComplete="off"
+                                spellCheck={false}
                                 value={pin}
                                 placeholder={t('accesscodes.pin_placeholder')}
                                 onChange={e => setPin(e.target.value)}

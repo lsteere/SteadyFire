@@ -14,7 +14,12 @@ import path from 'path';
 // response can't be used to tell a registered email from an unregistered one
 // (account enumeration). Paired with _burnPasswordCompare() below so the two
 // paths also match on timing.
-const _LOGIN_FAILED = 'Invalid email or password';
+// An account with no password yet gets the same answer, so it carries the one
+// hint such a person needs.
+const _LOGIN_FAILED = 'Invalid email or password. If you were emailed a link to set your password, use it first.';
+
+// The longest an email address can be (RFC 5321).
+const _MAX_EMAIL_LENGTH = 254;
 
 const _SETUP_CODE_WRONG = 'That setup code is not correct. It is printed at the end of the install, ' +
     'and saved in the file setup-code beside config.json.';
@@ -58,6 +63,15 @@ async function _sendInviteEmail(app, recipient, token, kind) {
 
 export function userHandlers(app) {
     const Throttle = new LoginThrottle(app);
+
+    // Count this attempt, or refuse it. Before anything is looked up or awaited.
+    function countAttempt(keys) {
+        const locked_minutes = Throttle.take(keys);
+        if (locked_minutes > 0) {
+            throw new CommandError(ERRORS.LOGIN_THROTTLED,
+                `Too many failed sign-in attempts. Try again in ${locked_minutes} minute(s).`);
+        }
+    }
 
     return {
 
@@ -282,15 +296,14 @@ export function userHandlers(app) {
             requireParams(params, ['email']);
 
             const email = String(params.email).trim().toLowerCase();
+            if (email.length > _MAX_EMAIL_LENGTH) {
+                throw new CommandError(ERRORS.INVALID_REQUEST, 'That is too long to be an email address');
+            }
 
             // Refused before any lookup, so a locked-out unknown email and a
             // locked-out real one answer alike — see LoginThrottle.
             const throttle_keys = { email, address: connection?.address, via_tunnel: connection?.via_tunnel === true };
-            const locked_minutes = Throttle.lockedMinutes(throttle_keys);
-            if (locked_minutes > 0) {
-                throw new CommandError(ERRORS.LOGIN_THROTTLED,
-                    `Too many failed sign-in attempts. Try again in ${locked_minutes} minute(s).`);
-            }
+            countAttempt(throttle_keys);
 
             let user = await app.Database.get(
                 `SELECT * FROM user_account WHERE email = ?`, [email]
@@ -300,9 +313,13 @@ export function userHandlers(app) {
 
             // The first account goes to whoever can read the box's setup code,
             // not to whoever reaches the page first — see SetupCode.
-            if (bootstrap && !app.SetupCode.matches(params.setup_code)) {
-                Throttle.recordFailure(throttle_keys);
-                throw new CommandError(ERRORS.SETUP_CODE_INVALID, _SETUP_CODE_WRONG);
+            if (bootstrap) {
+                if (!app.SetupCode.matches(params.setup_code)) {
+                    throw new CommandError(ERRORS.SETUP_CODE_INVALID, _SETUP_CODE_WRONG);
+                }
+                Throttle.clear(throttle_keys);
+            } else {
+                requireParams(params, ['password']);
             }
 
             if (!user) {
@@ -330,30 +347,28 @@ export function userHandlers(app) {
                 // valid email with the wrong password — same required params,
                 // same bcrypt cost, same error — so login can't enumerate which
                 // emails have accounts.
-                requireParams(params, ['password']);
                 await _burnPasswordCompare(params.password);
-                Throttle.recordFailure(throttle_keys);
-                throw new CommandError(ERRORS.FORBIDDEN, _LOGIN_FAILED);
+                throw new CommandError(ERRORS.LOGIN_FAILED, _LOGIN_FAILED);
             }
 
             if (user.password_hash == null) {
                 // Passwordless account. The ONLY way to set a password is the
                 // emailed invite/reset link — except during first-run bootstrap.
-                // We do NOT leak the user_id or offer open setup otherwise.
+                // We do NOT leak the user_id or offer open setup otherwise, nor
+                // that this account is waiting for one — see _LOGIN_FAILED.
                 if (bootstrap) {
                     return { needs_password_setup: true, user_id: user.user_id };
                 }
-                throw new CommandError(ERRORS.FORBIDDEN,
-                    'Check your email for the link to set your password. ' +
-                    'Ask an admin to resend the invite if it has expired.');
+                await _burnPasswordCompare(params.password);
+                throw new CommandError(ERRORS.LOGIN_FAILED, _LOGIN_FAILED);
             }
 
-            requireParams(params, ['password']);
-            const valid = await bcrypt.compare(params.password, user.password_hash);
+            // String(): bcrypt throws on anything else, and only for an account
+            // that exists.
+            const valid = await bcrypt.compare(String(params.password), user.password_hash);
             if (!valid) {
                 // Same generic error as the unknown-email path above — see _LOGIN_FAILED.
-                Throttle.recordFailure(throttle_keys);
-                throw new CommandError(ERRORS.FORBIDDEN, _LOGIN_FAILED);
+                throw new CommandError(ERRORS.LOGIN_FAILED, _LOGIN_FAILED);
             }
             Throttle.clear(throttle_keys);
 
@@ -408,15 +423,11 @@ export function userHandlers(app) {
                 // Checked again here, because this is the call that actually
                 // claims the account — USER_LOGIN's check alone could be skipped.
                 const throttle_keys = { address: connection?.address };
-                const locked_minutes = Throttle.lockedMinutes(throttle_keys);
-                if (locked_minutes > 0) {
-                    throw new CommandError(ERRORS.LOGIN_THROTTLED,
-                        `Too many failed sign-in attempts. Try again in ${locked_minutes} minute(s).`);
-                }
+                countAttempt(throttle_keys);
                 if (!app.SetupCode.matches(params.setup_code)) {
-                    Throttle.recordFailure(throttle_keys);
                     throw new CommandError(ERRORS.SETUP_CODE_INVALID, _SETUP_CODE_WRONG);
                 }
+                Throttle.clear(throttle_keys);
             }
 
             const hash = await bcrypt.hash(params.new_password, 12);
@@ -450,12 +461,16 @@ export function userHandlers(app) {
                     'No password is set on this account — use the invite/reset link');
             }
 
-            const valid = await bcrypt.compare(params.current_password, user.password_hash);
+            // Before the count: a new password that is too short is not a guess.
+            validateNewPassword(params.new_password);
+
+            const throttle_keys = { user_id: user.user_id };
+            countAttempt(throttle_keys);
+            const valid = await bcrypt.compare(String(params.current_password), user.password_hash);
             if (!valid) {
                 throw new CommandError(ERRORS.FORBIDDEN, 'Current password is incorrect');
             }
-
-            validateNewPassword(params.new_password);
+            Throttle.clear(throttle_keys);
 
             const hash = await bcrypt.hash(params.new_password, 12);
             await app.Database.run(
@@ -489,18 +504,13 @@ export function userHandlers(app) {
         [COMMANDS.SESSION_REDEEM_HANDOFF]: async (params, _user, _token, _onProgress, connection) => {
             requireParams(params, ['token']);
             const throttle_keys = { address: connection?.address, via_tunnel: connection?.via_tunnel === true };
-            const locked_minutes = Throttle.lockedMinutes(throttle_keys);
-            if (locked_minutes > 0) {
-                throw new CommandError(ERRORS.LOGIN_THROTTLED,
-                    `Too many failed sign-in attempts. Try again in ${locked_minutes} minute(s).`);
-            }
+            countAttempt(throttle_keys);
 
             const user_id = app.Session.redeemHandoffToken(String(params.token));
             const user = user_id == null ? null : await app.Database.get(
                 `SELECT * FROM user_account WHERE user_id = ?`, [user_id]
             );
             if (!user) {
-                Throttle.recordFailure(throttle_keys);
                 throw new CommandError(ERRORS.FORBIDDEN,
                     'That link has expired or was already used. Sign in with your password.');
             }

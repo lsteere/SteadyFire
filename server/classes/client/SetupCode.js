@@ -19,7 +19,7 @@
 import fs     from 'fs/promises';
 import path   from 'path';
 import crypto from 'crypto';
-import { CONFIG_PATH } from '../Config.js';
+import { installRoot } from '../Config.js';
 import { isBootstrapWindow } from './command/_shared.js';
 import { log } from '../../../shared/Utils.js';
 
@@ -81,9 +81,7 @@ export class SetupCode {
     }
 
     async _path() {
-        let config = CONFIG_PATH;
-        try { config = await fs.realpath(CONFIG_PATH); } catch { /* use as given */ }
-        return path.join(path.dirname(config), _FILE);
+        return path.join(installRoot(), _FILE);
     }
 }
 

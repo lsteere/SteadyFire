@@ -13,6 +13,7 @@
 // ============================================================================
 
 import dotenv          from 'dotenv';
+import { realpathSync } from 'fs';
 import fs              from 'fs/promises';
 import net             from 'net';
 import path            from 'path';
@@ -31,6 +32,18 @@ const __dirname  = path.dirname(__filename);
 
 export const CONFIG_PATH = path.join(__dirname, '..', '..', 'config.json');
 const ENV_PATH    = path.join(__dirname, '..', '..', '.env');
+
+/**
+ * The install's own directory: where the real config.json is, and so where
+ * everything the server keeps beside it goes. NOT the release's — there
+ * config.json is a symlink, the directory belongs to root, and the next update
+ * replaces it.
+ */
+export function installRoot() {
+    let config = CONFIG_PATH;
+    try { config = realpathSync(CONFIG_PATH); } catch { /* use as given */ }
+    return path.dirname(config);
+}
 const _RESTART_SHUTDOWN_LIMIT_MS = 15000;
 
 /**

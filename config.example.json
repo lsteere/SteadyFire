@@ -30,6 +30,7 @@
         "host":   "smtp.protonmail.ch",
         "port":   587,
         "secure": false,
+        "require_tls": true,
         "user":   "you@proton.me",
         "from":   "SteadyFire <you@proton.me>",
         "timeout_seconds": 30

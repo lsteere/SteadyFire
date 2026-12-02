@@ -70,7 +70,7 @@ const _QUIET_COMMANDS = new Set([
 
 // The server doing its job, not failing at it — a caller turned away. Logged as
 // WARN so a mistyped password or setup code never reads as a server fault.
-const _REFUSALS = new Set([ERRORS.FORBIDDEN, ERRORS.LOGIN_THROTTLED, ERRORS.SETUP_CODE_INVALID]);
+const _REFUSALS = new Set([ERRORS.FORBIDDEN, ERRORS.LOGIN_FAILED, ERRORS.LOGIN_THROTTLED, ERRORS.SETUP_CODE_INVALID]);
 
 // The same, from a socket that has not signed in: a stranger's malformed
 // request is the stranger's fault. From a signed-in client these stay ERROR —
@@ -94,6 +94,21 @@ const MAX_UNSIGNED_TOTAL       = 256;
 // only sockets that never do are counted.
 const UNSIGNED_LOG_LINES     = 120;
 const UNSIGNED_LOG_WINDOW_MS = 60 * 60_000;
+
+// And how long one of those lines may be. A line budget alone is no budget: a
+// command name is the stranger's own text, and five of 7 MiB wrote 110 MB to
+// system_log.
+const UNSIGNED_LOG_CHARS = 300;
+
+// Bytes a socket may have waiting in an unfinished message before it signs in.
+// MAX_PAYLOAD_BYTES is for a signed-in client; times MAX_UNSIGNED_TOTAL it is
+// 2 GB. The largest honest message a stranger sends is a sign-in, under 1 KB,
+// but a client may send its first real request in the same breath as its token.
+const MAX_UNSIGNED_BYTES = 256 * 1024;
+
+// No command's name is near this long (the longest is under 40). Longer is
+// refused before the name is logged or echoed.
+const MAX_COMMAND_LENGTH = 100;
 
 export class SocketHub {
     /**
@@ -272,12 +287,15 @@ export class SocketHub {
         ws.session  = null;
         // Log lines it has cost while not signed in — given back when it does.
         ws.unsigned_lines = 0;
+        // Bytes received since its last whole message, while not signed in.
+        ws.unsigned_bytes = 0;
 
         this._clients.add(ws);
         this._log(ws, 'INFO', `Connected: ${ws.clientId}${ws.via_tunnel ? ' via tunnel' : ''}`);
 
         ws.on('pong',    ()     => { ws.isAlive = true; });
-        ws.on('message', (data) => this._onMessage(ws, data));
+        ws.on('message', (data) => { ws.unsigned_bytes = 0; this._onMessage(ws, data); });
+        this._capUnsigned(ws, req?.socket);
         ws.on('close',   ()     => {
             this._clients.delete(ws);
             this._log(ws, 'INFO', `Disconnected: ${ws.clientId}`);
@@ -287,6 +305,24 @@ export class SocketHub {
         });
 
         this._shedUnsigned(ws.address);
+    }
+
+    /**
+     * Close a socket that piles up an unfinished message before signing in.
+     * Counted on the raw socket, because ws reports a message only once all of
+     * it has been buffered. See MAX_UNSIGNED_BYTES.
+     */
+    _capUnsigned(ws, socket) {
+        if (!socket) return;
+        const count = (chunk) => {
+            if (ws.session) { ws.unsigned_bytes = 0; return; }
+            ws.unsigned_bytes += chunk.length;
+            if (ws.unsigned_bytes <= MAX_UNSIGNED_BYTES) return;
+            socket.off('data', count);
+            this._log(ws, 'WARN', `Closing ${ws.clientId}: a message over ${MAX_UNSIGNED_BYTES} bytes before signing in`);
+            ws.terminate();
+        };
+        socket.on('data', count);
     }
 
     /**
@@ -329,7 +365,9 @@ export class SocketHub {
         if (ws) ws.unsigned_lines += 1;
 
         if (this._Unsigned_.count <= UNSIGNED_LOG_LINES) {
-            log(this.app, level, this.label, message, error);
+            // The message and the error's own text can both be the stranger's.
+            const clip = (text) => String(text).slice(0, UNSIGNED_LOG_CHARS);
+            log(this.app, level, this.label, clip(message), error ? clip(error.message ?? error) : undefined);
         } else if (this._Unsigned_.count === UNSIGNED_LOG_LINES + 1) {
             log(this.app, 'WARN', this.label,
                 `More than ${UNSIGNED_LOG_LINES} log lines this hour from connections that have not signed in — ` +
@@ -395,6 +433,10 @@ export class SocketHub {
         if (!id || typeof command !== 'string' || !command) {
             this._send(ws, buildError(null, ERRORS.INVALID_REQUEST,
                 'Messages must include id and command'));
+            return;
+        }
+        if (command.length > MAX_COMMAND_LENGTH) {
+            this._send(ws, buildError(id, ERRORS.UNKNOWN_COMMAND, 'Unknown command'));
             return;
         }
 

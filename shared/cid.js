@@ -281,6 +281,26 @@ export function parseId(cid) {
 }
 
 /**
+ * Is this a cluster cid written the ONE way this server writes it?
+ *
+ * ★ parseId is forgiving: "….0257", "….257abc" and "….257.0" all parse to
+ * cluster 257, so each still reaches the device — while every rule, setting and
+ * index entry is found by comparing the cid as TEXT, and misses. A cid from
+ * outside that is not in this form must be refused before anything is looked up
+ * by it (DeviceService._requireClusterCid).
+ *
+ * @param {*} cid
+ * @returns {boolean}
+ */
+export function isClusterCid(cid) {
+    if (typeof cid !== 'string') return false;
+    const { protocol, fabric_id, node_id, endpoint_id, cluster_id } = parseId(cid);
+    if (!protocol || !fabric_id || !node_id) return false;
+    if (!Number.isInteger(endpoint_id) || !Number.isInteger(cluster_id)) return false;
+    return buildId(protocol, fabric_id, node_id, endpoint_id, cluster_id) === cid;
+}
+
+/**
  * The node_cid (Protocol.fabric.node) embedded in any deeper cid, or null for
  * anything that isn't a protocol cid (a Group / Routine / Mode cid has no node).
  *

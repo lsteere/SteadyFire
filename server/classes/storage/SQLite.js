@@ -25,7 +25,7 @@
 // ============================================================================
 
 import { DatabaseSync }        from 'node:sqlite';
-import { promises as fsp, existsSync } from 'fs';
+import { promises as fsp, existsSync, chmodSync } from 'fs';
 import path                    from 'path';
 import { log }          from '../../../shared/Utils.js';
 import { SqlAdapter }   from './SqlAdapter.js';
@@ -61,12 +61,26 @@ export class Database extends SqlAdapter {
             // Foreign key enforcement is ON by default in node:sqlite.
             this.database  = new DatabaseSync(this.config.path);
             this.connected = true;
+            this._makePrivate();
             this._applyPragmas();
             log(this.app, 'INFO', 'Database', `Connected to SQLite: ${this.config.path}`);
             return this;
         } catch (err) {
             this.database = null;
             throw new Error(`Failed to connect to SQLite: ${err.message}`);
+        }
+    }
+
+    /**
+     * The file holds password hashes and everyone's notes, so no other account
+     * on the machine may read it. Before the pragmas: SQLite gives -wal and -shm
+     * the database's own mode.
+     */
+    _makePrivate() {
+        try {
+            chmodSync(this.config.path, 0o600);
+        } catch (err) {
+            log(this.app, 'WARN', 'Database', `Could not make the database private: ${err.message}`);
         }
     }
 

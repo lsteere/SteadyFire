@@ -9,6 +9,9 @@
 // input prop (value, onChange, onKeyDown, placeholder, autoFocus, …) straight
 // through, so it drops in anywhere a plain password input was used.
 //
+// Spell check is off: once revealed it is an ordinary text field, and a browser
+// with cloud spell check sends what is typed in one to the browser's maker.
+//
 // `style` styles the wrapper (e.g. flex:1 inside a row); `inputStyle` styles
 // the inner input.
 
@@ -25,6 +28,7 @@ export default function PasswordInput({ style, inputStyle, ...inputProps }) {
             <input
                 {...inputProps}
                 type={show ? 'text' : 'password'}
+                spellCheck={false}
                 style={{ flex: 1, width: '100%', paddingRight: 'var(--space-3xl)', ...inputStyle }}
             />
             <button

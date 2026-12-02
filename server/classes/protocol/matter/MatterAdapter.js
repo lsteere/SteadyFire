@@ -50,7 +50,7 @@ import { bluetoothPicker, decodeSetupCode, isSetupCode, pairingFailure, pairingK
          phoneAdvert, pickedDeviceRefusal, shortDiscriminatorOf } from './MatterCommissioning.js';
 import { matterReadiness }        from './MatterReadiness.js';
 import { ProtocolAdapter }        from '../ProtocolAdapter.js';
-import { CONFIG_PATH }            from '../../Config.js';
+import { installRoot }            from '../../Config.js';
 import { log }                    from '../../../../shared/Utils.js';
 import { COMMISSION_TIMEOUT_MS, ERRORS, formatDurationWords } from '../../../../shared/Shared.js';
 import { buildId, parseId }       from '../../../../shared/cid.js';
@@ -218,7 +218,7 @@ export class MatterAdapter extends ProtocolAdapter {
         this._Link = new MatterFabric(app, {
             // Beside config.json, which is at the prefix on an install and the repo
             // root in development. Its real path: a release reaches it by a symlink.
-            storage_path:  path.join(path.dirname(fs.realpathSync(CONFIG_PATH)), 'matter_data'),
+            storage_path:  path.join(installRoot(), 'matter_data'),
             store:         MATTER_STORE_NAME,
             fabric_id:     MatterAdapter.FABRIC_ID,
             vendor_id:     MatterAdapter.VENDOR_ID,

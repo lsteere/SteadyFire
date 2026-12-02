@@ -373,6 +373,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                     host:   c.email?.host   ?? '',
                     port:   c.email?.port   ?? 587,
                     secure: c.email?.secure ?? false,
+                    require_tls: c.email?.require_tls ?? true,
                     user:   c.email?.user   ?? '',
                     from:   c.email?.from   ?? '',
                 });
@@ -431,6 +432,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
         host:   configRef.email?.host   ?? '',
         port:   configRef.email?.port   ?? 587,
         secure: configRef.email?.secure ?? false,
+        require_tls: configRef.email?.require_tls ?? true,
         user:   configRef.email?.user   ?? '',
         from:   configRef.email?.from   ?? '',
     });
@@ -1327,6 +1329,19 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                             <span className="toggle-slider" />
                         </span>
                     </label>
+
+                    <label className="drawer-item drawer-item--spread">
+                        <span>{t('serverconfig.require_tls')}</span>
+                        <span className="toggle-switch">
+                            <input
+                                type="checkbox"
+                                checked={!!emailDraft.require_tls}
+                                onChange={e => setEmailDraft(prev => ({ ...prev, require_tls: e.target.checked }))}
+                            />
+                            <span className="toggle-slider" />
+                        </span>
+                    </label>
+                    <p className="dim font-sm">{t('serverconfig.require_tls_hint')}</p>
 
                     <div className="drawer-item drawer-item--stack">
                         <span className="dim font-sm">{t('serverconfig.email_password')}</span>

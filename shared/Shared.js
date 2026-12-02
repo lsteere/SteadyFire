@@ -1065,6 +1065,7 @@ export const ERRORS = {
     PAIRING_UNCHECKED:      'PAIRING_UNCHECKED',
     FORBIDDEN: 'forbidden',
     // Sign-in refused for a while after repeated failures (LoginThrottle).
+    LOGIN_FAILED:           'LOGIN_FAILED',
     LOGIN_THROTTLED:        'LOGIN_THROTTLED',
     // First sign-in on a new install without the right setup code (SetupCode).
     SETUP_CODE_INVALID:     'SETUP_CODE_INVALID',

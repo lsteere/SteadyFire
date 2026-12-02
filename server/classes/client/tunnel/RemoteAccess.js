@@ -40,7 +40,7 @@ import crypto from 'node:crypto';
 import dns    from 'node:dns/promises';
 import { log } from '../../../../shared/Utils.js';
 import { NAME as BRAND_NAME } from '../../../../shared/Brand.js';
-import { CONFIG_PATH } from '../../Config.js';
+import { installRoot } from '../../Config.js';
 import {
     PROTOCOL_VERSION, MESSAGE, ASSIGN_KIND, ERROR_CODE,
     encodeMessage, parseMessage, splitLine, LineFramer, decodeProxyV2, houseHostname,
@@ -76,7 +76,7 @@ export class RemoteAccess {
     constructor(app) {
         this.App = app;
 
-        this._dir    = path.join(path.dirname(fs.realpathSync(CONFIG_PATH)), 'remote_access');
+        this._dir    = path.join(installRoot(), 'remote_access');
         this._state  = REMOTE_STATE.OFF;
         this._reason = null;            // why it is not connected, in a sentence
 

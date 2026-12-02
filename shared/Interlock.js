@@ -101,6 +101,10 @@ export function evaluateInterlocks(rules, readValues) {
  * "any value"; not knowing never means "no match". Inverting that would let a
  * command whose value cannot be told slip past the one rule written for it.
  *
+ * ★ A NUMBER IS COMPARED AS A NUMBER. The comparison is on text, so a guard on
+ * 4 missed "4.0" and " 4". A value that is not a number at all, against a guard
+ * that is, cannot be told — so the rule applies.
+ *
  * @param {object} rule
  * @param {*} value - the value being set, or null when there is none / it is unknown
  * @returns {boolean}
@@ -110,11 +114,22 @@ export function guardApplies(rule, value) {
     if (op == null) return true;
     if (value === null || value === undefined) return true;
     if (!COMPARISON_OPERATORS.has(op)) return true;
+    if (typeof value === 'object') return true;
+
+    let set = value;
+    if (_isNumeric(rule.guard_value)) {
+        if (typeof value !== 'boolean' && !_isNumeric(value)) return true;
+        set = Number(value);
+    }
     return matchesCondition({
         comparison_operator: op,
         internal_value:      rule.guard_value,
         threshold_value:     rule.guard_threshold,
-    }, value);
+    }, set);
+}
+
+function _isNumeric(value) {
+    return String(value ?? '').trim() !== '' && Number.isFinite(Number(value));
 }
 
 /**

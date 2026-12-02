@@ -708,6 +708,7 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                             type="text"
                             placeholder={t('commission.code_placeholder')}
                             autoComplete="off"
+                            spellCheck={false}
                             value={manualCode}
                             onChange={e => setManualCode(e.target.value)}
                         />
@@ -731,6 +732,7 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                             type="text"
                             inputMode="numeric"
                             autoComplete="off"
+                            spellCheck={false}
                             placeholder={t('commission.pin_placeholder')}
                             value={pinCode}
                             onChange={e => setPinCode(e.target.value.replace(/\D/g, '').slice(0, TYPED_CODE_MAX))}

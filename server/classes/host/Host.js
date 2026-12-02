@@ -63,11 +63,11 @@ const _WIFI_LIST            = `${_NMCLI} -t -f IN-USE,SSID,SIGNAL,FREQ device wi
 
 // A network interface name as the kernel allows it (IFNAMSIZ is 16 with the
 // NUL). Checked before a name read from nmcli is put on a command line.
-const _IFACE = /^[A-Za-z0-9_.-]{1,15}$/;
+const _IFACE = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}$/;
 
 // Installed root-owned by deploy/setup-backup.sh — OPT-IN, so it is absent on
 // most boxes — with its OWN sudoers file granting it with ANY arguments (the
-// script validates its own). Not in PRIVILEGED_COMMANDS for that reason: the
+// script validates its own). Not in privilegedCommands for that reason: the
 // main rule would be offering a permission for a tool that is not there.
 const _BACKUP = `/usr/local/sbin/${SLUG}-backup`;
 
@@ -106,36 +106,53 @@ const _OS_UPDATE_STATUS = `/var/lib/${SLUG}/os-update.json`;
  * sudoersRule() takes them as `extra` rather than listing them — a unit name
  * belonging to one protocol has no business in agnostic code.
  */
-// The nmcli entry ends in a wildcard because adapter names differ between
-// machines. What it grants is still one verb: connect a device, with the
-// network and secret NetworkManager already holds. It cannot read a password,
-// change a connection or create one. `--wait 0` returns as soon as the request
-// is queued — whether it worked is seen on the next health check, not assumed.
+// ★ THE WIFI ENTRIES NAME THIS MACHINE'S ADAPTERS. They used to end in `*`,
+// and in sudoers a `*` matches spaces too: `ip link set * down` allowed any
+// arguments at all in the middle. An adapter plugged in later is refused until
+// the rule is written again, which every update does (deploy/_lib.sh).
+// What nmcli's grants is one verb: connect a device, with the network and
+// secret NetworkManager already holds. It cannot read a password, change a
+// connection or create one. `--wait 0` returns as soon as the request is
+// queued — whether it worked is seen on the next health check, not assumed.
 // The rfkill entry unblocks every Bluetooth radio rather than one by number:
 // the numbers move (see Bluetooth.findAdapter), and a rule naming one would be
 // granting the wrong radio after the next reboot.
-// The two `ip link` entries carry the same interface-name wildcard. They are
-// not a widening: the server already holds CAP_NET_ADMIN for Bluetooth (its
+// The two `ip link` entries are not a widening: the server already holds CAP_NET_ADMIN for Bluetooth (its
 // unit grants it), which is all `ip link` needs. They go through sudo anyway
 // so that every command that changes the host is in this one list.
 // The WiFi scan entry (_WIFI_SCAN) takes no wildcard: it scans, and lists what
 // it heard, which carries no secret. Root only because polkit lets nobody but a
 // logged-in person ask for a scan (listWifiNetworks).
 // The OS update entry starts one named unit and nothing else (startOsUpdate).
-export const PRIVILEGED_COMMANDS = [
-    `${_SYSTEMCTL} reboot`,
-    `${_SYSTEMCTL} poweroff`,
-    _OS_UPDATE_START,
-    `${_NMCLI} --wait 0 device connect *`,
-    _WIFI_SCAN,
-    `${_IP} link set * down`,
-    `${_IP} link set * up`,
-    _BT_UNBLOCK,
-];
+export function privilegedCommands() {
+    return [
+        `${_SYSTEMCTL} reboot`,
+        `${_SYSTEMCTL} poweroff`,
+        _OS_UPDATE_START,
+        _WIFI_SCAN,
+        _BT_UNBLOCK,
+        ..._wifiAdapters().flatMap(device => [
+            `${_NMCLI} --wait 0 device connect ${device}`,
+            `${_IP} link set ${device} down`,
+            `${_IP} link set ${device} up`,
+        ]),
+    ];
+}
+
+// The same question deploy/_lib.sh's install_sudoers asks.
+function _wifiAdapters() {
+    const dir = '/sys/class/net';
+    try {
+        return fs.readdirSync(dir).filter(name => _IFACE.test(name)
+            && ['phy80211', 'wireless'].some(mark => fs.existsSync(`${dir}/${name}/${mark}`)));
+    } catch {
+        return [];
+    }
+}
 
 export function sudoersRule(os_user, extra = []) {
     const user = os_user || '<your-user>';
-    return `${user} ALL=(root) NOPASSWD: ${[...extra, ...PRIVILEGED_COMMANDS].join(', ')}`;
+    return `${user} ALL=(root) NOPASSWD: ${[...extra, ...privilegedCommands()].join(', ')}`;
 }
 
 // A hung systemctl must not hang the request forever. reboot/poweroff enqueue

@@ -24,7 +24,7 @@
 
 import { EVENTS, ORIGIN, COMMAND_STATUS, LOG_EVENT, STATE_VERIFY_HOLD_SECONDS_DEFAULT, formatDurationWords } from '../../../shared/Shared.js';
 import { log, buildCid, markReported, cidName, isEnabled } from '../../../shared/Utils.js';
-import { ENTITY, parseId, nodeCidOf, buildId } from '../../../shared/cid.js';
+import { ENTITY, parseId, nodeCidOf, buildId, isClusterCid } from '../../../shared/cid.js';
 import { levelOfResponse, LEVEL, DEFAULT_RESPONSE } from '../../../shared/Severity.js';
 import { isTimeable } from '../../../shared/Ranges.js';
 import { CATALOG_NAME } from '../storage/Dictionaries.js';
@@ -1033,6 +1033,18 @@ export class DeviceService {
         return !!this.app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id]?.is_operable;
     }
 
+    /**
+     * Refuse a cid that is not written the one way this server writes it, before
+     * anything is looked up by it. A cid arrives as text from a client, and
+     * "….257.0" reaches the same lock as "….257" while matching none of its
+     * safety interlocks, its out-of-service flag or its override hold.
+     */
+    _requireClusterCid(cluster_cid) {
+        if (!isClusterCid(cluster_cid)) {
+            throw new Error(`Not a service: ${String(cluster_cid).slice(0, 100)}`);
+        }
+    }
+
     /** Which of two commands reaching the SAME state should be the button. */
     _isMoreSpecificCommand(Cmd_, Other_) {
         const gated = !!Cmd_.required_feature, other_gated = !!Other_.required_feature;
@@ -1869,6 +1881,7 @@ export class DeviceService {
     }
 
     async processClusterCommand(cluster_cid, command_name, value = null, source, context = null) {
+        this._requireClusterCid(cluster_cid);
         const { protocol, node_cid } = parseId(cluster_cid);
         const Adapter = this.app.adapterFor(protocol);
 
@@ -2306,11 +2319,23 @@ export class DeviceService {
     }
 
     async writeClusterAttribute(cluster_cid, attribute_id, value, source, context = null) {
+        this._requireClusterCid(cluster_cid);
+        // The same for the attribute: 28 and "28" are one attribute, and nothing
+        // else is. Rules and the catalog find it by that text.
+        if (!/^\d{1,10}$/.test(String(attribute_id)) || String(Number(attribute_id)) !== String(attribute_id)) {
+            throw new Error(`Not an attribute: ${String(attribute_id).slice(0, 50)}`);
+        }
+        attribute_id = Number(attribute_id);
         const { protocol, cluster_id, node_cid } = parseId(cluster_cid);
         const Adapter = this.app.adapterFor(protocol);
 
         if (!Adapter) {
             throw new Error(`No adapter found for protocol "${protocol}" on ${cluster_cid}`);
+        }
+
+        // Out of service accepts nothing — see processClusterCommand.
+        if (this.isMuted(cluster_cid)) {
+            return { status: COMMAND_STATUS.SUPPRESSED_DISABLED };
         }
 
         // Derived up here rather than beside the override guard below, because

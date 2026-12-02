@@ -108,7 +108,7 @@ import { Notification }      from './classes/notification/Notification.js';
 import { Sound }             from './classes/managers/Sound.js';
 import { Pairing }           from './classes/managers/Pairing.js';
 import { BluetoothRelay }    from './classes/client/BluetoothRelay.js';
-import { Config, RUNTIME_SECRETS, applyTimezone, isDebugForced, remoteAccessOffered } from './classes/Config.js';
+import { Config, RUNTIME_SECRETS, applyTimezone, isDebugForced, installRoot, remoteAccessOffered } from './classes/Config.js';
 import { Host }              from './classes/host/Host.js';
 import { acquireInstanceLock, releaseInstanceLock } from './classes/host/InstanceLock.js';
 
@@ -277,7 +277,7 @@ class AutoServer {
         // Local variables
         // ====================================================================
         this._shuttingDown = false;
-        this._pidFile      = path.join(__dirname, '..', `${SLUG}-server.pid`);
+        this._pidFile      = path.join(installRoot(), `${SLUG}-server.pid`);
 
         // ====================================================================
         // Classes

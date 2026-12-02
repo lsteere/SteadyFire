@@ -31,6 +31,12 @@
 // tailnet: five wrong passwords from any device locked everyone out. With an
 // email to count, a loopback address is not counted; the setup-code path has
 // no email, so there it stays one bucket — only one person is setting up.
+// ★★ AN ATTEMPT IS COUNTED BEFORE IT IS CHECKED (take), and a success clears the
+// count. Counting after the check let every guess sent at the same moment past
+// the same zero: 40 at once were all answered, against a limit of 5. take() has
+// no await between reading the count and adding to it, and must never gain one.
+// ★ Change Password counts under the ACCOUNT (user_id) alone, so guesses from a
+// stolen session cannot lock its owner out of signing in.
 // ★ Memory only: a restart clears every count.
 //
 // Settings are read at call time from `config.login`, so a save needs no reinit.
@@ -41,8 +47,19 @@ export class LoginThrottle {
         this._failures = new Map();   // key -> { count, first_at, locked_until }
     }
 
+    /**
+     * Count one attempt, unless a key is locked out.
+     *
+     * @returns {number} minutes until the lockout lapses; 0 = counted, go ahead
+     */
+    take(keys) {
+        const minutes = this._lockedMinutes(keys);
+        if (minutes === 0) this._count(keys);
+        return minutes;
+    }
+
     // Minutes until the longest lockout among `keys` lapses; 0 when none is locked.
-    lockedMinutes(keys) {
+    _lockedMinutes(keys) {
         const now = Date.now();
         let until = 0;
         for (const key of this._keys(keys)) {
@@ -52,7 +69,7 @@ export class LoginThrottle {
         return until ? Math.ceil((until - now) / 60_000) : 0;
     }
 
-    recordFailure(keys) {
+    _count(keys) {
         const { max_failures, window_ms, lockout_ms } = this._settings();
         const now = Date.now();
         this._prune(now, window_ms);
@@ -68,13 +85,16 @@ export class LoginThrottle {
         }
     }
 
+    // The attempt succeeded: forget what was counted.
     clear(keys) {
         for (const key of this._keys(keys)) this._failures.delete(key);
     }
 
-    // { email, address, via_tunnel } -> the map keys; a caller with no socket has no address.
-    _keys({ email, address, via_tunnel = false }) {
+    // { email, address, via_tunnel } or { user_id } -> the map keys; a caller
+    // with no socket has no address.
+    _keys({ email, address, user_id, via_tunnel = false }) {
         const keys = [];
+        if (user_id) keys.push(`user:${user_id}`);
         if (email)   keys.push(via_tunnel ? `email:${email}:remote` : `email:${email}`);
         if (address && !(email && _isLoopback(address))) keys.push(`address:${address}`);
         return keys;

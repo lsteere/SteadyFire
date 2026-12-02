@@ -1279,6 +1279,11 @@ export class Notification {
             host:   cfg.host,
             port:   cfg.port   ?? 587,
             secure: cfg.secure ?? false,
+            // ★ Without it, a server that offers no STARTTLS — or anyone on the
+            // way who strips the offer — is sent the password in the clear.
+            // Off only when someone switched it off, for a mail server on their
+            // own network that has no encryption.
+            requireTLS: cfg.require_tls !== false,
             auth: {
                 user: cfg.user,
                 pass: password,

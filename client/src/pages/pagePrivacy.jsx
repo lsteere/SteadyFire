@@ -32,7 +32,7 @@ const KEPT = [
 ];
 
 // What leaves the server, one item per outside service — and last, what the
-// devices send on their own, which nothing here can see or stop.
+// browser and the devices send on their own, which nothing here can see or stop.
 const OUTSIDE = [
     'privacy.out_yolink',
     'privacy.out_matter',
@@ -42,6 +42,7 @@ const OUTSIDE = [
     'privacy.out_remote',
     'privacy.out_ai',
     'privacy.out_speech',
+    'privacy.out_browser',
     'privacy.out_devices',
 ];
 
