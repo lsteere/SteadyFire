@@ -371,7 +371,9 @@ export class YoLinkCloud {
         }, timeoutMs);
 
         if (res?.code !== '000000') {
-            throw new Error(`YoLink ${method} failed: ${res?.code ?? '?'} ${res?.desc ?? ''}`.trim());
+            const err = new Error(`YoLink ${method} failed: ${res?.code ?? '?'} ${res?.desc ?? ''}`.trim());
+            err.refused = true;   // YoLink answered, and the answer was no
+            throw err;
         }
         return res.data;
     }

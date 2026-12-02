@@ -5,11 +5,12 @@
 // YOLINK PROTOCOL ADAPTER
 // ============================================================================
 // All YoLink-specific logic lives in protocol/yolink/ (the analogue of
-// protocol/matter/). This file is the adapter; it uses two others:
+// protocol/matter/). This file is the adapter; it uses three others:
 //   YoLinkCatalog.js  what each device TYPE is — the declarative definitions
 //                     and every rule that reads them
 //   YoLinkCloud.js    the HTTPS client — token, API calls, command retries,
 //                     the brightness send queue
+//   YoLinkCertificate.js  the client certificate the MQTT connection needs
 //
 // Extends ProtocolAdapter -- implements the standard adapter interface so
 // SyncService/DeviceService drive it without knowing anything about YoLink's
@@ -49,6 +50,7 @@ import mqtt from 'mqtt';
 import { ProtocolAdapter } from '../ProtocolAdapter.js';
 import { YoLinkCatalog }   from './YoLinkCatalog.js';
 import { YoLinkCloud }     from './YoLinkCloud.js';
+import { YoLinkCertificate } from './YoLinkCertificate.js';
 import { playCount }       from '../../../../shared/Audio.js';
 import { log }             from '../../../../shared/Utils.js';
 import { buildId, parseId } from '../../../../shared/cid.js';
@@ -75,6 +77,31 @@ export class YoLinkAdapter extends ProtocolAdapter {
              + 'Enter the account secret in YoLink settings to activate it.';
     }
 
+    // The MQTT connection carries the account's access token, so it is encrypted
+    // or not made at all: there is no unencrypted fallback.
+    static MQTT_URL_DEFAULT = 'mqtts://api.yosmart.com:8883';
+    // What config.example.json shipped until 0.12.1, so what every older install
+    // has saved without anyone choosing it. Dropped from config.json at boot.
+    static _MQTT_URL_RETIRED = 'mqtt://api.yosmart.com:8003';
+
+    static _mqttUrlEncrypted(url) {
+        return /^mqtts:\/\//i.test(String(url ?? '').trim() || YoLinkAdapter.MQTT_URL_DEFAULT);
+    }
+
+    static saveRefusal(config) {
+        if (YoLinkAdapter._mqttUrlEncrypted(config?.yolink?.mqtt_url)) return null;
+        return 'The YoLink MQTT URL must start with mqtts://, so the connection is encrypted. '
+             + 'Leave it blank to use YoLink\'s own.';
+    }
+
+    // ★ Removed, not rewritten: blank means this release's default, and to an
+    // older release it means ITS default — so a rollback still connects.
+    static upgradeConfig(config) {
+        if (config?.yolink?.mqtt_url !== YoLinkAdapter._MQTT_URL_RETIRED) return false;
+        delete config.yolink.mqtt_url;
+        return true;
+    }
+
     static PING_TIMEOUT_MS         = 8_000;
     // RECONNECT_DELAY_MS is inherited from ProtocolAdapter, which also owns the
     // retry loop. Reused below as mqtt.js's own reconnectPeriod so the broker
@@ -99,11 +126,7 @@ export class YoLinkAdapter extends ProtocolAdapter {
         this.app      = app;
         this.protocol = YoLinkAdapter.PROTOCOL;
 
-        // ⚠ NOT ENCRYPTED, and the username it carries is the account's access
-        // token. YoLink offers nothing else to an account's own credentials:
-        // port 8883 answers TLS but demands a client certificate, and no other
-        // port or wss path answered (tried 2026-12-01). The HTTPS API is encrypted.
-        this._mqttUrl   = config.mqtt_url   || 'mqtt://api.yosmart.com:8003';
+        this._mqttUrl = String(config.mqtt_url ?? '').trim() || YoLinkAdapter.MQTT_URL_DEFAULT;
 
         this._Catalog = new YoLinkCatalog(app, this.protocol);
         this._Cloud   = new YoLinkCloud(app, {
@@ -117,6 +140,7 @@ export class YoLinkAdapter extends ProtocolAdapter {
             onTokenRefreshed: () => this._connectMqtt(),
             onCommandReply:   (Device, command, result) => this._emitEcho(Device, command, result),
         });
+        this._Certificate = new YoLinkCertificate(app, this._Cloud, config);
 
         this._onConnected = config.onConnected || null;
 
@@ -183,6 +207,11 @@ export class YoLinkAdapter extends ProtocolAdapter {
     async connect() {
         this._disconnecting = 0;
         this._connectedFired = 0;
+
+        // Both before anything is sent: the retry loop comes back every few
+        // seconds, and neither clears in one.
+        this._requireEncryptedUrl();
+        this._Certificate.throwIfHeld();
 
         await this._Catalog.load();
         await this._Cloud.authenticate();
@@ -256,11 +285,31 @@ export class YoLinkAdapter extends ProtocolAdapter {
         return this.Fabric;
     }
 
+    // The link, and why it is down when the reason is one a person can act on.
+    // Gaps show as monitor.gap_<code>.
+    async health() {
+        const gaps = [];
+        if (!YoLinkAdapter._mqttUrlEncrypted(this._mqttUrl)) gaps.push('yolink_mqtt_unencrypted');
+        else if (this._Certificate.refused)                  gaps.push('yolink_certificate_refused');
+        return { reachable: this.isConnected(), gaps, ble_in_use: false };
+    }
+
+    _requireEncryptedUrl() {
+        const refusal = YoLinkAdapter.saveRefusal({ yolink: { mqtt_url: this._mqttUrl } });
+        if (refusal) throw new Error(refusal);
+    }
+
     // ========================================================================
     // MQTT (asynchronous device reports)
     // ========================================================================
 
     async _connectMqtt() {
+        // Before the existing session is torn down, so a certificate YoLink
+        // will not give us cannot cost a session that is still working.
+        this._requireEncryptedUrl();
+        const Tls_ = await this._Certificate.tlsOptions();
+        if (this._disconnecting) throw new Error('YoLink is being stopped');
+
         // Replace any existing session (e.g. on token refresh).
         if (this._mqtt) {
             await new Promise(resolve => this._mqtt.end(true, {}, resolve));
@@ -276,6 +325,8 @@ export class YoLinkAdapter extends ProtocolAdapter {
                 reconnectPeriod: YoLinkAdapter.RECONNECT_DELAY_MS,
                 connectTimeout:  YoLinkCloud.REQUEST_TIMEOUT_MS,
                 clean:           true,
+                ...Tls_,
+                rejectUnauthorized: true,   // only YoLink's own server is given the token
             });
 
             let settled = 0;

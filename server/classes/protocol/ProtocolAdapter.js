@@ -78,6 +78,8 @@
 //
 // Lifecycle interface:
 //   static startRefusal(config)                switched on, but cannot start: why
+//   static saveRefusal(config)                 settings that may not be saved: why
+//   static upgradeConfig(config)               drop settings a release retired
 //   connect() / disconnect() / isConnected() / getFabric()
 //
 // Health interface -- this protocol's rows on the System Monitor:
@@ -1003,6 +1005,28 @@ export class ProtocolAdapter {
      */
     static startRefusal(config) {
         return null;
+    }
+
+    /**
+     * Why `config` may not be saved with this protocol's section as it stands —
+     * one sentence for the person saving — or null when it may.
+     *
+     * @param {object} config - the config as it would be after the save
+     * @returns {string|null}
+     */
+    static saveRefusal(config) {
+        return null;
+    }
+
+    /**
+     * Drop what this protocol's section still carries from a retired default.
+     * Edits `config` in place; asked once at boot (Config.upgradeLegacyKeys).
+     *
+     * @param {object} config
+     * @returns {boolean} true when something changed and must be written
+     */
+    static upgradeConfig(config) {
+        return false;
     }
 
     // ========================================================================

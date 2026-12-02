@@ -9,8 +9,7 @@
         "enabled": false,
         "uac_id": "ua_XXXXXXXXXXXXXXXX",
         "api_url": "https://api.yosmart.com/open/yolink/v2/api",
-        "token_url": "https://api.yosmart.com/open/yolink/token",
-        "mqtt_url": "mqtt://api.yosmart.com:8003"
+        "token_url": "https://api.yosmart.com/open/yolink/token"
     },
 
     "db": {

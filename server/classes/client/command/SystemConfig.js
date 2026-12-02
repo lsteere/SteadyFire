@@ -112,6 +112,14 @@ export function systemConfigHandlers(app) {
         // `unpair` asks a protocol that owns pairing to tell each device too.
         [COMMANDS.SYSTEM_CONFIG_SET]: async (params, user) => {
             requireParams(params, ['patch']);
+            for (const Class of app.SwitchableAdapters) {
+                const section = Class.CONFIG_SECTION;
+                if (!Object.hasOwn(params.patch, section)) continue;
+                const refusal = Class.saveRefusal({
+                    ...app.config, [section]: { ...app.config?.[section], ...params.patch[section] },
+                });
+                if (refusal) throw new CommandError(ERRORS.INVALID_REQUEST, refusal);
+            }
             const switching_off = app.ProtocolSwitch.switchingOff(params.patch);
             for (const protocol of switching_off) {
                 const { blockers } = await app.ProtocolSwitch.describe(protocol);

@@ -734,7 +734,12 @@ export class Config {
             .filter(key => Object.prototype.hasOwnProperty.call(cfg, key));
         const discovery_moved = this._isPlainObject(cfg.discovery)
             && Object.prototype.hasOwnProperty.call(cfg.discovery, 'enabled');
-        if (retired.length === 0 && !discovery_moved) return;
+        // Each protocol's own retired settings. Every one is asked: the edit IS
+        // the question, so this must not stop at the first.
+        const protocols = (this.App.SwitchableAdapters ?? [])
+            .filter(Class => Class.upgradeConfig(cfg))
+            .map(Class => Class.PROTOCOL);
+        if (retired.length === 0 && !discovery_moved && protocols.length === 0) return;
 
         // write() serializes this.App.config wholesale, so deleting the keys from
         // the live object before the write is what removes them from disk.
@@ -755,6 +760,10 @@ export class Config {
         if (discovery_moved) {
             log(this.App, 'INFO', 'Config',
                 'Moved discovery.enabled to features.discovery');
+        }
+        if (protocols.length > 0) {
+            log(this.App, 'INFO', 'Config',
+                `Removed a retired default setting: ${protocols.join(', ')}`);
         }
     }
 
