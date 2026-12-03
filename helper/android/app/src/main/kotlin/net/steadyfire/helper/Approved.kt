@@ -6,7 +6,7 @@ package net.steadyfire.helper
 import android.content.Context
 
 /**
- * The servers the person agreed to help. The one thing this app stores.
+ * The servers the person agreed to help.
  *
  * Without it, any web page could open the helper on a server of its own, which
  * would then drive this phone's Bluetooth.

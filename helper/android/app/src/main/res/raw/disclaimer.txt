@@ -1,0 +1,19 @@
+DISCLAIMER
+
+The SteadyFire Helper is different from the rest of SteadyFire. It is not a page in a browser, which limits what a page can do to your phone. It is an app installed on the phone, and it uses the phone's Bluetooth and network directly.
+
+• It acts on your server's instructions. While it is helping, the server you agreed to can use the phone's Bluetooth to connect to, read from and write to any Bluetooth Low Energy device in reach, not only the one you are adding. Agree only to a server you run or fully trust.
+
+• Its connection may not be encrypted. On a home network it is normally plain HTTP, and someone on that network could read it, change it, or pose as your server.
+
+• It keeps running while you use another app or lock the phone, until it finishes or you cancel it.
+
+• It may affect your phone. It may interfere with other Bluetooth connections (headphones, a watch, a car, a medical device), use battery, or cause the phone or its apps to slow down, stop responding or restart. Do not use it on a phone you depend on for a medical device or for emergency calls.
+
+• It is not from an app store. No store has reviewed it, and installing it may mean allowing apps from your browser or turning off a protection such as Auto Blocker. That is your choice and your risk: turn it back on afterward. Download the helper only from your own server or the SteadyFire project.
+
+• It does not update itself. You are responsible for installing newer versions, including security fixes.
+
+You install and use it entirely at your own risk. To the maximum extent permitted by law, the authors and contributors are not liable for any damage to or loss of use of your phone or any other device, loss of data, loss of privacy, or cost of repair or replacement arising from it.
+
+SteadyFire Helper is part of SteadyFire, and the whole of SteadyFire's disclaimer covers it too. It is provided "as is", with no warranty of any kind, express or implied. The full disclaimer is DISCLAIMER.md in the project, and Terms of Use in the SteadyFire app.

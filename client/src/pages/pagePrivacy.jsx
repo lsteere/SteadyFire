@@ -25,10 +25,11 @@ import Page         from '../parts/page.jsx';
 import TextSections from '../parts/sectionText.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
-// What stays: on the server, and in the browser.
+// What stays: on the server, in the browser, and in the Android helper app.
 const KEPT = [
     'privacy.server',
     'privacy.browser',
+    'privacy.helper',
 ];
 
 // What leaves the server, one item per outside service — and last, what the

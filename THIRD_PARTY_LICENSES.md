@@ -149,7 +149,9 @@ http://www.apache.org/licenses/LICENSE-2.0
 ## In the SteadyFire Helper (Android app)
 
 The helper app, `client/dist/helper/steadyfire-helper.apk` in a release, is this project's own
-code ([`helper/android/`](helper/android/)) with the following compiled in:
+code ([`helper/android/`](helper/android/)), under the AGPL like the rest. The app carries its own
+copy of these notices and of the license texts (its **Licenses** screen;
+`helper/android/app/src/main/assets/`). The following is compiled into it:
 
 - [OkHttp](https://square.github.io/okhttp/) and [Okio](https://square.github.io/okio/), © Square, Inc.
 - the [Kotlin](https://kotlinlang.org) standard library, © JetBrains s.r.o. and Kotlin contributors

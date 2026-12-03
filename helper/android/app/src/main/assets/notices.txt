@@ -1,0 +1,25 @@
+SteadyFire Helper
+
+Copyright (C) 2026 Larry Steere
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License below for more details.
+
+The source code is at https://github.com/lsteere/SteadyFire, in helper/android.
+
+
+PRIVACY
+
+The app keeps the addresses of the servers you agreed to help, and that you accepted its disclaimer, and nothing else. While it helps, it sends that server what nearby devices waiting to be paired announce over Bluetooth, and what the device being paired sends. It does not use your location, and it sends nothing to anyone else. Removing the app removes what it keeps.
+
+
+OTHER PEOPLE'S WORK IN THIS APP
+
+OkHttp and Okio, Copyright Square, Inc.
+The Kotlin standard library, Copyright JetBrains s.r.o. and Kotlin Programming Language contributors
+AndroidX (Annotation, Startup, Tracing), Copyright The Android Open Source Project
+
+These are under the Apache License, Version 2.0. Its text is below, after the GNU Affero General Public License.
+
+The Public Suffix List, as assets/PublicSuffixDatabase.list, its comments removed and its rules sorted. It is under the Mozilla Public License, Version 2.0: https://www.mozilla.org/MPL/2.0/. Its source is https://publicsuffix.org/list/public_suffix_list.dat.

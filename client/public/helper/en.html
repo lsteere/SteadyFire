@@ -21,6 +21,10 @@ li { margin-bottom: .75rem; }
 <h1>SteadyFire Helper</h1>
 <p>A small Android app that lends this phone's Bluetooth to SteadyFire while you add a device. It finds the device by its code, so there is no list to pick from. It is optional, and it does nothing the rest of the time.</p>
 <p>It needs Android 8 or newer.</p>
+<h2>Before you download it</h2>
+<p>SteadyFire Helper runs directly on the phone, not in a browser. While it helps, your server can use the phone's Bluetooth to reach any Bluetooth device nearby. The connection to your server may not be encrypted. The app may interfere with other Bluetooth devices, including medical ones, or affect how the phone works. No app store has reviewed it.</p>
+<p>It comes with no warranty, and you use it at your own risk. To the maximum extent permitted by law, its authors are not liable for any damage or loss.</p>
+<p>The helper shows this again when it first opens, with the full disclaimer, and does nothing until you accept it.</p>
 <a class="get" href="/helper/steadyfire-helper.apk">Download SteadyFire Helper</a>
 <h2>Installing it</h2>
 <ol>
@@ -34,10 +38,13 @@ li { margin-bottom: .75rem; }
 <h2>After installing it</h2>
 <ol>
 <li>In SteadyFire, start adding a device and tap <b>I've installed it</b>. Or turn on <b>Pair with the SteadyFire Helper</b> in <b>My Settings</b>.</li>
-<li>The helper opens by itself when you pair through this phone. The first time, it asks whether to help this server and whether it may reach nearby devices. Agree to both.</li>
+<li>The helper opens by itself when you pair through this phone. The first time, it asks you to accept its disclaimer, then whether to help this server and whether it may reach nearby devices.</li>
 </ol>
 <h2>Updating it</h2>
 <p>Download and install it again from this page. It replaces the one you have.</p>
+<h2>License, disclaimer and privacy</h2>
+<p>© 2026 Larry Steere. SteadyFire Helper is part of SteadyFire: free software under the GNU Affero General Public License, version 3 or later, <b>with no warranty</b>. The disclaimer above covers it, and SteadyFire's disclaimer (<b>Terms of Use</b> in the SteadyFire app) covers it too. To read the licenses, open the helper from its own icon and tap <b>Licenses</b>.</p>
+<p>The helper keeps the addresses of the servers you agreed to help, and that you accepted its disclaimer. While it helps, it sends that server what nearby devices waiting to be paired announce over Bluetooth, and what the device being paired sends. It does not use your location, and it sends nothing to anyone else.</p>
 
 </body>
 </html>

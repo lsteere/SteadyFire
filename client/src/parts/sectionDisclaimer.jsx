@@ -9,7 +9,9 @@
 // Use (pageTerms.jsx), where anyone can read them again afterwards. Both read
 // this list, so the text a person accepted is the text they can come back to.
 //
-// Keep the copy in sync with /DISCLAIMER.md at the repo root.
+// Keep the copy in sync with /DISCLAIMER.md at the repo root. The helper section
+// is also in the helper itself (helper/android, res/raw*/disclaimer.txt) and, in
+// short, on its install pages (public/helper/).
 
 import TextSections from './sectionText.jsx';
 
@@ -18,6 +20,7 @@ const SECTIONS = [
     'disclaimer.section_safety',
     'disclaimer.section_availability',
     'disclaimer.section_alpha',
+    'disclaimer.section_helper',
     'disclaimer.section_liability',
     'disclaimer.section_responsibility',
 ];

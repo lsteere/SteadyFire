@@ -28,15 +28,18 @@ import android.widget.ScrollView
 import android.widget.TextView
 
 /**
- * The one screen. Checks what a pairing needs — a server the person agreed to,
- * the permissions, Bluetooth on — and then shows what the server says.
+ * The one screen. Asks for the disclaimer once, checks what a pairing needs — a
+ * server the person agreed to, the permissions, Bluetooth on — and then shows what
+ * the server says.
  */
 class MainActivity : Activity() {
     private lateinit var titleView: TextView
     private lateinit var textView: TextView
     private lateinit var spinner: ProgressBar
+    private lateinit var scroll: ScrollView
     private lateinit var firstButton: Button
     private lateinit var secondButton: Button
+    private lateinit var thirdButton: Button
 
     private val main = Handler(Looper.getMainLooper())
     private val watcher: (Status) -> Unit = { show(it) }
@@ -102,6 +105,10 @@ class MainActivity : Activity() {
     // ---- What a pairing needs, one at a time --------------------------------
 
     private fun proceed() {
+        if (!Disclaimer(this).accepted) {
+            askDisclaimer()
+            return
+        }
         val raw = pending
         if (raw == null) {
             val status = Pairing.status
@@ -163,6 +170,32 @@ class MainActivity : Activity() {
         show(Status(Status.Kind.CONNECTING, busy = true))
         PairingService.start(this, raw)
     }
+
+    private fun askDisclaimer() {
+        say(R.string.disclaimer_title, getString(R.string.disclaimer_text))
+        buttons(
+            R.string.disclaimer_full to { fullDisclaimer() },
+            R.string.accept to {
+                Disclaimer(this).accept()
+                proceed()
+            },
+            R.string.decline to {
+                pending = null
+                finishAndRemoveTask()
+            },
+        )
+        scroll.scrollTo(0, 0)
+    }
+
+    private fun fullDisclaimer() {
+        // Too long to be read out by itself.
+        say(getString(R.string.disclaimer_title), disclaimerText(), View.ACCESSIBILITY_LIVE_REGION_NONE)
+        buttons(R.string.back to { askDisclaimer() })
+        scroll.scrollTo(0, 0)
+    }
+
+    private fun disclaimerText(): String =
+        resources.openRawResource(R.raw.disclaimer).bufferedReader().use { it.readText() }
 
     private val permissions: Array<String>
         get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -234,7 +267,17 @@ class MainActivity : Activity() {
 
     private fun idle() {
         say(R.string.idle_title, getString(R.string.idle_text))
-        buttons(close())
+        buttons(close(), R.string.licenses to { licenses() })
+    }
+
+    /** Whose this app is, on what terms, and what others' work is in it (assets/). */
+    private fun licenses() {
+        val texts = listOf(disclaimerText()) +
+            NOTICES.map { name -> assets.open(name).bufferedReader().use { it.readText() } }
+        // Too long to be read out by itself.
+        say(getString(R.string.licenses), texts.joinToString("\n\n\n"), View.ACCESSIBILITY_LIVE_REGION_NONE)
+        buttons(R.string.back to { idle() })
+        scroll.scrollTo(0, 0)
     }
 
     private fun close(): Pair<Int, () -> Unit> = R.string.close to {
@@ -244,7 +287,8 @@ class MainActivity : Activity() {
 
     private fun say(heading: Int, body: String) = say(getString(heading), body)
 
-    private fun say(heading: String, body: String) {
+    private fun say(heading: String, body: String, read: Int = View.ACCESSIBILITY_LIVE_REGION_POLITE) {
+        textView.accessibilityLiveRegion = read
         titleView.text = heading
         textView.text = body
         spinner.visibility = View.GONE
@@ -252,7 +296,7 @@ class MainActivity : Activity() {
     }
 
     private fun buttons(vararg actions: Pair<Int, () -> Unit>) {
-        listOf(firstButton, secondButton).forEachIndexed { i, button ->
+        listOf(firstButton, secondButton, thirdButton).forEachIndexed { i, button ->
             val action = actions.getOrNull(i)
             button.visibility = if (action == null) View.GONE else View.VISIBLE
             if (action != null) {
@@ -280,7 +324,11 @@ class MainActivity : Activity() {
         spinner = ProgressBar(this)
         firstButton = Button(this)
         secondButton = Button(this)
-        val version = TextView(this).apply { text = getString(R.string.version, BuildConfig.VERSION_NAME) }
+        thirdButton = Button(this)
+        val version = TextView(this).apply {
+            text = getString(R.string.version, BuildConfig.VERSION_NAME) + "\n" + getString(R.string.legal)
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
 
         fun below() = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -290,13 +338,16 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(gap, gap, gap, gap)
-            for (view in listOf(titleView, textView, spinner, firstButton, secondButton, version)) addView(view, below())
+            for (view in listOf(titleView, textView, spinner, firstButton, secondButton, thirdButton, version)) {
+                addView(view, below())
+            }
         }
-        return ScrollView(this).apply {
+        scroll = ScrollView(this).apply {
             // Clear of the status and navigation bars, which the window is drawn under.
             fitsSystemWindows = true
             addView(column)
         }
+        return scroll
     }
 
     private companion object {
@@ -307,5 +358,6 @@ class MainActivity : Activity() {
         const val GAP_DP = 20
         const val TITLE_SP = 26f
         const val TEXT_SP = 18f
+        val NOTICES = listOf("notices.txt", "AGPL-3.0.txt", "Apache-2.0.txt")
     }
 }

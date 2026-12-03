@@ -420,7 +420,8 @@ export function isReadCommand(wire) {
 
 // Bump when the disclaimer's substance changes materially — every account
 // with a stale (or null) user_account.disclaimer_version is re-gated on
-// next login.
+// next login. The helper app asks for its own (helper/android, Disclaimer.kt), so
+// a change to the helper's section alone does not bump this.
 export const DISCLAIMER_VERSION = '1';
 
 // How long a swipe-delete that has no confirm dialog waits, under a Cancel bar,

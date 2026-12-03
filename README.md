@@ -171,6 +171,10 @@ any later version. It is distributed in the hope that it will be useful, but
 **WITHOUT ANY WARRANTY** — without even the implied warranty of merchantability
 or fitness for a particular purpose. See the license for details.
 
+The SteadyFire Helper, an Android app your server offers for download, is part of
+SteadyFire ([`helper/android/`](helper/android/)) and under the same license. Its
+own **Licenses** screen holds the license texts and the third-party notices.
+
 Because SteadyFire is a network-facing application, AGPL section 13 applies: if
 you run a modified version and let others interact with it over a network, you
 must offer those users the corresponding source.
