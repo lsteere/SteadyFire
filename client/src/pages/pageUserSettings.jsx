@@ -10,6 +10,7 @@
 // Controls:
 //   Theme                toggle  Dark / Light
 //   System Monitor       select  Always / Only When Needed / Never  (Sheet)
+//   Helper App           toggle  Pair through the Android helper app, and how to install it
 //   Temperature          toggle  Celsius / Fahrenheit
 //   Time Format          toggle  12h / 24h
 //   Date Format          select  MDY / DMY / YMD  (Sheet)
@@ -27,19 +28,20 @@
 
 import { useState } from 'react';
 import { useUser }     from '../context/UserContext.js';
-import { userCan, CAP } from '../../../shared/Shared.js';
+import { COMMANDS, userCan, canRun, CAP } from '../../../shared/Shared.js';
 import Header          from '../parts/header.jsx';
 import Sheet     from '../parts/sheet.jsx';
 import { MONITOR_ON_HOME, MONITOR_ON_HOME_DEFAULT } from '../parts/monitorVisibility.js';
 import CollapseCard    from '../parts/cardCollapse.jsx';
 import NotificationPrefsCard    from '../cards/cardNotificationPrefs.jsx';
 import { useT }        from '../context/I18nContext.jsx';
+import { openHelperInstall } from '../utils/helperApp.js';
 import { useOrganizer } from '../context/OrganizerContext.jsx';
 
 export default function UserSettingsPage({ open, send, connected, onClose }) {
 
     const { user, settings, updateSetting } = useUser();
-    const { t } = useT();
+    const { t, lang } = useT();
     const organizer = useOrganizer();
 
     const [datePickerOpen,    setDatePickerOpen]    = useState(false);
@@ -152,6 +154,28 @@ export default function UserSettingsPage({ open, send, connected, onClose }) {
                     </label>
 
                     <div className="drawer-divider" />
+
+                    {/* The Android helper app, for whoever may pair a device.
+                        ABSENT reads off: nobody has it until they install it. */}
+                    {canRun(user, COMMANDS.BLUETOOTH_HELPER_PASS) && <>
+                    <label className="drawer-item drawer-item--spread">
+                        <span>{t('settings.helper_app')}</span>
+                        <span className="toggle-switch">
+                            <input
+                                type="checkbox"
+                                checked={s.helper_app === 1}
+                                onChange={e => updateSetting('helper_app', e.target.checked ? 1 : 0)}
+                            />
+                            <span className="toggle-slider" />
+                        </span>
+                    </label>
+                    <div className="drawer-item drawer-item--spread" onClick={() => openHelperInstall(lang)}>
+                        <span>{t('settings.helper_install')}</span>
+                        <span className="dim">›</span>
+                    </div>
+
+                    <div className="drawer-divider" />
+                    </>}
 
                     <label className="drawer-item drawer-item--spread">
                         <span>{t('settings.temperature')}</span>

@@ -1058,7 +1058,10 @@ export default function App() {
     // Same gate and shape as the commissionable set above. A restart ends every
     // pairing, and the reconnect's fetch is what clears them from Home.
     useEffect(() => {
-        if (!connected || !canRun(user, COMMANDS.PAIRING_GET_ALL)) { setPairings({ active: [], failed: [] }); return; }
+        if (!canRun(user, COMMANDS.PAIRING_GET_ALL)) { setPairings({ active: [], failed: [] }); return; }
+        // Kept while offline: the pairing sheet reads a pairing gone from the list
+        // as one that ended.
+        if (!connected) return;
         send(COMMANDS.PAIRING_GET_ALL, {})
             .then(r => setPairings({ active: r?.active || [], failed: r?.failed || [] }))
             .catch(() => {});
@@ -1673,6 +1676,7 @@ export default function App() {
                         target={d.target ?? null}
                         devices={devices}
                         pairings={pairings.active}
+                        failedPairings={pairings.failed}
                         onStopPairing={canRun(user, COMMANDS.PAIRING_STOP) ? stopPairing : undefined}
                     />
                 );

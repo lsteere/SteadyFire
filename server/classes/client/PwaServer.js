@@ -64,6 +64,9 @@ const MIME_TYPES = {
     '.svg':         'image/svg+xml',
     '.webmanifest': 'application/manifest+json',
     '.woff2':       'font/woff2',
+    // The helper app (public/helper): some browsers will not offer to install an
+    // app served as plain bytes.
+    '.apk':         'application/vnd.android.package-archive',
 };
 
 export class PwaServer extends SocketHub {

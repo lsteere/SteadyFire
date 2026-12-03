@@ -24,6 +24,7 @@ import { useState, useRef, useEffect } from 'react';
 import Sheet from './sheet.jsx';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { SOUND_HEADINGS } from '../../../shared/Audio.js';
+import { isAndroid } from '../utils/helperApp.js';
 import { prepareSound, SoundPrepError } from '../utils/soundPrep.js';
 import { CancelIcon, SaveIcon, RunIcon, DeleteIcon } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
@@ -34,7 +35,7 @@ function recordMode() {
     const can = typeof window !== 'undefined' && window.isSecureContext
         && !!navigator.mediaDevices?.getUserMedia && typeof window.MediaRecorder === 'function';
     if (can) return 'page';
-    if (/Android/i.test(navigator.userAgent ?? '')) return 'phone';
+    if (isAndroid()) return 'phone';
     return window.isSecureContext ? 'none' : 'needs_https';
 }
 
