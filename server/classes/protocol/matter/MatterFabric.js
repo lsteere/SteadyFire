@@ -23,6 +23,7 @@ import { NAME as BRAND } from '../../../../shared/Brand.js';
 import { clusterValues, fromAppValue, toAppValue } from './MatterValues.js';
 import { advertFields } from './MatterCommissioning.js';
 import { createBluetooth } from './MatterBluetooth.js';
+import { pairingSearch } from './MatterPairingSearch.js';
 import { createPhoneRadio } from './MatterPhoneRadio.js';
 import { isAnotherServer, describeProcess } from '../../host/InstanceLock.js';
 
@@ -245,7 +246,7 @@ export class MatterFabric {
      */
     async commission(Options_) {
         this._forgetBluetoothRecords(Options_);
-        const Peer = await this._Node.peers.commission(Options_);
+        const Peer = await pairingSearch(this._Lib, this._Node, Options_);
 
         if (!Peer.lifecycle.isSeeded) {
             await new Promise(resolve => {
@@ -571,7 +572,16 @@ export class MatterFabric {
     }
 
     peers() {
-        return this._Node ? [...this._Node.peers.commissioned] : [];
+        return this._Node ? this._Node.peers.commissioned.filter(Peer => !this._isLeaving(Peer)) : [];
+    }
+
+    /**
+     * Is this device, or this endpoint of one, being taken down? The library goes
+     * on listing a device it is removing, and throws at a read of it.
+     */
+    _isLeaving(Endpoint) {
+        const { Inactive, Destroying, Destroyed } = this._Lib.Lifecycle.Status;
+        return [Inactive, Destroying, Destroyed].includes(Endpoint.construction.status);
     }
 
     nodeIdOf(Peer) {
@@ -632,10 +642,11 @@ export class MatterFabric {
      * Every attribute one cluster holds, as last reported. Costs no network.
      *
      * @returns {Map<number, *>} attribute_id -> value, empty for an absent cluster
+     *          or a device being removed
      */
     clusterAttributes(Peer, endpoint_id, cluster_id) {
         const Endpoint = this.endpointOf(Peer, endpoint_id);
-        const Type = Endpoint ? this.clusterTypeOf(Endpoint, cluster_id) : null;
+        const Type = Endpoint && !this._isLeaving(Endpoint) ? this.clusterTypeOf(Endpoint, cluster_id) : null;
         return Type ? clusterValues(Endpoint.stateOf(Type), Type.cluster) : new Map();
     }
 

@@ -100,12 +100,17 @@ export function isSetupCode(setup_code) {
  */
 export function decodeSetupCode(Lib_, setup_code) {
     const code = _bareCode(setup_code);
-    if (code.startsWith('MT:')) {
-        const [Payload] = Lib_.QrPairingCodeCodec.decode(code);
-        return { passcode: Payload.passcode, longDiscriminator: Payload.discriminator };
+    try {
+        if (code.startsWith('MT:')) {
+            const [Payload] = Lib_.QrPairingCodeCodec.decode(code);
+            return { passcode: Payload.passcode, longDiscriminator: Payload.discriminator };
+        }
+        const Payload = Lib_.ManualPairingCodeCodec.decode(code);
+        return { passcode: Payload.passcode, shortDiscriminator: Payload.shortDiscriminator };
+    } catch (error) {
+        // A mistyped code: its check digit does not add up ("Invalid checksum").
+        throw new Error('That is not a valid setup code. Check it against the one on the device, then try again.', { cause: error });
     }
-    const Payload = Lib_.ManualPairingCodeCodec.decode(code);
-    return { passcode: Payload.passcode, shortDiscriminator: Payload.shortDiscriminator };
 }
 
 /**
@@ -141,7 +146,8 @@ export function attestationRefusal(Lib_, Findings_) {
  *   DiscoveryAggregateError    — every attempt failed, or every scanner did
  *   NoDiscoveryTransportError  — no scanner for any transport we asked for
  * A device that was found but could not be used is reported as ITS OWN error,
- * not a discovery one, so it is left alone here.
+ * not a discovery one, so it is left alone here. One that refused the code
+ * (PasscodeMismatchError) is among the causes, and is said first.
  *
  * @param {object}  Lib_ - the library (its error classes)
  * @param {Error}   error
@@ -151,7 +157,10 @@ export function attestationRefusal(Lib_, Findings_) {
  * @returns {Error}
  */
 export function pairingFailure(Lib_, error, { through_phone = false, Heard_ = null } = {}) {
-    const message = _pairingFailureMessage(Lib_, error, through_phone, Heard_);
+    // Whoever's Bluetooth it was. The library reports it among the search's causes.
+    const message = _hasCause(error, Lib_.PasscodeMismatchError)
+        ? 'A device was found, but it did not accept this code. Check the code, and that the right device is in pairing mode, then try again.'
+        : _pairingFailureMessage(Lib_, error, through_phone, Heard_);
     return message === null ? error : new Error(message, { cause: error });
 }
 
