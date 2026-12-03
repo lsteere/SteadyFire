@@ -146,6 +146,29 @@ http://www.apache.org/licenses/LICENSE-2.0
 
 ---
 
+## In the SteadyFire Helper (Android app)
+
+The helper app, `client/dist/helper/steadyfire-helper.apk` in a release, is this project's own
+code ([`helper/android/`](helper/android/)) with the following compiled in:
+
+- [OkHttp](https://square.github.io/okhttp/) and [Okio](https://square.github.io/okio/), © Square, Inc.
+- the [Kotlin](https://kotlinlang.org) standard library, © JetBrains s.r.o. and Kotlin contributors
+- [AndroidX](https://developer.android.com/jetpack/androidx) Startup, Tracing and Annotation, © The Android Open Source Project
+
+```
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use these files except in compliance with the License.
+The full license text is provided in licenses/Apache-2.0.txt and at
+http://www.apache.org/licenses/LICENSE-2.0
+```
+
+OkHttp brings the [Public Suffix List](https://publicsuffix.org), its comments removed and its rules sorted, as
+`assets/PublicSuffixDatabase.list` inside the app. It is available under the
+[Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/); its source is
+<https://publicsuffix.org/list/public_suffix_list.dat>.
+
+---
+
 ## Barlow (typeface) — OFL-1.1
 
 The app's typeface, [Barlow](https://github.com/jpt/barlow), is bundled as

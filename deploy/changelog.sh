@@ -28,8 +28,9 @@ TO="${2:-HEAD}"
 FROM="${1:-}"
 
 # Default the range start to the previous tag (the last release) if not given.
+# Only a server release's: the helper app has tags of its own (helper-v…).
 if [ -z "$FROM" ]; then
-    FROM="$(git -C "$ROOT" describe --tags --abbrev=0 "${TO}^" 2>/dev/null || true)"
+    FROM="$(git -C "$ROOT" describe --tags --match 'v[0-9]*' --abbrev=0 "${TO}^" 2>/dev/null || true)"
 fi
 RANGE="${FROM:+$FROM..}$TO"
 

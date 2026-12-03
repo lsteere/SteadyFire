@@ -99,7 +99,7 @@ Matter is on after a normal install. If you installed with `--no-matter`, start 
 1. **Switch Matter on.** In the app, open **System Settings → Protocol Adapters → Matter**, switch on **Enable Matter**, and press **Save**. The server restarts.
 2. **Wi-Fi devices only: enter your Wi-Fi details.** On the same page, under **Wi-Fi Credentials**, press **Set**, enter your network name and password, and save. A new Wi-Fi device is given these when it is added.
 3. **Thread devices only: set up a Thread border router.** See [Thread devices](OPTIONAL-FEATURES.md#thread-devices-openthread-border-router).
-4. **Put the device in pairing mode** (see its instructions). A new device is usually added over Bluetooth — the server's, not your phone's — so keep it within about 3 m (10 ft) of the server; the same room is best.
+4. **Put the device in pairing mode** (see its instructions). A new device is usually added over Bluetooth. The server's reaches about 3 m (10 ft). An Android phone can use its own instead, next to the device: in a browser that can do it, or with the small SteadyFire Helper app, which **Add Device** tells you how to install from your own server.
 5. **Add it.** Press **+** (**Add Device**) on Home or on the Devices page, then scan the device's Matter QR code or type its setup code. A device that is found by itself shows up on Home under **Newly Discovered Devices** — press **Add** there instead. Most devices finish in under a minute; battery locks can take several.
 6. **Name it.** The device appears on Home under **Newly Commissioned Devices**, where you give it a name and a location.
 

@@ -93,6 +93,19 @@ fi
 [ -n "$OUTDIR" ] || OUTDIR="$ROOT/releases/$VERSION"
 mkdir -p "$OUTDIR"
 
+# --- The Android helper app (served from /helper/; built by GitHub Actions) ---
+# Put beside its install pages before the client build copies them. A ref from
+# before the helper has no such pages. Asked of the REF, not the stage: an
+# export-ignore rule that swallowed them would otherwise ship nothing, silently.
+HELPER_APK=""
+if git -C "$ROOT" cat-file -e "$REF:client/public/helper/en.html" 2>/dev/null; then
+    [ -f "$STAGE/client/public/helper/en.html" ] || fail "client/public/helper is missing from the archive of $REF."
+    HELPER_APK="helper/$SLUG-helper.apk"
+    "$ROOT/scripts/helper-apk.sh" "$STAGE/client/public/$HELPER_APK" "$REF" \
+        || fail "The Android helper app is missing (see above)."
+    HELPER_SHA=$(sha256sum "$STAGE/client/public/$HELPER_APK" | cut -d' ' -f1)
+fi
+
 # --- Build the client (ships pre-built; testers never run vite) -------------
 say "Building client..."
 (cd "$STAGE/client" && npm ci --no-audit --no-fund --loglevel=error && npm run build)
@@ -127,6 +140,15 @@ for f in server/Server.js server/package.json \
          deploy/systemd/$SLUG-server.service.template; do
     [ -e "$STAGE/$f" ] || fail "Manifest check failed: $f missing from release."
 done
+
+# The install pages offer the helper app: it ships with them, unchanged.
+if [ -n "$HELPER_APK" ]; then
+    echo "$HELPER_SHA  $STAGE/client/dist/$HELPER_APK" | sha256sum -c --status - \
+        || fail "Manifest check failed: client/dist/$HELPER_APK is missing or changed."
+    for page in "$STAGE"/client/dist/helper/*.html; do
+        grep -qF "/$HELPER_APK" "$page" || fail "Manifest check failed: $page does not offer /$HELPER_APK."
+    done
+fi
 
 # The schema baseline and seed are numbered by epoch and get renumbered at every
 # consolidation (see server/data/migrations/README.md), so match the shape rather
