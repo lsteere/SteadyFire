@@ -48,20 +48,55 @@ export function openRelay(app, connection, Lend_, Target_) {
     return app.BluetoothRelay.open(connection, { name: Lend_?.name ?? null, ops: Lend_?.ops ?? null });
 }
 
+// A device in pairing mode announces itself several times a second; after this
+// long with nothing, the person is told what the phone does hear.
+const _QUIET_MS = 10_000;
+
+/**
+ * Say on the helper's screen how far the search has got: looking, then what the
+ * phone hears, then pairing.
+ *
+ * @returns {Function} stops saying it
+ */
+function showSearch(Relay, Words_) {
+    let quiet = false;
+    let shown = null;
+    const say = () => {
+        const { wanted, other } = Relay.Heard_;
+        const key = Relay.reached ? HELPER_WORDS.PAIRING
+            : wanted ? HELPER_WORDS.FOUND
+            : !quiet ? HELPER_WORDS.SEARCHING
+            : other ? HELPER_WORDS.OTHER_HEARD : HELPER_WORDS.NONE_HEARD;
+        // An app page older than this server sent no words for the newer keys.
+        if (key === shown || !Words_[key].title) return;
+        shown = key;
+        Relay.show(Words_[key], { busy: true });
+    };
+    const timer = setTimeout(() => { quiet = true; say(); }, _QUIET_MS);
+    Relay.onHeard(say);
+    Relay.onReached(say);
+    say();
+    return () => {
+        clearTimeout(timer);
+        Relay.onHeard(null);
+        Relay.onReached(null);
+    };
+}
+
 /**
  * Run the pairing a helper app joined for, and say on its screen how it ended.
  * Not awaited by the join: the pairing outlives the request, on its socket.
  */
 async function pairThroughHelper(app, Prepared_, Who_, Relay, Words_) {
     let ending = HELPER_WORDS.DONE;
+    const endSearch = showSearch(Relay, Words_);
     try {
-        Relay.show(Words_[HELPER_WORDS.SEARCHING], { busy: true });
-        Relay.onReached(() => Relay.show(Words_[HELPER_WORDS.PAIRING], { busy: true }));
         await app.Pairing.pair(Prepared_, Who_, Relay);
     } catch (error) {
         // App.Pairing has logged it and Home lists it.
         ending = error?.code === ERRORS.PAIRING_STOPPED ? HELPER_WORDS.STOPPED : HELPER_WORDS.FAILED;
     } finally {
+        endSearch();
         Relay.show(Words_[ending]);
         Relay.close();
     }

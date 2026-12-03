@@ -32,6 +32,20 @@ export function shortDiscriminatorOf(long_discriminator) {
 }
 
 /**
+ * Could a device announcing this discriminator be the one wanted? A typed code
+ * carries only its top 4 bits, so "yes" can be more than one device. Wanted by
+ * PIN alone, any could be.
+ *
+ * @param {{longDiscriminator?: number, shortDiscriminator?: number}} Find_
+ * @param {number} long_discriminator
+ */
+export function isWantedDevice(Find_, long_discriminator) {
+    if (Find_.longDiscriminator !== undefined) return long_discriminator === Find_.longDiscriminator;
+    return Find_.shortDiscriminator === undefined
+        || shortDiscriminatorOf(long_discriminator) === Find_.shortDiscriminator;
+}
+
+/**
  * What identifies the device a pairing is for, whichever way it was asked: its
  * PIN and its short discriminator. A device's card and a QR code give the long
  * discriminator, a manual code only the short one, so the short one is all
@@ -129,26 +143,34 @@ export function attestationRefusal(Lib_, Findings_) {
  * A device that was found but could not be used is reported as ITS OWN error,
  * not a discovery one, so it is left alone here.
  *
- * @param {object} Lib_  - the library (its error classes)
- * @param {Error}  error
+ * @param {object}  Lib_ - the library (its error classes)
+ * @param {Error}   error
+ * @param {object}  [Phone_]
+ * @param {boolean} [Phone_.through_phone]
+ * @param {?object} [Phone_.Heard_] - { wanted, other } a listening phone heard; null for one that cannot
  * @returns {Error}
  */
-export function pairingFailure(Lib_, error, { through_phone = false } = {}) {
-    const message = _pairingFailureMessage(Lib_, error, through_phone);
+export function pairingFailure(Lib_, error, { through_phone = false, Heard_ = null } = {}) {
+    const message = _pairingFailureMessage(Lib_, error, through_phone, Heard_);
     return message === null ? error : new Error(message, { cause: error });
 }
 
 /**
  * The same, for a pairing through the phone's Bluetooth: the phone is what has
- * to stay close and open. The phone always "finds" the device it picked, so a
- * failure to reach it is a failure to connect.
+ * to stay close and open. A browser always "finds" the device it picked, so a
+ * failure to reach it is a failure to connect; a helper app says what it heard.
  */
-function _phoneFailureMessage(Lib_, error, isA) {
+function _phoneFailureMessage(Lib_, error, isA, Heard_) {
     if (Lib_.AbortedError?.is(error) || _hasCause(error, Lib_.BleDisconnectedError)) {
         return 'The phone lost the connection to the device. Keep this app open and the phone close to the device, and try again.';
     }
     if (isA(Lib_.DeviceNotDiscoveredError) || isA(Lib_.DiscoveryIncompleteError) || isA(Lib_.DiscoveryAggregateError)
         || _hasCause(error, Lib_.BleError)) {
+        if (Heard_ && !Heard_.wanted) {
+            return Heard_.other
+                ? 'The phone found a device waiting to be paired, but not the one this code is for. Check the code, and that the device is in pairing mode, then try again.'
+                : 'The phone found no device waiting to be paired. Check that the device is in pairing mode and close to the phone, then try again.';
+        }
         return 'The phone could not connect to the device. Check that it is in pairing mode and close to the phone, then try again.';
     }
     return null;
@@ -201,11 +223,7 @@ export function bluetoothPicker(Lib_, Find_) {
 export function pickedDeviceRefusal(Find_, name) {
     const Match = _BLE_NAME_PATTERN.exec(String(name ?? ''));
     if (!Match) return null;
-    const long_discriminator = Number(Match[1]);
-    const differs = Find_.longDiscriminator !== undefined
-        ? long_discriminator !== Find_.longDiscriminator
-        : Find_.shortDiscriminator !== undefined && shortDiscriminatorOf(long_discriminator) !== Find_.shortDiscriminator;
-    return differs ? 'That is a different device. Pick the one this code is for.' : null;
+    return isWantedDevice(Find_, Number(Match[1])) ? null : 'That is a different device. Pick the one this code is for.';
 }
 
 /**
@@ -222,9 +240,9 @@ export function phoneAdvert(Find_) {
     return { discriminator, vendor_id: 0, product_id: 0 };
 }
 
-function _pairingFailureMessage(Lib_, error, through_phone) {
+function _pairingFailureMessage(Lib_, error, through_phone, Heard_) {
     const isA = Type => typeof Type === 'function' && error instanceof Type;
-    if (through_phone) return _phoneFailureMessage(Lib_, error, isA);
+    if (through_phone) return _phoneFailureMessage(Lib_, error, isA, Heard_);
     if (Lib_.AbortedError?.is(error)) {
         return 'The connection to the device dropped. Keep it close to this server and try again.';
     }

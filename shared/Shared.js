@@ -1227,12 +1227,15 @@ export const HELPER_PROTOCOL_NEEDED = 1;
 
 /** What the helper app is told to show, each { title, text } in the person's language. */
 export const HELPER_WORDS = Object.freeze({
-    SEARCHING: 'searching',
-    PAIRING:   'pairing',
-    DONE:      'done',
-    FAILED:    'failed',
-    STOPPED:   'stopped',
-    TOO_OLD:   'too_old',
+    SEARCHING:   'searching',
+    NONE_HEARD:  'none_heard',    // nothing nearby is waiting to be paired
+    OTHER_HEARD: 'other_heard',   // something is, but not the device wanted
+    FOUND:       'found',         // the device wanted, not connected to yet
+    PAIRING:     'pairing',
+    DONE:        'done',
+    FAILED:      'failed',
+    STOPPED:     'stopped',
+    TOO_OLD:     'too_old',
 });
 
 /** What a relay reports, in order (each carries its own counter, `n`). */

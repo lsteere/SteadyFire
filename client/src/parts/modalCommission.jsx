@@ -41,12 +41,15 @@
 // browser. A failed or stopped pairing asks again.
 //
 // ★ OR THROUGH THE HELPER APP (design/Bluetooth_Helper_Design.md), where this
-// person has said it is installed: "This phone" then opens it, and the server
+// person has said it is installed: the main button opens it, and the server
 // finds the device by its code, with no list. It also works where the browser's
 // Bluetooth does not (plain HTTP, Firefox). The pairing is the helper's, not this
 // window's: it is followed here through the pairings list, as Home follows it,
-// and the device arriving is still the answer. Never forced: a line offers it,
-// and the browser is one tap away where it can do the job.
+// and the device arriving is still the answer. Never forced: a line offers it.
+// ★★ SWITCHED ON, IT IS THE ANSWER TO WHICH BLUETOOTH (user, 2026-12-02): the
+// question is not asked. The other ways (browser, server) are offered only where
+// nothing opened or the helper failed, for that once: the setting is a person's,
+// not a phone's, and a device beside the server may be nowhere near this phone.
 //
 // ★ The last code sent is remembered (this browser only) and offered on both
 // the Scan and Enter Code tabs — a retry after a failure, or a re-pair of the
@@ -200,11 +203,12 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
     const [pickerPending, setPickerPending] = useState(false);
     const browserCapable = canLendBluetooth() && !phoneRefused && canRun(user, COMMANDS.BLUETOOTH_PICKER);
     // The helper app: could this phone use it, and does this person?
-    const [inBrowser,    setInBrowser]    = useState(false);   // the browser instead, this once
+    const [instead,      setInstead]      = useState(null);    // this once: null | 'browser' | 'server'
+    const [helperFailed, setHelperFailed] = useState(false);   // the helper did not pair it
     const helperPossible = isAndroid() && canRun(user, COMMANDS.BLUETOOTH_HELPER_PASS);
     const helperOn       = helperPossible && settings?.helper_app === 1;
-    const usesHelper     = helperOn && !(inBrowser && browserCapable);
-    const phoneCapable   = usesHelper || browserCapable;
+    const usesHelper     = helperOn && instead !== 'server' && !(instead === 'browser' && browserCapable);
+    const phoneCapable   = usesHelper || (browserCapable && instead !== 'server');
     // A pairing handed to the helper: { link, seen, pairing_id, stopping }. `seen`
     // is the pairings there already; pairing_id is null until the helper joins.
     const [helper,       setHelper]       = useState(null);
@@ -568,6 +572,7 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
         if (!canCommit || busy) return;
         rememberCode();
         setPath('phone');
+        setHelperFailed(false);
         setBusy(true);
         setStatusMsg('');
         setStatusType('');
@@ -600,6 +605,7 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
     function leaveHelper(msg = '', type = '') {
         knownRef.current = null;
         setHelper(null);
+        setHelperFailed(type === 'error');
         setPath(null);
         setStillPairing(false);
         setStatusMsg(msg);
@@ -676,7 +682,8 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
         setPath(null);
         setPicked(null);
         setPhoneRefused(loadFlag(PHONE_REFUSED_KEY));
-        setInBrowser(false);
+        setInstead(null);
+        setHelperFailed(false);
         setHelper(null);
         knownRef.current = null;
     }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -703,16 +710,18 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
         ? pairings.filter(Row => Row.mine).sort((a, b) => Number(b.pairing_id) - Number(a.pairing_id))[0] ?? null
         : null;
     const confirmLabel = busy ? t('commission.commissioning') : t('commission.commission');
-    // Both Bluetooths can reach a device for this code: the person chooses.
-    const askPath      = entering && !!picker;
+    // A phone can reach the device for this code. The helper, switched on, is the
+    // choice already made; the browser's Bluetooth or the server's is asked.
+    const phoneFits    = entering && !!picker;
+    const askPath      = phoneFits && !usesHelper;
     // This phone unless Server was chosen; a failed pairing comes back to it.
     const chosen       = path ?? 'phone';
-    const viaPhone     = askPath && chosen === 'phone';
+    const viaPhone     = phoneFits && (usesHelper || chosen === 'phone');
     // The server's radio is the only way: no phone to lend, or a waiting device
     // a phone cannot pair. (No answer for a typed code is usually half a code.)
     const onlyServer   = !phoneCapable || (targeted && !pickerPending && !picker);
     const viaServer    = needsRadio && (onlyServer || (askPath && chosen === 'server'));
-    const pathReady    = askPath || !pickerPending;
+    const pathReady    = phoneFits || !pickerPending;
     const commit       = () => (!viaPhone ? handleCommission() : usesHelper ? openHelper() : pickAndPair());
     const commitLabel  = !viaPhone || busy ? confirmLabel
         : usesHelper ? t('commission.open_helper') : t('commission.pick_device');
@@ -722,6 +731,21 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
         <button className="btn btn-secondary" onClick={applyLastCode}>
             {t('commission.use_last', { code: lastCode })}
         </button>
+    );
+
+    // The other ways, this once, where the helper did not do it.
+    const takeInstead  = (way) => { leaveHelper(); setInstead(way); };
+    const otherWays    = (
+        <>
+            {browserCapable && (
+                <button className="btn btn-secondary" onClick={() => takeInstead('browser')}>
+                    {t('commission.helper_in_browser')}
+                </button>
+            )}
+            <button className="btn btn-secondary" onClick={() => takeInstead('server')}>
+                {t('commission.helper_use_server')}
+            </button>
+        </>
     );
 
     return (
@@ -737,8 +761,8 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                 )}
 
                 {/* Range — the SERVER's radio has to reach the device. Where this
-                    phone can lend its own, the This phone / Server question says
-                    the range of each instead. */}
+                    phone can do it instead, the question or the helper's line
+                    says what applies. */}
                 {entering && needsRadio && onlyServer && (
                     <p className="font-md dim my-0">{t('commission.ble_range')}</p>
                 )}
@@ -866,7 +890,7 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                     </p>
                 )}
 
-                {/* Which Bluetooth reaches the device, where both can. Held
+                {/* Which Bluetooth reaches the device: the browser's or the server's. Held
                     still while a pairing runs. */}
                 {askPath && (
                     <div className="col gap-sm">
@@ -885,9 +909,9 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                                 disabled={busy}
                             >{t('commission.path_server')}</button>
                         </div>
-                        <p className="font-md dim my-0">{t(usesHelper ? 'commission.path_hint_helper' : 'commission.path_hint')}</p>
+                        <p className="font-md dim my-0">{t('commission.path_hint')}</p>
                         {/* The list shows every device nearby: say which is this one. */}
-                        {chosen === 'phone' && !usesHelper && (picked ? (
+                        {chosen === 'phone' && (picked ? (
                             <p className="font-md my-0">
                                 {t('commission.path_picked', { name: picked.name || t('commission.path_unnamed') })}
                             </p>
@@ -899,8 +923,16 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                     </div>
                 )}
 
-                {/* The helper app, for a phone that could use it: offered to a
-                    person without it, and left again by one who has it. */}
+                {/* The helper, switched on: nothing to choose until it has failed. */}
+                {phoneFits && usesHelper && !busy && (
+                    <div className="col gap-sm">
+                        <p className="font-md dim my-0">{t('commission.helper_hint')}</p>
+                        {helperFailed && <div className="row gap-sm wrap">{otherWays}</div>}
+                    </div>
+                )}
+
+                {/* The helper app, for a phone that could use it, offered to a
+                    person without it. */}
                 {entering && needsRadio && helperPossible && !helperOn && !busy && (
                     <div className="col gap-sm">
                         <p className="font-md dim my-0">{t('commission.helper_offer')}</p>
@@ -926,11 +958,7 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                             <button className="btn btn-secondary" onClick={() => openHelperInstall(lang)}>
                                 {t('commission.helper_install')}
                             </button>
-                            {browserCapable && (
-                                <button className="btn btn-secondary" onClick={() => { setInBrowser(true); leaveHelper(); }}>
-                                    {t('commission.helper_in_browser')}
-                                </button>
-                            )}
+                            {otherWays}
                         </div>
                     </div>
                 )}

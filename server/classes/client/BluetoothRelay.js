@@ -186,6 +186,9 @@ class _Relay {
         // Has the phone connected to any device yet?
         this.reached     = false;
         this._onReached  = null;
+        // What a phone that listens has heard waiting: the device wanted, others?
+        this.Heard_      = { wanted: false, other: false };
+        this._onHeard    = null;
         this._offSocket  = connection.onClose(() => this.close(_relayError('The phone disconnected from the server')));
     }
 
@@ -262,6 +265,19 @@ class _Relay {
     /** Called once, when the phone first connects to a device. */
     onReached(listener) {
         this._onReached = listener;
+    }
+
+    /** The adapter's word on a device the phone heard: is it the one wanted? */
+    noteHeard(is_wanted) {
+        const key = is_wanted ? 'wanted' : 'other';
+        if (this.Heard_[key]) return;
+        this.Heard_[key] = true;
+        if (this._onHeard) this._guard(this._onHeard);
+    }
+
+    /** Called when what has been heard changes (`Heard_`), twice at most. */
+    onHeard(listener) {
+        this._onHeard = listener;
     }
 
     /** Called once, with the reason, when the relay ends. @returns {Function} stops listening */

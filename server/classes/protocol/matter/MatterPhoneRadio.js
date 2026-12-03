@@ -48,6 +48,7 @@ const _NAME_SHOWN_MAX  = 40;
 const _CONNECT_TRIES   = 3;
 // What the device's announcement would carry: [opcode 0][D][VID][PID][flags].
 const _ADVERT_LENGTH   = 8;
+const _DISCRIMINATOR_MASK = 0x0fff;
 
 let _Classes = null;
 
@@ -58,8 +59,8 @@ let _Classes = null;
  * @param {object} Relay    - from App.BluetoothRelay: { id, request, onEvent, onClose }
  * @param {object} Advert_  - { discriminator, vendor_id, product_id } to announce
  *        for a phone that cannot listen
- * @param {{onLog: Function, onUnusable: Function}} Hooks_ - onLog(level, text);
- *        onUnusable(error) when the phone cannot look for devices at all
+ * @param {object} Hooks_ - onLog(level, text); onUnusable(error) when the phone
+ *        cannot look for devices at all; isWanted(discriminator) for a device it heard
  */
 export function createPhoneRadio(Lib, Relay, Advert_, Hooks_) {
     _Classes ??= _define(Lib);
@@ -87,6 +88,15 @@ function _define(Lib) {
         View.setUint16(5, product_id, true);
         View.setUint8(7, 0);
         return new Uint8Array(View.buffer);
+    }
+
+    /** The discriminator a device announces; null when it is not waiting to be paired. */
+    function _discriminatorOf(Data_) {
+        try {
+            return BtpCodec.decodeBleAdvertisementServiceData(Data_).discriminator & _DISCRIMINATOR_MASK;
+        } catch {
+            return null;
+        }
     }
 
     /** A relay failure, as the library's own kind: the device is out of reach. */
@@ -436,8 +446,9 @@ function _define(Lib) {
         _heard({ device, name, rssi, service_data }) {
             const data = service_data?.[_SERVICE];
             if (typeof device !== 'string' || device === '' || device.length > _DEVICE_ID_MAX || typeof data !== 'string') return;
-            const address = this._Radio.hear(device, name, rssi);
-            if (address !== null) this._callback?.({ address }, _fromBase64(data));
+            const Data_ = _fromBase64(data);
+            const address = this._Radio.hear(device, name, rssi, Data_);
+            if (address !== null) this._callback?.({ address }, Data_);
         }
     }
 
@@ -503,12 +514,13 @@ function _define(Lib) {
     }
 
     class PhoneRadio {
-        constructor(Relay, Advert_, { onLog, onUnusable } = {}) {
+        constructor(Relay, Advert_, { onLog, onUnusable, isWanted } = {}) {
             this.relay   = Relay;
             this.address = `relay:${Relay.id}`;
             this.searches_for_one = true;
             this._onLog  = onLog;
             this._onUnusable = onUnusable;
+            this._isWanted = isWanted;
             this._listens = Relay.can(RELAY_OPS.SCAN);
             // our address for a device -> the phone's own name for it. A browser's
             // one device has no name of its own.
@@ -518,11 +530,13 @@ function _define(Lib) {
         }
 
         /** A helper app heard a device. @returns {?string} its address here; null past the limit */
-        hear(device, name, rssi) {
+        hear(device, name, rssi, Data_) {
             const address = `${this.address}/${device}`;
             if (!this._DEVICES.has(address)) {
                 if (this._DEVICES.size >= _HEARD_MAX) return null;
                 this._DEVICES.set(address, device);
+                const discriminator = _discriminatorOf(Data_);
+                if (discriminator !== null) this.relay.noteHeard(!!this._isWanted?.(discriminator));
                 this.log('INFO', `The phone hears "${String(name || '(no name)').slice(0, _NAME_SHOWN_MAX)}" (${device}, ${Number(rssi) || '?'} dBm)`);
             }
             return address;

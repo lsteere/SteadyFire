@@ -46,7 +46,7 @@ import { MatterTime }             from './MatterTime.js';
 import { MatterFirmware }         from './MatterFirmware.js';
 import { MatterCommands }         from './MatterCommands.js';
 import { MatterCredentials }      from './MatterCredentials.js';
-import { bluetoothPicker, decodeSetupCode, isSetupCode, pairingFailure, pairingKey, pairingOptions,
+import { bluetoothPicker, decodeSetupCode, isSetupCode, isWantedDevice, pairingFailure, pairingKey, pairingOptions,
          phoneAdvert, pickedDeviceRefusal, shortDiscriminatorOf } from './MatterCommissioning.js';
 import { matterReadiness }        from './MatterReadiness.js';
 import { ProtocolAdapter }        from '../ProtocolAdapter.js';
@@ -2501,7 +2501,7 @@ export class MatterAdapter extends ProtocolAdapter {
      *        while it is lent it is the only Bluetooth the pairing uses
      */
     async _pair(Find_, abort, Relay = null) {
-        if (!Relay) return this._pairWith(Find_, abort, false);
+        if (!Relay) return this._pairWith(Find_, abort);
         // A phone that goes away or cannot look before it has reached a device
         // leaves nothing to wait for: the search would run on to its limit.
         // Once it has reached one the library decides — the device may be on
@@ -2510,8 +2510,11 @@ export class MatterAdapter extends ProtocolAdapter {
         const offClose = Relay.onClose(reason => { if (!Relay.reached) Lost.abort(reason); });
         let giveBack = null;
         try {
-            giveBack = this._Link.lendPhone(Relay, phoneAdvert(Find_), error => Lost.abort(error));
-            return await this._pairWith(Find_, AbortSignal.any([abort, Lost.signal]), true);
+            giveBack = this._Link.lendPhone(Relay, phoneAdvert(Find_), {
+                onUnusable: error => Lost.abort(error),
+                isWanted:   discriminator => isWantedDevice(Find_, discriminator),
+            });
+            return await this._pairWith(Find_, AbortSignal.any([abort, Lost.signal]), Relay);
         } finally {
             offClose();
             await giveBack?.().catch(error =>
@@ -2519,12 +2522,12 @@ export class MatterAdapter extends ProtocolAdapter {
         }
     }
 
-    async _pairWith(Find_, abort, through_phone) {
+    async _pairWith(Find_, abort, Relay = null) {
         const node_id = await this._claimNodeId();
         const Lib_ = this._Link.library;
         const Options_ = pairingOptions(Lib_, Find_, {
             node_id,
-            use_ble:        through_phone || this._Link.ble_enabled,
+            use_ble:        !!Relay || this._Link.ble_enabled,
             wifi_ssid:      this._Settings.wifi_ssid,
             wifi_password:  this._Settings.wifi_password,
             thread_dataset: this._Settings.thread_dataset,
@@ -2535,7 +2538,10 @@ export class MatterAdapter extends ProtocolAdapter {
         const Peer = await this._Link.commission(Options_).catch(error => {
             // log() prints only an error's own message, so the library's text
             // is kept here before the person's sentence replaces it.
-            const Failure = pairingFailure(Lib_, error, { through_phone });
+            const Failure = pairingFailure(Lib_, error, {
+                through_phone: !!Relay,
+                Heard_:        Relay?.can(RELAY_OPS.SCAN) ? Relay.Heard_ : null,
+            });
             if (Failure !== error) log(this.app, 'WARN', 'MatterAdapter._pair', `Pairing failed: ${error.message}`);
             throw Failure;
         });

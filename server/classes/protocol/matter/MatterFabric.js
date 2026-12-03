@@ -533,15 +533,16 @@ export class MatterFabric {
      * @param {object} Relay   - from App.BluetoothRelay
      * @param {object} Advert_ - { discriminator, vendor_id, product_id }: what the
      *        picked device would announce, for a phone that cannot listen itself
-     * @param {Function} onUnusable - (error) the phone cannot look for devices
+     * @param {object} Hooks_  - onUnusable(error): the phone cannot look for devices;
+     *        isWanted(discriminator): is a device it heard the one being paired?
      * @returns {Function} async; takes the phone back
      */
-    lendPhone(Relay, Advert_, onUnusable) {
+    lendPhone(Relay, Advert_, Hooks_) {
         if (!this._Bluetooth) throw new Error('Matter is not running');
         const key = `relay:${Relay.id}`;
         const Radio = createPhoneRadio(this._Lib, Relay, Advert_, {
             onLog: (level, text) => log(this.app, level, 'MatterPhoneRadio', text),
-            onUnusable,
+            ...Hooks_,
         });
         this._Bluetooth.lend(key, Radio);
         log(this.app, 'INFO', 'MatterFabric.lendPhone', 'A phone lent its Bluetooth for a pairing');
