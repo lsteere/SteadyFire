@@ -79,7 +79,8 @@ const _QUIET_COMMANDS = new Set([
 // The server doing its job, not failing at it — a caller turned away. Logged as
 // WARN so a mistyped password or setup code never reads as a server fault.
 const _REFUSALS = new Set([ERRORS.FORBIDDEN, ERRORS.LOGIN_FAILED, ERRORS.LOGIN_THROTTLED, ERRORS.SETUP_CODE_INVALID,
-    ERRORS.PASSWORD_INCORRECT, ERRORS.HELPER_PASS_INVALID, ERRORS.HELPER_TOO_OLD]);
+    ERRORS.PASSWORD_INCORRECT, ERRORS.HELPER_PASS_INVALID, ERRORS.HELPER_TOO_OLD,
+    ERRORS.HELPER_UNAVAILABLE]);
 
 // The same, from a socket that has not signed in: a stranger's malformed
 // request is the stranger's fault. From a signed-in client these stay ERROR —

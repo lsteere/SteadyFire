@@ -132,6 +132,9 @@ function OrganizerNavScope({ children }) {
     return <NavContext.Provider value={value}>{children}</NavContext.Provider>;
 }
 
+// What the pairings list says until it is fetched, and for whoever may not see it.
+const _NO_PAIRINGS = Object.freeze({ active: [], failed: [], helper: null, can_pair_with_code: false, helper_possible: false });
+
 export default function App() {
     const { t, tError } = useT();
     // ---- Theme -------------------------------------------------------------
@@ -586,10 +589,12 @@ export default function App() {
     const [discoveryTick, setDiscoveryTick] = useState(0);
 
     // ---- Pairings in progress (App.Pairing) --------------------------------
-    // { active: [...], failed: [...] }. Held here so Home lists a pairing, and
-    // the pairing window finds its own to stop, whichever opened it.
+    // { active, failed, helper, can_pair_with_code, helper_possible }. Held here
+    // so Home lists a pairing, the pairing window finds its own to stop,
+    // whichever opened it, and Add Device is offered only where this server can
+    // add one (false until known, so + never appears and vanishes under a finger).
     // PAIRING_CHANGED bumps the tick; the effect below refetches.
-    const [pairings,    setPairings]    = useState({ active: [], failed: [], helper: null });
+    const [pairings,    setPairings]    = useState(_NO_PAIRINGS);
     const [helperAsk,   setHelperAsk]   = useState(null);   // parts/sheetHelper.jsx's `ask`
     const [pairingTick, setPairingTick] = useState(0);
 
@@ -1061,10 +1066,13 @@ export default function App() {
     // Same gate and shape as the commissionable set above. A restart ends every
     // pairing, and the reconnect's fetch is what clears them from Home.
     useEffect(() => {
-        if (!canRun(user, COMMANDS.PAIRING_GET_ALL)) { setPairings({ active: [], failed: [] }); return; }
+        if (!canRun(user, COMMANDS.PAIRING_GET_ALL)) { setPairings(_NO_PAIRINGS); return; }
         if (!connected) return;
         send(COMMANDS.PAIRING_GET_ALL, {})
-            .then(r => setPairings({ active: r?.active || [], failed: r?.failed || [], helper: r?.helper ?? null }))
+            .then(r => setPairings({
+                active: r?.active || [], failed: r?.failed || [], helper: r?.helper ?? null,
+                can_pair_with_code: !!r?.can_pair_with_code, helper_possible: !!r?.helper_possible,
+            }))
             .catch(() => {});
     }, [connected, pairingTick, user, send]);
 
@@ -1468,7 +1476,7 @@ export default function App() {
     // `over_bluetooth` decides whether the sheet offers this phone's Bluetooth and
     // shows the server's range, and a second copy had already dropped it from both.
     const addDiscovered = canRun(user, COMMANDS.DISCOVERY_COMMISSION)
-        ? (device) => (device.over_bluetooth && helperRemembered(user)
+        ? (device) => (device.over_bluetooth && pairings.helper_possible && helperRemembered(user)
             ? setHelperAsk({ discovery_id: device.discovery_id })
             : pushPage({ page: 'commission', target: {
                 discovery_id:   device.discovery_id,
@@ -1478,8 +1486,10 @@ export default function App() {
         : undefined;
 
     // "+": on an Android phone, the helper app or a code; anywhere else, a code.
-    const addDevice = canRun(user, COMMANDS.PAIRING_WITH_CODE)
-        ? () => (helperPossible(user) ? setHelperAsk({ choose: true }) : pushPage({ page: 'commission' }))
+    // None while nothing that is on pairs a device from a code (Matter off).
+    const helperHere = pairings.helper_possible && helperPossible(user);
+    const addDevice = canRun(user, COMMANDS.PAIRING_WITH_CODE) && pairings.can_pair_with_code
+        ? () => (helperHere ? setHelperAsk({ choose: true }) : pushPage({ page: 'commission' }))
         : undefined;
 
     function handleCommissionTarget(discovery_id, Secret_) {
@@ -1684,7 +1694,7 @@ export default function App() {
                         target={d.target ?? null}
                         devices={devices}
                         pairings={pairings.active}
-                        onHelper={setHelperAsk}
+                        onHelper={pairings.helper_possible ? setHelperAsk : undefined}
                         onStopPairing={canRun(user, COMMANDS.PAIRING_STOP) ? stopPairing : undefined}
                     />
                 );
@@ -2037,7 +2047,7 @@ export default function App() {
 
 
             case 'settings':
-                return <UserSettingsPage open send={send} connected={connected} helperState={pairings.helper ?? null} onClose={popPage} />;
+                return <UserSettingsPage open send={send} connected={connected} helperState={pairings.helper ?? null} helperPossible={pairings.helper_possible} onClose={popPage} />;
 
             case 'account':
                 return <AccountPage open send={send} onClose={popPage} />;

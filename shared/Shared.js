@@ -1059,6 +1059,8 @@ export const ERRORS = {
     // The helper app's own answers to these are built in (it is in no session).
     HELPER_PASS_INVALID:    'HELPER_PASS_INVALID',
     HELPER_TOO_OLD:         'HELPER_TOO_OLD',
+    // Nothing that is on pairs through a phone (the app does not offer it then).
+    HELPER_UNAVAILABLE:     'HELPER_UNAVAILABLE',
 
     // Mode / Watch
     MODE_NOT_FOUND:         'MODE_NOT_FOUND',

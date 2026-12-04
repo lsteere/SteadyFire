@@ -38,7 +38,7 @@ import { useT }        from '../context/I18nContext.jsx';
 import { openHelperInstall } from '../utils/helperApp.js';
 import { useOrganizer } from '../context/OrganizerContext.jsx';
 
-export default function UserSettingsPage({ open, send, connected, helperState = null, onClose }) {
+export default function UserSettingsPage({ open, send, connected, helperState = null, helperPossible = false, onClose }) {
 
     const { user, settings, updateSetting } = useUser();
     const { t, lang } = useT();
@@ -155,8 +155,9 @@ export default function UserSettingsPage({ open, send, connected, helperState = 
 
                     <div className="drawer-divider" />
 
-                    {/* The Android helper app, for whoever may pair a device. */}
-                    {canRun(user, COMMANDS.BLUETOOTH_HELPER_PASS) && <>
+                    {/* The Android helper app, for whoever may pair a device, where
+                        this server can pair through a phone. */}
+                    {helperPossible && canRun(user, COMMANDS.BLUETOOTH_HELPER_PASS) && <>
                     <div className="drawer-item drawer-item--spread" onClick={() => openHelperInstall(lang)}>
                         <span>{t('settings.helper_install')}</span>
                         <span className="dim">›</span>

@@ -4,6 +4,7 @@
 import { COMMANDS } from '../../../../shared/Shared.js';
 import { requireParams, actingPerson } from './_shared.js';
 import { openRelay } from './Bluetooth.js';
+import { HelperVisit } from '../HelperVisit.js';
 
 // ============================================================================
 // PAIRING HANDLERS — pairing from a setup code, and the pairings in progress
@@ -37,8 +38,15 @@ export function pairingHandlers(app) {
             }
         },
 
+        // With what this server can add, so the app offers only that: a device by
+        // its code (Add Device), and through a phone's helper app.
         [COMMANDS.PAIRING_GET_ALL]: async (_params, _user, token) => {
-            return { ...app.Pairing.getAll(token), helper: app.BluetoothRelay?.helperState(token) ?? null };
+            return {
+                ...app.Pairing.getAll(token),
+                helper:             app.BluetoothRelay?.helperState(token) ?? null,
+                can_pair_with_code: (app.Adapters ?? []).some(Adapter => Adapter.can_pair_with_code),
+                helper_possible:    HelperVisit.isPossible(app),
+            };
         },
 
         [COMMANDS.PAIRING_STOP]: async (params) => {

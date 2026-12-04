@@ -118,8 +118,10 @@ export function bluetoothHandlers(app) {
         // this person's language (HELPER_WORDS).
         [COMMANDS.BLUETOOTH_HELPER_PASS]: async (params, user, token) => {
             const { setup_code, discovery_id, words } = params;
+            // The app does not offer it then (pairing.getAll's helper_possible):
+            // this is a protocol switched off since it asked.
             if (!HelperVisit.isPossible(app)) {
-                throw new CommandError(ERRORS.INVALID_REQUEST, 'Nothing on this server can be added through a phone right now');
+                throw new CommandError(ERRORS.HELPER_UNAVAILABLE, 'Nothing on this server can be added through a phone right now');
             }
             if (setup_code !== undefined) app.Pairing.prepare({ setup_code });
             else if (discovery_id !== undefined && !app.Discovery?.getSeen().some(d => d.discovery_id === discovery_id)) {

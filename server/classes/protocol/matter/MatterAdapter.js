@@ -2586,6 +2586,10 @@ export class MatterAdapter extends ProtocolAdapter {
         return isSetupCode(setup_code);
     }
 
+    get can_pair_with_code() {
+        return true;
+    }
+
     // The code itself is never logged: it proves ownership of the device.
     // Hooks_ comes from App.Pairing (see _commissionOnce); Hooks_.relay is a
     // phone lending its Bluetooth, with the name its list showed.

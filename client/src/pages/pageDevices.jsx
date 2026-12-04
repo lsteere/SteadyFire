@@ -149,7 +149,7 @@ function DeviceCardWrapper({ device, allDevices, send, locations, favorites, onT
 function DeviceTab({
     view, active, open, devices, allDevices, locations, send, settings, updateSetting,
     favorites, onToggleFavorite, onControl, onProperties, swipeFor,
-    discovered, onAddDiscovered, onDismissDiscovered,
+    discovered, onAddDiscovered, onDismissDiscovered, canAddDevice,
 }) {
     const { t } = useT();
     const sortLabel = (opt) => t(`devices.sort_${opt}`);
@@ -356,7 +356,7 @@ function DeviceTab({
     // A search or filter that empties a non-empty tab is not "no devices yet".
     const narrowed   = devices.length > 0;
     const emptyTitle = narrowed ? t('devices.no_match') : view === 'groups' ? t('devices.empty_groups') : view === 'kits' ? t('devices.empty_kits') : t('devices.empty_title');
-    const emptyHint  = narrowed ? t('devices.no_match_hint') : view === 'groups' ? t('devices.empty_groups_hint') : view === 'kits' ? t('devices.empty_kits_hint') : t('devices.empty_hint');
+    const emptyHint  = narrowed ? t('devices.no_match_hint') : view === 'groups' ? t('devices.empty_groups_hint') : view === 'kits' ? t('devices.empty_kits_hint') : canAddDevice ? t('devices.empty_hint') : null;
 
     return (<>
         {/* ★ This tab's grid, and no other tab's. `hidden` (display:none) rather
@@ -407,7 +407,7 @@ function DeviceTab({
             {renderItems.length === 0 ? (
                 <div className="empty-state">
                     <h2>{emptyTitle}</h2>
-                    <p>{emptyHint}</p>
+                    {emptyHint && <p>{emptyHint}</p>}
                 </div>
             ) : renderItems.map(item => (
                 item.type === 'header'
@@ -519,7 +519,7 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
                 <main className="card-grid">
                     <div className="empty-state">
                         {connected
-                            ? <><h2>{t('devices.empty_title')}</h2><p>{t('devices.empty_hint')}</p></>
+                            ? <><h2>{t('devices.empty_title')}</h2>{onAddDevice && <p>{t('devices.empty_hint')}</p>}</>
                             : <h2>{t('devices.not_connected')}</h2>
                         }
                     </div>
@@ -544,6 +544,7 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
             <DeviceTab
                 key={v}
                 view={v}
+                canAddDevice={!!onAddDevice}
                 active={view === v}
                 open={open}
                 devices={listFor[v]}

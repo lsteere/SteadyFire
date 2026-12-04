@@ -2411,6 +2411,7 @@
   "error.COMMISSION_FAILED": "La puesta en servicio falló. Inténtalo de nuevo.",
   "error.COMMISSION_UNFINISHED": "La puesta en servicio no terminó en 15 minutos. Puede que el dispositivo se haya unido pero aún no responda — revisa la pantalla de inicio. Si no está, reinicia el servidor y vuelve a mirar antes de ponerlo en servicio otra vez.",
   "error.SETUP_CODE_REFUSED": "El dispositivo no aceptó el código. Compruébalo e inténtalo de nuevo.",
+  "error.HELPER_UNAVAILABLE": "Ahora mismo no se puede agregar nada a este servidor a través de un teléfono.",
   "error.generic": "Algo salió mal. Inténtalo de nuevo.",
   "situation.node.offline": "Dispositivo desconectado",
   "situation.node.offline.desc": "No se puede llegar al dispositivo.",

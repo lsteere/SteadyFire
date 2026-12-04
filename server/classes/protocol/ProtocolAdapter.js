@@ -36,6 +36,7 @@
 //
 // Pairing interface -- adding and removing a node from the fabric:
 //   commissionDiscovered(protocol_ref, opts, Hooks_)   pair a discovered device
+//   can_pair_with_code                         does it pair a device from a setup code at all
 //   acceptsSetupCode(setup_code)               is this code one of ours
 //   commissionWithCode(setup_code, Hooks_)     pair the device a code names
 //   bluetoothPickerFor(setup_code)             what a phone's Bluetooth list asks for
@@ -407,6 +408,18 @@ export class ProtocolAdapter {
      * @returns {boolean}
      */
     acceptsSetupCode(setup_code) {
+        return false;
+    }
+
+    /**
+     * Does this protocol pair a device from a setup code at all? The app offers
+     * Add Device only while one that is on does: a code is the only way it adds
+     * one. A vendor-cloud protocol's devices arrive from the vendor's account.
+     * Default false — overridden to true with acceptsSetupCode().
+     *
+     * @returns {boolean}
+     */
+    get can_pair_with_code() {
         return false;
     }
 

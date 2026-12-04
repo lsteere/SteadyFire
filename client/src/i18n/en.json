@@ -2410,6 +2410,7 @@
   "error.COMMISSION_FAILED": "Commissioning failed. Please try again.",
   "error.COMMISSION_UNFINISHED": "Commissioning didn't finish within 15 minutes. The device may have joined but isn't answering yet — check Home. If it isn't there, restart the server and look again before commissioning it again.",
   "error.SETUP_CODE_REFUSED": "The device did not accept the code. Check it and try again.",
+  "error.HELPER_UNAVAILABLE": "Nothing on this server can be added through a phone right now.",
   "error.generic": "Something went wrong. Please try again.",
   "situation.node.offline": "Device offline",
   "situation.node.offline.desc": "The device is unreachable.",
