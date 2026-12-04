@@ -38,10 +38,11 @@ let _BluetoothClass = null;
  *
  * @param {object} Lib - the loaded library (MatterFabric._importLibrary)
  * @param {object[]} Radios_ - each a library `Ble`
+ * @param {Function} [onLog] - (text)
  */
-export function createBluetooth(Lib, Radios_) {
+export function createBluetooth(Lib, Radios_, onLog) {
     _BluetoothClass ??= _defineBluetooth(Lib);
-    return new _BluetoothClass(Radios_);
+    return new _BluetoothClass(Radios_, onLog);
 }
 
 function _defineBluetooth({ Ble, BleError, ChannelType, ServerAddress }) {
@@ -57,8 +58,9 @@ function _defineBluetooth({ Ble, BleError, ChannelType, ServerAddress }) {
     }
 
     class MatterBluetooth extends Ble {
-        constructor(Radios_ = []) {
+        constructor(Radios_ = [], onLog = null) {
             super();
+            this._onLog = onLog;
             this._Radios = [...Radios_];
             // key -> a lent radio
             this._LENT = new Map();
@@ -151,6 +153,22 @@ function _defineBluetooth({ Ble, BleError, ChannelType, ServerAddress }) {
             const Radio = Heard && Radios_.includes(Heard) ? Heard : Radios_[0];
             if (!Radio) throw new BleError('There is no Bluetooth radio to reach the device with');
             return Radio;
+        }
+
+        /**
+         * How strongly our own radio heard the device it is about to connect to,
+         * beside the outcome that follows it in the log: whether the server could
+         * tell that a device is close enough is to be decided from these.
+         */
+        logSignal(Radio, Address_) {
+            const address = _bleAddressOf(Address_);
+            if (address === null || !this._Radios.includes(Radio)) return;
+            try {
+                const rssi = Radio.scanner.getDiscoveredDevice?.(address)?.peripheral?.rssi;
+                if (Number.isInteger(rssi)) this._onLog?.(`The server's Bluetooth heard ${address} at ${rssi} dBm; connecting`);
+            } catch {
+                // no longer on file; the connection says so itself
+            }
         }
 
         searchRadios(Identifier) {
@@ -253,7 +271,9 @@ function _defineBluetooth({ Ble, BleError, ChannelType, ServerAddress }) {
         }
 
         async openChannel(Address_, Options_) {
-            return this._Owner.radioFor(Address_).centralInterface.openChannel(Address_, Options_);
+            const Radio = this._Owner.radioFor(Address_);
+            this._Owner.logSignal(Radio, Address_);
+            return Radio.centralInterface.openChannel(Address_, Options_);
         }
     }
 

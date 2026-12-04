@@ -12,7 +12,7 @@
 // ★ A SUCCESS IS NOT SHOWN HERE. Its row goes, and the device itself appears
 // in Newly Commissioned, directly below.
 //
-// ★ STOP NEVER PROMISES: a pairing that has already reached the device
+// ★ STOP NEVER PROMISES: a pairing that is nearly done
 // finishes anyway, so a pressed Stop reads "Stopping…" until the outcome.
 //
 // ★ The start time is a clock time, not a running counter — Home has no

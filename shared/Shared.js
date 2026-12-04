@@ -1050,8 +1050,10 @@ export const ERRORS = {
     // Ran past COMMISSION_TIMEOUT_MS without an answer — not refused, and the
     // device may still turn up (see COMMISSION_TIMEOUT_MS).
     COMMISSION_UNFINISHED:  'COMMISSION_UNFINISHED',
-    // A person pressed Stop and the pairing ended before it reached the device.
+    // A person pressed Stop and the pairing ended before the device was added.
     PAIRING_STOPPED:        'PAIRING_STOPPED',
+    // The device itself refused the setup code.
+    SETUP_CODE_REFUSED:     'SETUP_CODE_REFUSED',
     // The phone lending its Bluetooth lost the device, or went away itself.
     RELAY_LOST:             'RELAY_LOST',
     // The helper app's own answers to these are built in (it is in no session).
@@ -1207,7 +1209,7 @@ export const RELAY_OPS = Object.freeze({
     SUBSCRIBE:   'subscribe',     // { device, characteristic } → its values arrive as events
     UNSUBSCRIBE: 'unsubscribe',   // { device, characteristic }
     DISCONNECT:  'disconnect',    // { device } — ends a connect still under way too
-    SHOW:        'show',          // { title, text, busy } — the helper app only
+    SCREEN:      'screen',        // draw this whole screen (see HelperVisit); presses and typing arrive as events. The helper app only
     CLOSE:       'close',         // the relay is over: let go of everything
 });
 
@@ -1224,19 +1226,60 @@ export const BROWSER_RELAY_OPS = Object.freeze([
  * The oldest helper protocol this server works with. Raised only when a helper
  * below it cannot be served at all; one that merely lacks a step is asked for less.
  */
-export const HELPER_PROTOCOL_NEEDED = 1;
+export const HELPER_PROTOCOL_NEEDED = 2;
 
-/** What the helper app is told to show, each { title, text } in the person's language. */
+/** What the helper app's screen says, in the person's language: the app that asks for the pass sends it. */
 export const HELPER_WORDS = Object.freeze({
-    SEARCHING:   'searching',
-    NONE_HEARD:  'none_heard',    // nothing nearby is waiting to be paired
-    OTHER_HEARD: 'other_heard',   // something is, but not the device wanted
-    FOUND:       'found',         // the device wanted, not connected to yet
-    PAIRING:     'pairing',
-    DONE:        'done',
-    FAILED:      'failed',
-    STOPPED:     'stopped',
-    TOO_OLD:     'too_old',
+    TITLE:          'title',
+    LOOKING:        'looking',
+    LOOKING_MORE:   'looking_more',
+    NONE_HEARD:     'none_heard',     // a while, and nothing nearby is waiting to be added
+    OTHER_HEARD:    'other_heard',    // something is, but nothing the entered code fits
+    NOT_HEARD:      'not_heard',      // the device being added has gone quiet
+    ADD:            'add',
+    PAIR:           'pair',
+    CANCEL:         'cancel',
+    CLOSE:          'close',
+    DONE:           'done',
+    ADDED:          'added',
+    STRONGEST:      'strongest',
+    ON_NETWORK:     'on_network',
+    CODE_FIELD:     'code_field',     // the empty field
+    CODE_HINT:      'code_hint',
+    CODE_INVALID:   'code_invalid',
+    CODE_OTHER:     'code_other',     // fits another device, not this one
+    CODE_REFUSED:   'code_refused',   // the device did not accept it
+    CONNECTING:     'connecting',     // the five stages, under the status bar
+    CHECKING:       'checking',
+    SECURING:       'securing',
+    JOINING:        'joining',
+    FINISHING:      'finishing',
+    STOPPING:       'stopping',
+    CLOSE_STOPS:    'close_stops',    // closing while a device is being added
+    CLOSE_YES:      'close_yes',
+    CLOSE_NO:       'close_no',
+    CANNOT_LOOK:    'cannot_look',    // the phone could not listen
+    SIGNED_OUT:     'signed_out',
+    IDLE:           'idle',           // closed after a while of nothing
+    TOO_OLD:        'too_old',
+});
+
+/**
+ * How far a pairing has got, in order. An adapter that knows reports them
+ * (Hooks_.onStage); from FINISHING on it can no longer be stopped.
+ */
+export const PAIRING_STAGE = Object.freeze({
+    CONNECTING: 'connecting',
+    CHECKING:   'checking',
+    SECURING:   'securing',
+    JOINING:    'joining',
+    FINISHING:  'finishing',
+});
+
+/** What a person is told about the helper that last connected for them (pairing.getAll). */
+export const HELPER_UPDATE = Object.freeze({
+    AVAILABLE: 'available',   // this server carries a newer one
+    REQUIRED:  'required',    // it was refused: too old to be served
 });
 
 /** What a relay reports, in order (each carries its own counter, `n`). */
@@ -1244,6 +1287,8 @@ export const RELAY_EVENTS = Object.freeze({
     VALUE:        'value',        // { device, characteristic, data (base64) }
     DISCONNECTED: 'disconnected', // { device }
     ADVERT:       'advert',       // { device, name, rssi, service_data: { uuid: base64 } }
+    PRESSED:      'pressed',      // { row, button } — row null for the screen's own buttons
+    TYPED:        'typed',        // { row, text } — the whole field, as it is now
 });
 
 // ========================================================================

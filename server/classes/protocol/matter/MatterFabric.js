@@ -523,7 +523,8 @@ export class MatterFabric {
             const { NodeJsBle } = await import('@matter/nodejs-ble');
             Radios_.push(new NodeJsBle({ environment: Env, hciId: Number(bluetooth_hci) }));
         }
-        this._Bluetooth = createBluetooth(this._Lib, Radios_);
+        this._Bluetooth = createBluetooth(this._Lib, Radios_,
+            text => log(this.app, 'INFO', 'MatterBluetooth', text));
         return this._Bluetooth;
     }
 
@@ -547,7 +548,10 @@ export class MatterFabric {
         });
         this._Bluetooth.lend(key, Radio);
         log(this.app, 'INFO', 'MatterFabric.lendPhone', 'A phone lent its Bluetooth for a pairing');
-        return () => this._Bluetooth.withdraw(key);
+        return () => {
+            Radio.release();
+            return this._Bluetooth.withdraw(key);
+        };
     }
 
     async close() {

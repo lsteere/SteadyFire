@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { COMMANDS, ERRORS, HELPER_PROTOCOL_NEEDED, HELPER_WORDS } from '../../../../shared/Shared.js';
-import { CommandError, requireParams, actingPerson } from './_shared.js';
+import fs   from 'fs';
+import path from 'path';
+import { COMMANDS, ERRORS, EVENTS, HELPER_PROTOCOL_NEEDED, HELPER_UPDATE, HELPER_WORDS }
+                                                    from '../../../../shared/Shared.js';
+import { CommandError, requireParams, actingPerson, isNewerVersion } from './_shared.js';
+import { HelperVisit } from '../HelperVisit.js';
 import { log } from '../../../../shared/Utils.js';
 
 // ============================================================================
@@ -36,8 +40,8 @@ export function bluetoothPickerFor(app, params) {
 }
 
 /**
- * Open the relay a pairing lends from ({ name } of the device the phone
- * picked, or { ops } of a helper app), after checking the device can be paired through a phone at all.
+ * Open the relay a browser's pairing lends from ({ name } of the device the phone
+ * picked), after checking the device can be paired through a phone at all.
  *
  * @returns {object} the relay; the caller closes it when the request ends
  */
@@ -45,61 +49,35 @@ export function openRelay(app, connection, Lend_, Target_) {
     if (!bluetoothPickerFor(app, Target_)) {
         throw new CommandError(ERRORS.INVALID_REQUEST, "This device cannot be paired through the phone's Bluetooth");
     }
-    return app.BluetoothRelay.open(connection, { name: Lend_?.name ?? null, ops: Lend_?.ops ?? null });
+    return app.BluetoothRelay.open(connection, { name: Lend_?.name ?? null });
 }
 
-// A device in pairing mode announces itself several times a second; after this
-// long with nothing, the person is told what the phone does hear.
-const _QUIET_MS = 10_000;
+const _VERSION_MAX = 20;
 
-/**
- * Say on the helper's screen how far the search has got: looking, then what the
- * phone hears, then pairing.
- *
- * @returns {Function} stops saying it
- */
-function showSearch(Relay, Words_) {
-    let quiet = false;
-    let shown = null;
-    const say = () => {
-        const { wanted, other } = Relay.Heard_;
-        const key = Relay.reached ? HELPER_WORDS.PAIRING
-            : wanted ? HELPER_WORDS.FOUND
-            : !quiet ? HELPER_WORDS.SEARCHING
-            : other ? HELPER_WORDS.OTHER_HEARD : HELPER_WORDS.NONE_HEARD;
-        // An app page older than this server sent no words for the newer keys.
-        if (key === shown || !Words_[key].title) return;
-        shown = key;
-        Relay.show(Words_[key], { busy: true });
-    };
-    const timer = setTimeout(() => { quiet = true; say(); }, _QUIET_MS);
-    Relay.onHeard(say);
-    Relay.onReached(say);
-    say();
-    return () => {
-        clearTimeout(timer);
-        Relay.onHeard(null);
-        Relay.onReached(null);
-    };
-}
-
-/**
- * Run the pairing a helper app joined for, and say on its screen how it ended.
- * Not awaited by the join: the pairing outlives the request, on its socket.
- */
-async function pairThroughHelper(app, Prepared_, Who_, Relay, Words_) {
-    let ending = HELPER_WORDS.DONE;
-    const endSearch = showSearch(Relay, Words_);
+/** The helper app this server carries (make-release.sh, helper-apk.sh); null when it has none. */
+function carriedHelperVersion(app) {
     try {
-        await app.Pairing.pair(Prepared_, Who_, Relay);
-    } catch (error) {
-        // App.Pairing has logged it and Home lists it.
-        ending = error?.code === ERRORS.PAIRING_STOPPED ? HELPER_WORDS.STOPPED : HELPER_WORDS.FAILED;
-    } finally {
-        endSearch();
-        Relay.show(Words_[ending]);
-        Relay.close();
+        return JSON.parse(fs.readFileSync(path.join(app.Pwa.pwaDir, 'helper', 'version.json'), 'utf8')).version ?? null;
+    } catch {
+        return null;
     }
+}
+
+/** Note the helper that connected, and tell the asking person's app, which reads it with the pairings. */
+function noteJoin(app, Pass_, version, refused) {
+    const available = carriedHelperVersion(app);
+    const is_older  = available !== null && /^\d+\.\d+\.\d+$/.test(version) && isNewerVersion(version, available);
+    app.BluetoothRelay.noteHelper(Pass_.token, {
+        version, available,
+        update: refused ? HELPER_UPDATE.REQUIRED : is_older ? HELPER_UPDATE.AVAILABLE : null,
+    });
+    app.broadcastEvent(EVENTS.PAIRING_CHANGED, {}, { user_id: Pass_.user_id });
+}
+
+/** The person a pass names, as App.Pairing wants one; null when their session may no longer add devices. */
+async function whoHolds(app, { token }) {
+    const user = await app.Session.validateToken(token).catch(() => null);
+    return user?.caps.has(app.Authz.requiredCap(COMMANDS.BLUETOOTH_HELPER_PASS)) ? { by: actingPerson(user), token } : null;
 }
 
 export function bluetoothHandlers(app) {
@@ -133,23 +111,28 @@ export function bluetoothHandlers(app) {
             return {};
         },
 
-        // A pass for the helper app on this phone, for a code ({ setup_code })
-        // or a waiting device ({ discovery_id, setup_code | setup_pin_code }).
-        // The code stays here; the link that opens the helper carries the pass
-        // alone. `words` is what it shows, in this person's language.
+        // A pass for one visit of the helper app on this phone: for a code
+        // ({ setup_code }), a waiting device's card ({ discovery_id }), or
+        // whatever is near the phone ({}). The code stays here; the link that
+        // opens the helper carries the pass alone. `words` is what it shows, in
+        // this person's language (HELPER_WORDS).
         [COMMANDS.BLUETOOTH_HELPER_PASS]: async (params, user, token) => {
-            const { setup_code, discovery_id, setup_pin_code, words } = params;
-            const Target_ = { setup_code, discovery_id, setup_pin_code };
-            app.Pairing.prepare(Target_);
-            if (!bluetoothPickerFor(app, Target_)) {
-                throw new CommandError(ERRORS.INVALID_REQUEST, "This device cannot be paired through the phone's Bluetooth");
+            const { setup_code, discovery_id, words } = params;
+            if (!HelperVisit.isPossible(app)) {
+                throw new CommandError(ERRORS.INVALID_REQUEST, 'Nothing on this server can be added through a phone right now');
             }
-            return app.BluetoothRelay.mintPass({ user_id: user.user_id, token, Target_, Words_: words });
+            if (setup_code !== undefined) app.Pairing.prepare({ setup_code });
+            else if (discovery_id !== undefined && !app.Discovery?.getSeen().some(d => d.discovery_id === discovery_id)) {
+                throw new CommandError(ERRORS.NOT_FOUND, 'This device is no longer waiting to be added.');
+            }
+            return app.BluetoothRelay.mintPass({
+                user_id: user.user_id, token, Target_: { setup_code, discovery_id }, Words_: words,
+            });
         },
 
         // The helper app, presenting its pass: opens a relay on this socket and
-        // starts the pairing, as the person the pass names. Their session and
-        // permission are asked again, since the pass was minted minutes ago.
+        // begins the visit (HelperVisit), as the person the pass names. Their
+        // session and permission are asked again here, and before each pairing.
         [COMMANDS.BLUETOOTH_HELPER_JOIN]: async (params, _user, _token, _onProgress, connection) => {
             requireParams(params, ['pass', 'protocol', 'ops']);
             if (!Array.isArray(params.ops)) {
@@ -158,24 +141,26 @@ export function bluetoothHandlers(app) {
             const invalid = () => new CommandError(ERRORS.HELPER_PASS_INVALID, 'This pairing link has expired or was already used');
             const Pass_ = app.BluetoothRelay.redeemPass(params.pass);
             if (!Pass_) throw invalid();
-            if (!(Number(params.protocol) >= HELPER_PROTOCOL_NEEDED)) {
-                const { title, text } = Pass_.Words_[HELPER_WORDS.TOO_OLD];
-                throw new CommandError(ERRORS.HELPER_TOO_OLD, [title, text].filter(Boolean).join('\n'));
+            const version = String(params.version ?? '?').slice(0, _VERSION_MAX);
+            const too_old = !(Number(params.protocol) >= HELPER_PROTOCOL_NEEDED);
+            noteJoin(app, Pass_, version, too_old);
+            if (too_old) {
+                throw new CommandError(ERRORS.HELPER_TOO_OLD, Pass_.Words_[HELPER_WORDS.TOO_OLD]);
             }
-            const user = await app.Session.validateToken(Pass_.token).catch(() => { throw invalid(); });
-            if (!user.caps.has(app.Authz.requiredCap(COMMANDS.BLUETOOTH_HELPER_PASS))) throw invalid();
+            if (!await whoHolds(app, Pass_)) throw invalid();
 
-            const Prepared_ = app.Pairing.prepare(Pass_.Target_);
-            const Relay = openRelay(app, connection, { ops: params.ops }, Pass_.Target_);
+            const Relay = app.BluetoothRelay.open(connection, { ops: params.ops });
             try {
                 connection.holdPass({ user_id: Pass_.user_id, token: Pass_.token });
             } catch (error) {
                 Relay.close();
                 throw error;
             }
-            log(app, 'INFO', 'Bluetooth.helperJoin', `A phone's helper app (version ${String(params.version ?? '?').slice(0, 20)}) joined a pairing`);
-            pairThroughHelper(app, Prepared_, { by: actingPerson(user), token: Pass_.token }, Relay, Pass_.Words_)
-                .finally(() => connection.end());
+            log(app, 'INFO', 'Bluetooth.helperJoin', `A phone's helper app (version ${version}) joined`);
+            // Not awaited: the visit outlives the request, on its socket.
+            new HelperVisit(app, Relay, Pass_, () => whoHolds(app, Pass_)).run()
+                .catch(error => log(app, 'ERROR', 'Bluetooth.helperJoin', 'A visit of the helper app failed', error))
+                .finally(() => { Relay.close(); connection.end(); });
             return { relay_id: Relay.id };
         },
 

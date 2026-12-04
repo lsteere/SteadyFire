@@ -20,6 +20,7 @@
 import { useState, useCallback, useEffect, useRef, useContext, lazy } from 'react';
 import { useWebSocket }    from './hooks/useWebSocket.js';
 import { COMMANDS, EVENTS, ERRORS, canRun, isReadCommand, DISCLAIMER_VERSION, COMMISSION_TIMEOUT_MS } from '../../shared/Shared.js';
+import { helperPossible, helperRemembered } from './utils/helperApp.js';
 import { LOST_AS, labelled } from './utils/remapLabels.js';
 import { parseId, ENTITY }  from '../../shared/cid.js';
 import { NavContext }  from './context/NavContext.js';
@@ -45,6 +46,7 @@ import ConnectionNotice, { useConnectionNotice } from './parts/bannerConnection.
 import { ConnectionContext }    from './context/ConnectionContext.js';
 import Toast                     from './parts/toast.jsx';
 import QuickCaptureFab           from './parts/quickCaptureFab.jsx';
+import SheetHelper               from './parts/sheetHelper.jsx';
 import ModalConfirm             from './parts/modalConfirm.jsx';
 import NavViewport              from './parts/navViewport.jsx';
 import NavBar                   from './parts/barNav.jsx';
@@ -587,7 +589,8 @@ export default function App() {
     // { active: [...], failed: [...] }. Held here so Home lists a pairing, and
     // the pairing window finds its own to stop, whichever opened it.
     // PAIRING_CHANGED bumps the tick; the effect below refetches.
-    const [pairings,    setPairings]    = useState({ active: [], failed: [] });
+    const [pairings,    setPairings]    = useState({ active: [], failed: [], helper: null });
+    const [helperAsk,   setHelperAsk]   = useState(null);   // parts/sheetHelper.jsx's `ask`
     const [pairingTick, setPairingTick] = useState(0);
 
     // ── Re-pair offer ───────────────────────────────────────────────────────
@@ -1059,11 +1062,9 @@ export default function App() {
     // pairing, and the reconnect's fetch is what clears them from Home.
     useEffect(() => {
         if (!canRun(user, COMMANDS.PAIRING_GET_ALL)) { setPairings({ active: [], failed: [] }); return; }
-        // Kept while offline: the pairing sheet reads a pairing gone from the list
-        // as one that ended.
         if (!connected) return;
         send(COMMANDS.PAIRING_GET_ALL, {})
-            .then(r => setPairings({ active: r?.active || [], failed: r?.failed || [] }))
+            .then(r => setPairings({ active: r?.active || [], failed: r?.failed || [], helper: r?.helper ?? null }))
             .catch(() => {});
     }, [connected, pairingTick, user, send]);
 
@@ -1462,16 +1463,23 @@ export default function App() {
     // Phase 1b: pair a specific discovered device by id. The server resolves the
     // targeting (long discriminator) from its stored protocol_ref — the client
     // only supplies the id and the 8-digit setup PIN.
-    // A waiting device's card opens the pairing sheet aimed at it. ONE copy, for
-    // Home and the Devices page: `over_bluetooth` decides whether the sheet
-    // offers this phone's Bluetooth and shows the server's range, and a second
-    // copy had already dropped it from both.
+    // A waiting device's card opens the pairing sheet aimed at it, or the helper
+    // app where this phone has it. ONE copy, for Home and the Devices page:
+    // `over_bluetooth` decides whether the sheet offers this phone's Bluetooth and
+    // shows the server's range, and a second copy had already dropped it from both.
     const addDiscovered = canRun(user, COMMANDS.DISCOVERY_COMMISSION)
-        ? (device) => pushPage({ page: 'commission', target: {
-            discovery_id:   device.discovery_id,
-            display_name:   device.display_name,
-            over_bluetooth: !!device.over_bluetooth,
-        } })
+        ? (device) => (device.over_bluetooth && helperRemembered(user)
+            ? setHelperAsk({ discovery_id: device.discovery_id })
+            : pushPage({ page: 'commission', target: {
+                discovery_id:   device.discovery_id,
+                display_name:   device.display_name,
+                over_bluetooth: !!device.over_bluetooth,
+            } }))
+        : undefined;
+
+    // "+": on an Android phone, the helper app or a code; anywhere else, a code.
+    const addDevice = canRun(user, COMMANDS.PAIRING_WITH_CODE)
+        ? () => (helperPossible(user) ? setHelperAsk({ choose: true }) : pushPage({ page: 'commission' }))
         : undefined;
 
     function handleCommissionTarget(discovery_id, Secret_) {
@@ -1594,7 +1602,7 @@ export default function App() {
             // always looked like it was doing behind a fixed page layer.
             case 'favorites':
                 return (<>
-                    <Header onAdd={canRun(user, COMMANDS.PAIRING_WITH_CODE) ? () => pushPage({ page: 'commission' }) : undefined} />
+                    <Header onAdd={addDevice} />
                     <HomePage
                         active={active}
                         devices={devices}
@@ -1652,7 +1660,7 @@ export default function App() {
                         locations={locations}
                         favorites={favorites}
                         onToggleFavorite={toggleFavorite}
-                        onAddDevice={canRun(user, COMMANDS.PAIRING_WITH_CODE) ? () => pushPage({ page: 'commission' }) : undefined}
+                        onAddDevice={addDevice}
                         // A just-made group opens with its member picker up:
                         // members are an empty group's first job.
                         onOpenContainer={(device_cid, { pickMembers = false } = {}) => pushPage({
@@ -1676,7 +1684,7 @@ export default function App() {
                         target={d.target ?? null}
                         devices={devices}
                         pairings={pairings.active}
-                        failedPairings={pairings.failed}
+                        onHelper={setHelperAsk}
                         onStopPairing={canRun(user, COMMANDS.PAIRING_STOP) ? stopPairing : undefined}
                     />
                 );
@@ -2029,7 +2037,7 @@ export default function App() {
 
 
             case 'settings':
-                return <UserSettingsPage open send={send} connected={connected} onClose={popPage} />;
+                return <UserSettingsPage open send={send} connected={connected} helperState={pairings.helper ?? null} onClose={popPage} />;
 
             case 'account':
                 return <AccountPage open send={send} onClose={popPage} />;
@@ -2236,6 +2244,16 @@ export default function App() {
                 <Toast message={toastMsg} visible={toastVisible} sticky={toastSticky} action={toastAction} onDismiss={hideToast} />
 
                 <QuickCaptureFab />
+
+                <SheetHelper
+                    ask={helperAsk}
+                    onClose={asked => setHelperAsk(Now_ => (Now_ === asked ? null : Now_))}
+                    send={send}
+                    helperState={pairings.helper ?? null}
+                    onSearch={() => setHelperAsk({})}
+                    onEnterCode={() => pushPage({ page: 'commission' })}
+                    onOpening={goHome}
+                />
 
                 {/* Re-pair offer. Declining does nothing at all: the old device
                     stays where it is for the user to remove when they are ready,

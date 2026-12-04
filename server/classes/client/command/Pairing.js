@@ -38,7 +38,7 @@ export function pairingHandlers(app) {
         },
 
         [COMMANDS.PAIRING_GET_ALL]: async (_params, _user, token) => {
-            return app.Pairing.getAll(token);
+            return { ...app.Pairing.getAll(token), helper: app.BluetoothRelay?.helperState(token) ?? null };
         },
 
         [COMMANDS.PAIRING_STOP]: async (params) => {

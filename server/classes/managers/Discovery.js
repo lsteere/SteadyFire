@@ -219,9 +219,13 @@ export class Discovery {
         const result = await adapter.commissionDiscovered(entry.device.protocol_ref, opts, Hooks_);
 
         // Paired now — stop advertising it as waiting.
-        this._SEEN.delete(discovery_id);
-        this._DISMISSED.delete(discovery_id);
-        this._broadcast();
+        this.forget(discovery_id);
         return result;
+    }
+
+    /** Drop a device that has been paired, by whichever way. */
+    forget(discovery_id) {
+        this._DISMISSED.delete(discovery_id);
+        if (this._SEEN.delete(discovery_id)) this._broadcast();
     }
 }

@@ -38,7 +38,7 @@ import { useT }        from '../context/I18nContext.jsx';
 import { openHelperInstall } from '../utils/helperApp.js';
 import { useOrganizer } from '../context/OrganizerContext.jsx';
 
-export default function UserSettingsPage({ open, send, connected, onClose }) {
+export default function UserSettingsPage({ open, send, connected, helperState = null, onClose }) {
 
     const { user, settings, updateSetting } = useUser();
     const { t, lang } = useT();
@@ -155,24 +155,15 @@ export default function UserSettingsPage({ open, send, connected, onClose }) {
 
                     <div className="drawer-divider" />
 
-                    {/* The Android helper app, for whoever may pair a device.
-                        ABSENT reads off: nobody has it until they install it. */}
+                    {/* The Android helper app, for whoever may pair a device. */}
                     {canRun(user, COMMANDS.BLUETOOTH_HELPER_PASS) && <>
-                    <label className="drawer-item drawer-item--spread">
-                        <span>{t('settings.helper_app')}</span>
-                        <span className="toggle-switch">
-                            <input
-                                type="checkbox"
-                                checked={s.helper_app === 1}
-                                onChange={e => updateSetting('helper_app', e.target.checked ? 1 : 0)}
-                            />
-                            <span className="toggle-slider" />
-                        </span>
-                    </label>
                     <div className="drawer-item drawer-item--spread" onClick={() => openHelperInstall(lang)}>
                         <span>{t('settings.helper_install')}</span>
                         <span className="dim">›</span>
                     </div>
+                    {helperState?.update && helperState.available && (
+                        <p className="font-md dim my-0">{t('helper_app.old', helperState)}</p>
+                    )}
 
                     <div className="drawer-divider" />
                     </>}

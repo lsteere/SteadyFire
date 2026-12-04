@@ -18,8 +18,8 @@ import android.os.Looper
 import android.os.PowerManager
 
 /**
- * Holds one pairing, so it goes on while the person looks at another app or locks
- * the phone. Ends with the pairing.
+ * Holds one visit, so it goes on while the person looks at another app or locks
+ * the phone. Ends with the visit.
  */
 class PairingService : Service() {
     private val main = Handler(Looper.getMainLooper())
@@ -53,12 +53,15 @@ class PairingService : Service() {
         client = started
         // Only one at a time, and the newest is the one the person just asked for.
         before?.cancel()
+        Pairing.tell = started::tell
         stayAwake()
         started.start()
     }
 
     private fun onStatus(status: Status) {
         Pairing.show(status)
+        // A visit can add several devices, each with a time of its own.
+        if (status.screen?.rows?.any { it.progress != null } == true) stayAwake()
         if (status.over) {
             finish()
         } else {
@@ -68,6 +71,7 @@ class PairingService : Service() {
 
     private fun finish() {
         client = null
+        Pairing.tell = null
         letSleep()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -81,10 +85,11 @@ class PairingService : Service() {
     }
 
     private fun stayAwake() {
-        if (awake?.isHeld == true) return
-        awake = getSystemService(PowerManager::class.java)
+        val lock = awake ?: getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SteadyFireHelper:pairing")
-            .apply { acquire(LONGEST_MS) }
+            .apply { setReferenceCounted(false) }
+        awake = lock
+        lock.acquire(LONGEST_MS)
     }
 
     private fun letSleep() {

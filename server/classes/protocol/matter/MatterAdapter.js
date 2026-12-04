@@ -46,8 +46,10 @@ import { MatterTime }             from './MatterTime.js';
 import { MatterFirmware }         from './MatterFirmware.js';
 import { MatterCommands }         from './MatterCommands.js';
 import { MatterCredentials }      from './MatterCredentials.js';
-import { bluetoothPicker, decodeSetupCode, isSetupCode, isWantedDevice, pairingFailure, pairingKey, pairingOptions,
-         phoneAdvert, pickedDeviceRefusal, shortDiscriminatorOf } from './MatterCommissioning.js';
+import { advertFields, bluetoothPicker, decodeSetupCode, discriminatorLabel, isSetupCode, isWantedDevice, pairingFailure,
+         pairingKey, pairingOptions, phoneAdvert, pickedDeviceRefusal, productName, readTypedCode, shortDiscriminatorOf,
+         typedCode } from './MatterCommissioning.js';
+import { advertService, readPhoneAdvert } from './MatterPhoneRadio.js';
 import { matterReadiness }        from './MatterReadiness.js';
 import { ProtocolAdapter }        from '../ProtocolAdapter.js';
 import { installRoot }            from '../../Config.js';
@@ -2094,9 +2096,9 @@ export class MatterAdapter extends ProtocolAdapter {
      * the edge of range ran its full 15 minutes beside a retry by code). The
      * device is recognised by pairingKey, which every route produces alike.
      *
-     * ★ ONLY ONE ATTEMPT EVER TALKS TO THE DEVICE. An older attempt that has
-     * already reached it cannot be stopped — the library ignores a cancel once
-     * PASE has won — so its pairing is the answer and nothing new starts.
+     * ★ ONLY ONE ATTEMPT EVER TALKS TO THE DEVICE. An older attempt that is
+     * nearly done cannot be stopped — the library ignores a cancel once the
+     * device has completed — so its pairing is the answer and nothing new starts.
      * Overlapping attempts each pairing the device is what this exists to
      * prevent (2026-09-27: four for one lock).
      *
@@ -2205,11 +2207,41 @@ export class MatterAdapter extends ProtocolAdapter {
                 `Suppressed already-in-fabric device ${Raw.instance_name} (${addrs.join(', ')})`);
             return !known;
         });
-        if (Fresh.length === 0) return [];
+        return this._discoveredDevices(Fresh);
+    }
 
+    phoneAdvertServices() {
+        return this.isConnected() ? [advertService(this._Link.library)] : [];
+    }
+
+    async readPhoneAdvert(Advert_) {
+        if (!this.isConnected()) return null;
+        const Descriptor_ = readPhoneAdvert(this._Link.library, Advert_);
+        if (!Descriptor_) return null;
+        const Fields_ = advertFields({ ...Descriptor_, DN: productName(Descriptor_.DN) }, this._Link.library);
+        const [Device_] = await this._discoveredDevices([Fields_]);
+        return { ...Device_, is_named: Fields_.device_name !== '', label_tail: discriminatorLabel(Fields_.long_discriminator) };
+    }
+
+    readDeviceCode(protocol_ref, text) {
+        return readTypedCode(this._Link.library, text, protocol_ref?.long_discriminator);
+    }
+
+    isCodeForDiscovered(protocol_ref, setup_code) {
+        if (!Number.isInteger(protocol_ref?.long_discriminator)) return false;
+        return isWantedDevice(decodeSetupCode(this._Link.library, setup_code), protocol_ref.long_discriminator);
+    }
+
+    typedCodeOf(setup_code) {
+        return typedCode(this._Link.library, setup_code);
+    }
+
+    /** Advertisements, as the Discovered_Devices App.Discovery holds. */
+    async _discoveredDevices(Raw_List) {
+        if (Raw_List.length === 0) return [];
         const Vendor_Names = await this._getVendorNames();
 
-        return Fresh.map((Raw) => {
+        return Raw_List.map((Raw) => {
             // From MatterCommissioning's advertFields:
             //   instance_name, vendor_id, product_id, commissioning_mode,
             //   device_type, device_name, long_discriminator, pairing_hint,
@@ -2500,13 +2532,14 @@ export class MatterAdapter extends ProtocolAdapter {
      * @param {?object} Relay - a phone lending its Bluetooth (App.BluetoothRelay);
      *        while it is lent it is the only Bluetooth the pairing uses
      */
-    async _pair(Find_, abort, Relay = null) {
-        if (!Relay) return this._pairWith(Find_, abort);
+    async _pair(Find_, abort, Relay = null, onStage = null) {
+        if (!Relay) return this._pairWith(Find_, abort, null, onStage);
         // A phone that goes away or cannot look before it has reached a device
         // leaves nothing to wait for: the search would run on to its limit.
         // Once it has reached one the library decides — the device may be on
         // the network already, where the phone is not needed.
         const Lost = new AbortController();
+        Relay.startSearch();
         const offClose = Relay.onClose(reason => { if (!Relay.reached) Lost.abort(reason); });
         let giveBack = null;
         try {
@@ -2514,7 +2547,7 @@ export class MatterAdapter extends ProtocolAdapter {
                 onUnusable: error => Lost.abort(error),
                 isWanted:   discriminator => isWantedDevice(Find_, discriminator),
             });
-            return await this._pairWith(Find_, AbortSignal.any([abort, Lost.signal]), Relay);
+            return await this._pairWith(Find_, AbortSignal.any([abort, Lost.signal]), Relay, onStage);
         } finally {
             offClose();
             await giveBack?.().catch(error =>
@@ -2522,7 +2555,7 @@ export class MatterAdapter extends ProtocolAdapter {
         }
     }
 
-    async _pairWith(Find_, abort, Relay = null) {
+    async _pairWith(Find_, abort, Relay = null, onStage = null) {
         const node_id = await this._claimNodeId();
         const Lib_ = this._Link.library;
         const Options_ = pairingOptions(Lib_, Find_, {
@@ -2533,6 +2566,7 @@ export class MatterAdapter extends ProtocolAdapter {
             thread_dataset: this._Settings.thread_dataset,
             timeout_ms:     COMMISSION_TIMEOUT_MS,
             abort,
+            onStage,
             onRefusal: refusal => log(this.app, 'WARN', 'MatterAdapter._pair', refusal),
         });
         const Peer = await this._Link.commission(Options_).catch(error => {
@@ -2561,7 +2595,7 @@ export class MatterAdapter extends ProtocolAdapter {
         if (Relay) this._checkPhonePick(Find_, Relay);
         return this._commissionOnce(Find_, 'MatterAdapter.commissionWithCode',
             Relay ? "Commissioning with a setup code, through the phone's Bluetooth" : 'Commissioning with a setup code',
-            abort => this._pair(Find_, abort, Relay), Hooks_);
+            abort => this._pair(Find_, abort, Relay, Hooks_.onStage), Hooks_);
     }
 
     /**
@@ -2622,7 +2656,7 @@ export class MatterAdapter extends ProtocolAdapter {
         return this._commissionOnce(Find_,
             'MatterAdapter.commissionDiscovered',
             `Commissioning discovered device (D=${long_discriminator ?? '?'})${Relay ? ", through the phone's Bluetooth" : ''}`,
-            abort => this._pair(Find_, abort, Relay), Hooks_);
+            abort => this._pair(Find_, abort, Relay, Hooks_.onStage), Hooks_);
     }
 
     bluetoothPickerForDiscovered(protocol_ref) {

@@ -17,9 +17,8 @@
 // ★ A SUCCESS LEAVES NO ROW. The device arriving in Newly Commissioned is its
 // result, as it always was.
 //
-// ★ STOP NEVER PROMISES. A pairing still searching stops; one that has already
-// reached the device finishes (the protocol library ignores a stop then). So
-// the row says "stopping" and the outcome decides.
+// ★ STOP NEVER PROMISES. A pairing in its last moments finishes whatever is
+// asked of it. So the row says "stopping" and the outcome decides.
 //
 // Protocol-agnostic: an adapter is handed { signal, onSuperseded } (see
 // ProtocolAdapter.commissionDiscovered) and nothing protocol-specific comes
@@ -45,25 +44,42 @@ export class Pairing {
      * come here.
      *
      * @param {object} Target_  { setup_code } — a code, scanned or typed — or
-     *        { discovery_id, setup_code | setup_pin_code } — a waiting device
+     *        { discovery_id, setup_code | setup_pin_code } — a waiting device —
+     *        or { device, setup_code | setup_pin_code } — one a phone's helper app
+     *        heard, as the Discovered_Device its adapter made of it
      * @returns {{protocol: ?string, label: ?string, start: Function}} the rest is pair()'s
      */
-    prepare({ setup_code, discovery_id, setup_pin_code } = {}) {
+    prepare({ setup_code, discovery_id, device, setup_pin_code } = {}) {
         const refuse = (message) => {
             const error = new Error(message);
             error.code = ERRORS.INVALID_REQUEST;
             throw error;
         };
+        const has_code = typeof setup_code === 'string' && setup_code !== '';
+        const Secret_  = has_code ? { setup_code } : { passcode: setup_pin_code };
+        if ((device !== undefined || discovery_id !== undefined) && !has_code && !Number.isInteger(setup_pin_code)) {
+            refuse('A setup code or PIN is required');
+        }
+        if (device !== undefined) {
+            const Adapter = (this.App.Adapters ?? []).find(A => A.protocol === device.protocol);
+            if (!Adapter) refuse('No protocol on this server can pair that device');
+            return {
+                protocol: device.protocol,
+                label:    device.display_name,
+                start: async (Hooks_) => {
+                    const result = await Adapter.commissionDiscovered(device.protocol_ref, Secret_, Hooks_);
+                    this.App.Discovery?.forget(device.discovery_id);
+                    return result;
+                },
+            };
+        }
         if (discovery_id !== undefined) {
-            const has_code = typeof setup_code === 'string' && setup_code !== '';
-            if (!has_code && !Number.isInteger(setup_pin_code)) refuse('A setup code or PIN is required');
             if (!this.App.Discovery) refuse('Discovery is not available');
             const Card = this.App.Discovery.getSeen().find(d => d.discovery_id === discovery_id);
             return {
                 protocol: Card?.protocol ?? null,
                 label:    Card?.display_name ?? null,
-                start: Hooks_ => this.App.Discovery.commissionDiscovered(
-                    discovery_id, has_code ? { setup_code } : { passcode: setup_pin_code }, Hooks_),
+                start: Hooks_ => this.App.Discovery.commissionDiscovered(discovery_id, Secret_, Hooks_),
             };
         }
         // Handed to the protocol that recognises the code's form, so no caller
@@ -81,12 +97,12 @@ export class Pairing {
      * Pair what prepare() read, and tell every client it arrived.
      *
      * @param {object}  Prepared_
-     * @param {object}  Who_  { by, token } as run()'s
+     * @param {object}  Who_  { by, token, Watch_ } as run()'s
      * @param {?object} Relay a phone lending its Bluetooth; the caller closes it
      * @returns {Promise<{node_id: *, result: object}>}
      */
-    async pair({ protocol, label, start }, { by, token }, Relay = null) {
-        const result = await this.run({ protocol, label, by, token },
+    async pair({ protocol, label, start }, { by, token, Watch_ }, Relay = null) {
+        const result = await this.run({ protocol, label, by, token, Watch_ },
             Hooks_ => start(Relay ? { ...Hooks_, relay: Relay } : Hooks_));
         const node_id = result.node_id;
         // The sync is NOT run here — the adapter fires node_added right after
@@ -105,10 +121,13 @@ export class Pairing {
      *                                device's card); null for a setup code
      * @param {?object}  Info_.by     actingPerson(user)
      * @param {?string}  Info_.token  the requesting session, to answer `mine`
+     * @param {object}   [Info_.Watch_] for a caller that shows the pairing itself:
+     *        onStarted(pairing_id), onStage(PAIRING_STAGE), and tellsFailure() —
+     *        is it telling the person about a failure? Then Home need not list it.
      * @param {Function} start        (Hooks_) => Promise — the adapter's pairing
      * @returns {Promise<object>} its result
      */
-    async run({ protocol, label = null, by = null, token = null }, start) {
+    async run({ protocol, label = null, by = null, token = null, Watch_ = {} }, start) {
         const pairing_id = String(++this._seq);
         const Row = {
             pairing_id, protocol, label, by, token,
@@ -119,9 +138,11 @@ export class Pairing {
         };
         this._ACTIVE.set(pairing_id, Row);
         this._changed();
+        Watch_.onStarted?.(pairing_id);
 
         const Hooks_ = {
             signal: Row.Abort.signal,
+            onStage: stage => Watch_.onStage?.(stage),
             // A newer request for the same device took this one's place: it is
             // listed once, as that one. This request's caller still gets the
             // answer — the adapter hands it the newer one's.
@@ -146,7 +167,7 @@ export class Pairing {
                 throw markReported(stopped);
             }
             log(this.App, 'WARN', 'Pairing', `Pairing ${this._name(Row)} ${outcome}: ${error?.message}`);
-            this._FAILED.set(pairing_id, {
+            if (!Watch_.tellsFailure?.()) this._FAILED.set(pairing_id, {
                 pairing_id, protocol, label, by, token,
                 started_at:  Row.started_at,
                 finished_at: Date.now(),
@@ -160,8 +181,8 @@ export class Pairing {
     }
 
     /**
-     * Ask a running pairing to stop. Its outcome still decides: one that had
-     * already reached the device finishes.
+     * Ask a running pairing to stop. Its outcome still decides: one that
+     * is nearly done finishes.
      *
      * @returns {{stopping: boolean}} false when no such pairing is running
      */

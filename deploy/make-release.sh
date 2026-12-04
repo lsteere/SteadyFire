@@ -145,6 +145,7 @@ done
 if [ -n "$HELPER_APK" ]; then
     echo "$HELPER_SHA  $STAGE/client/dist/$HELPER_APK" | sha256sum -c --status - \
         || fail "Manifest check failed: client/dist/$HELPER_APK is missing or changed."
+    [ -f "$STAGE/client/dist/helper/version.json" ] || fail "Manifest check failed: client/dist/helper/version.json missing."
     for page in "$STAGE"/client/dist/helper/*.html; do
         grep -qF "/$HELPER_APK" "$page" || fail "Manifest check failed: $page does not offer /$HELPER_APK."
     done

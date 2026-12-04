@@ -5,7 +5,7 @@ package net.steadyfire.helper
 
 import android.content.Context
 
-/** A status in words: the server's own, or the few built in for before it is reached. */
+/** A status in a few words: from the server's screen, or the ones built in for before it is reached. */
 class Words(context: Context, status: Status) {
     val title: String
     val text: String
@@ -13,7 +13,7 @@ class Words(context: Context, status: Status) {
     init {
         val (builtInTitle, builtInText) = when (status.kind) {
             Status.Kind.CONNECTING -> R.string.connecting_title to 0
-            Status.Kind.WORDS -> 0 to 0
+            Status.Kind.SCREEN -> 0 to 0
             Status.Kind.EXPIRED -> R.string.expired_title to R.string.expired_text
             Status.Kind.UNREACHABLE -> R.string.unreachable_title to R.string.unreachable_text
             Status.Kind.LOST -> R.string.lost_title to R.string.lost_text
@@ -21,7 +21,10 @@ class Words(context: Context, status: Status) {
             Status.Kind.REFUSED -> R.string.refused_title to R.string.refused_text
             Status.Kind.CANCELLED -> R.string.cancelled_title to R.string.cancelled_text
         }
-        title = status.title.ifEmpty { if (builtInTitle == 0) "" else context.getString(builtInTitle) }
-        text = status.text.ifEmpty { if (builtInText == 0) "" else context.getString(builtInText) }
+        val screen = status.screen
+        val running = screen?.rows?.firstOrNull { it.progress != null }
+        title = running?.title ?: screen?.title ?: if (builtInTitle == 0) "" else context.getString(builtInTitle)
+        text = running?.caption ?: screen?.note
+            ?: status.text.ifEmpty { if (builtInText == 0) "" else context.getString(builtInText) }
     }
 }

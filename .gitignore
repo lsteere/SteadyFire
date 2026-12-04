@@ -47,3 +47,4 @@ helper/android/local.properties
 
 # The helper app itself: put there by make-release.sh, and by hand on a dev server.
 client/public/helper/*.apk
+client/public/helper/version.json

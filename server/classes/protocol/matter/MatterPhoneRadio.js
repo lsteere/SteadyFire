@@ -52,6 +52,45 @@ const _DISCRIMINATOR_MASK = 0x0fff;
 
 let _Classes = null;
 
+/** The service whose data says a device is waiting to be paired. */
+export const advertService = (Lib) => Lib.MatterBle.SERVICE_UUID.toLowerCase();
+
+/**
+ * One device a helper app heard, checked: what it reports is not trusted.
+ *
+ * @returns {?{device: string, name: ?string, rssi: *, Data_: Uint8Array}}
+ */
+function _checkAdvert(Lib, { device, name, rssi, service_data } = {}) {
+    const data = service_data?.[advertService(Lib)];
+    if (typeof device !== 'string' || device === '' || device.length > _DEVICE_ID_MAX || typeof data !== 'string') return null;
+    return { device, name: typeof name === 'string' ? name : null, rssi, Data_: new Uint8Array(Buffer.from(data, 'base64')) };
+}
+
+/**
+ * A device waiting to be paired that a helper app heard, as the library's scanner
+ * describes one; null for anything else.
+ *
+ * @param {object} Lib
+ * @param {object} Advert_ RELAY_EVENTS.ADVERT's data
+ */
+export function readPhoneAdvert(Lib, Advert_) {
+    const Heard_ = _checkAdvert(Lib, Advert_ ?? {});
+    if (!Heard_) return null;
+    try {
+        const { discriminator, vendorId, productId } = Lib.BtpCodec.decodeBleAdvertisementServiceData(Heard_.Data_);
+        return {
+            deviceIdentifier: Heard_.device,
+            D:  discriminator & _DISCRIMINATOR_MASK,
+            VP: `${vendorId}+${productId}`,
+            CM: 1,
+            DN: Heard_.name,
+            addresses: [{ type: 'ble', peripheralAddress: Heard_.device }],
+        };
+    } catch {
+        return null;
+    }
+}
+
 /**
  * A phone's Bluetooth, as a radio for MatterBluetooth.lend.
  *
@@ -72,7 +111,7 @@ function _define(Lib) {
             BleError, BleDisconnectedError, AbortedError, InternalError, Bytes } = Lib;
 
     // Web Bluetooth names services and characteristics in lower case.
-    const _SERVICE = MatterBle.SERVICE_UUID.toLowerCase();
+    const _SERVICE = advertService(Lib);
     const _C1      = MatterBle.C1_CHARACTERISTIC_UUID.toLowerCase();
     const _C2      = MatterBle.C2_CHARACTERISTIC_UUID.toLowerCase();
     const _C3      = MatterBle.C3_CHARACTERISTIC_UUID.toLowerCase();
@@ -443,12 +482,16 @@ function _define(Lib) {
             if (!this._Radio.relay.closed) await this._Radio.relay.request(RELAY_OPS.STOP_SCAN);
         }
 
-        _heard({ device, name, rssi, service_data }) {
-            const data = service_data?.[_SERVICE];
-            if (typeof device !== 'string' || device === '' || device.length > _DEVICE_ID_MAX || typeof data !== 'string') return;
-            const Data_ = _fromBase64(data);
-            const address = this._Radio.hear(device, name, rssi, Data_);
-            if (address !== null) this._callback?.({ address }, Data_);
+        // The phone's socket outlives one pairing: a visit can pair several.
+        release() {
+            this._offEvent();
+        }
+
+        _heard(Event_) {
+            const Heard_ = _checkAdvert(Lib, Event_);
+            if (!Heard_) return;
+            const address = this._Radio.hear(Heard_.device, Heard_.name, Heard_.rssi, Heard_.Data_);
+            if (address !== null) this._callback?.({ address }, Heard_.Data_);
         }
     }
 
@@ -525,8 +568,14 @@ function _define(Lib) {
             // our address for a device -> the phone's own name for it. A browser's
             // one device has no name of its own.
             this._DEVICES = new Map(this._listens ? [] : [[this.address, null]]);
-            this.scanner = new BleScanner(this._listens ? new _Listener(this) : new _Announcer(this.address, Advert_));
+            this._Source = this._listens ? new _Listener(this) : new _Announcer(this.address, Advert_);
+            this.scanner = new BleScanner(this._Source);
             this.centralInterface = new _PhoneCentral(this);
+        }
+
+        /** The phone is taken back: listen no more. */
+        release() {
+            this._Source.release?.();
         }
 
         /** A helper app heard a device. @returns {?string} its address here; null past the limit */

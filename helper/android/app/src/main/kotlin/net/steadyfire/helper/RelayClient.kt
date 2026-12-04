@@ -28,10 +28,10 @@ interface Central {
 }
 
 /**
- * The server's side of one pairing: joins with the pass, carries out the steps
- * it sends, and reports what happens.
+ * The server's side of one visit: joins with the pass, carries out the steps
+ * it sends, draws the screen it sends, and reports what happens.
  *
- * It knows nothing about what the steps are for, and shows the words it is sent
+ * It knows nothing about what the steps are for, or the screen
  * (design/Bluetooth_Helper_Design.md section 2). A step it does not know is
  * answered with an error, and a field it does not know is ignored, so an old
  * helper keeps working with a newer server.
@@ -55,7 +55,7 @@ class RelayClient(
     private var over = false
     private var relayId: String? = null
     private var events = 0
-    private var words = Status(Status.Kind.WORDS)
+    private var drawn = Status(Status.Kind.SCREEN)
 
     fun start() = worker.post {
         onStatus(Status(Status.Kind.CONNECTING, busy = true))
@@ -63,6 +63,9 @@ class RelayClient(
         socket = http.newWebSocket(Request.Builder().url(link.socket).build(), Listener())
         worker.after(JOIN_MS) { if (!joined) end(Status(Status.Kind.UNREACHABLE, over = true)) }
     }
+
+    /** What the person did on the server's screen. */
+    fun tell(event: String, data: JSONObject) = worker.post { report(event, data) }
 
     /** The person stopped it here. */
     fun cancel() = worker.post { end(Status(Status.Kind.CANCELLED, over = true)) }
@@ -131,12 +134,10 @@ class RelayClient(
         val args = relay.optJSONObject("args") ?: JSONObject()
         relayId = id
         when (op) {
-            "close" -> end(words.copy(busy = false, over = true))
-            "show" -> {
-                words = Status(
-                    Status.Kind.WORDS, args.optString("title"), args.optString("text"), args.optBoolean("busy"),
-                )
-                onStatus(words)
+            "close" -> end(drawn.copy(over = true))
+            "screen" -> {
+                drawn = Status(Status.Kind.SCREEN, screen = Screen(args))
+                onStatus(drawn)
                 answer(id, seq, Result.success(JSONObject()))
             }
             in central.ops -> central.run(op, args) { result -> answer(id, seq, result) }
@@ -163,7 +164,7 @@ class RelayClient(
                     .put("pass", link.pass)
                     .put("protocol", PROTOCOL)
                     .put("version", version)
-                    .put("ops", JSONArray(listOf("show", "close") + central.ops)),
+                    .put("ops", JSONArray(listOf("screen", "close") + central.ops)),
             )
         }
 
@@ -182,7 +183,7 @@ class RelayClient(
     }
 
     private companion object {
-        const val PROTOCOL = 1
+        const val PROTOCOL = 2
         const val CONNECT_SECONDS = 10L
         const val PING_SECONDS = 15L
         const val JOIN_MS = 15_000L

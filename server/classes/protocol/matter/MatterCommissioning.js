@@ -9,6 +9,9 @@
 // an argument, because the library is loaded late (see MatterFabric).
 // ============================================================================
 
+import { ERRORS } from '../../../../shared/Shared.js';
+import { stagedFlow } from './MatterPairingStages.js';
+
 const _REGULATORY_COUNTRY_ANY = 'XX';
 const _ATTESTATION_ERROR      = 'error';
 // A short discriminator is the top 4 bits of the 12-bit long one.
@@ -20,6 +23,9 @@ const _SHORT_DISCRIMINATOR_MASK  = 0x0f;
 const _BLE_NAME_PREFIX = 'MATTER-';
 const _BLE_NAME_DIGITS = 4;
 const _BLE_NAME_PATTERN = /^MATTER-(\d+)$/;
+const _NAME_MAX = 40;
+const _PIN_DIGITS = 8;
+const _CODE_DIGITS = [11, 21];
 
 /**
  * The short discriminator a long one contains.
@@ -114,6 +120,50 @@ export function decodeSetupCode(Lib_, setup_code) {
 }
 
 /**
+ * What a person has typed so far for one device: its 8-digit PIN, or the longer
+ * code, which has a check digit and 4 bits of the device's discriminator. A PIN
+ * has neither, so one that looks right proves nothing.
+ *
+ * @param {object} Lib_ - the library's ManualPairingCodeCodec, isValidPasscode
+ * @param {string} text
+ * @param {number} long_discriminator - the device's
+ * @returns {{state: 'partial'|'invalid'|'other_device'|'valid', Secret_: ?object}}
+ */
+export function readTypedCode(Lib_, text, long_discriminator) {
+    const code = _bareCode(text);
+    const no = state => ({ state, Secret_: null });
+    if (!/^\d*$/.test(code)) return no('invalid');
+    if (code.length === _PIN_DIGITS) {
+        return Lib_.isValidPasscode(Number(code)) ? { state: 'valid', Secret_: { setup_pin_code: Number(code) } } : no('invalid');
+    }
+    if (!_CODE_DIGITS.includes(code.length)) return no(code.length > Math.max(..._CODE_DIGITS) ? 'invalid' : 'partial');
+    try {
+        const Find_ = decodeSetupCode(Lib_, code);
+        if (Number.isInteger(long_discriminator) && !isWantedDevice(Find_, long_discriminator)) return no('other_device');
+        return { state: 'valid', Secret_: { setup_code: code } };
+    } catch {
+        return no('invalid');
+    }
+}
+
+/** A setup code as its label prints it for typing; null when it is not one. */
+export function typedCode(Lib_, setup_code) {
+    try {
+        const code = _bareCode(setup_code);
+        if (!code.startsWith('MT:')) { decodeSetupCode(Lib_, code); return code; }
+        const { passcode, longDiscriminator } = decodeSetupCode(Lib_, code);
+        return Lib_.ManualPairingCodeCodec.encode({ discriminator: longDiscriminator, passcode });
+    } catch {
+        return null;
+    }
+}
+
+/** The digits the SDK's default name ends with, which tell two units apart. */
+export function discriminatorLabel(long_discriminator) {
+    return String(long_discriminator).padStart(_BLE_NAME_DIGITS, '0');
+}
+
+/**
  * Why device attestation refuses a device, or null when nothing stops it.
  *
  * A warning does not refuse: a certificate service that could not be reached
@@ -158,10 +208,14 @@ export function attestationRefusal(Lib_, Findings_) {
  */
 export function pairingFailure(Lib_, error, { through_phone = false, Heard_ = null } = {}) {
     // Whoever's Bluetooth it was. The library reports it among the search's causes.
-    const message = _hasCause(error, Lib_.PasscodeMismatchError)
+    const refused = _hasCause(error, Lib_.PasscodeMismatchError);
+    const message = refused
         ? 'A device was found, but it did not accept this code. Check the code, and that the right device is in pairing mode, then try again.'
         : _pairingFailureMessage(Lib_, error, through_phone, Heard_);
-    return message === null ? error : new Error(message, { cause: error });
+    if (message === null) return error;
+    const Failure = new Error(message, { cause: error });
+    if (refused) Failure.code = ERRORS.SETUP_CODE_REFUSED;
+    return Failure;
 }
 
 /**
@@ -211,7 +265,7 @@ function _hasCause(error, Type) {
  */
 export function bluetoothPicker(Lib_, Find_) {
     const look_for = Find_.longDiscriminator !== undefined
-        ? `${_BLE_NAME_PREFIX}${String(Find_.longDiscriminator).padStart(_BLE_NAME_DIGITS, '0')}`
+        ? `${_BLE_NAME_PREFIX}${discriminatorLabel(Find_.longDiscriminator)}`
         : `${_BLE_NAME_PREFIX}…`;
     return {
         request:  { acceptAllDevices: true, optionalServices: [Lib_.MatterBle.SERVICE_UUID.toLowerCase()] },
@@ -276,17 +330,18 @@ function _pairingFailureMessage(Lib_, error, through_phone, Heard_) {
  *
  * @param {object} Lib_
  * @param {object} Find_     - from decodeSetupCode, or a passcode + long discriminator
- * ★ `abort` stops a pairing that is still searching. Once the device has
- * answered (PASE has won) the library ignores it and the pairing finishes.
+ * ★ `abort` stops a pairing until it starts to say it is complete (matter.js
+ * 0.18); from there it finishes.
  *
- * @param {object} Settings_ - { node_id, use_ble, wifi_ssid, wifi_password, thread_dataset, timeout_ms, abort, onRefusal }
+ * @param {object} Settings_ - { node_id, use_ble, wifi_ssid, wifi_password, thread_dataset, timeout_ms, abort, onStage, onRefusal }
  * @returns {object}
  */
 export function pairingOptions(Lib_, Find_, Settings_) {
-    const { node_id, use_ble, wifi_ssid, wifi_password, thread_dataset, timeout_ms, abort, onRefusal } = Settings_;
+    const { node_id, use_ble, wifi_ssid, wifi_password, thread_dataset, timeout_ms, abort, onStage, onRefusal } = Settings_;
     return {
         ...Find_,
         ...(abort ? { abort } : {}),
+        ...(onStage ? { commissioningFlowImpl: stagedFlow(Lib_, onStage) } : {}),
         discoveryCapabilities: { ble: use_ble, onIpNetwork: true },
         nodeId:       Lib_.NodeId(BigInt(node_id)),
         autoSubscribe: true,
@@ -302,6 +357,17 @@ export function pairingOptions(Lib_, Find_, Settings_) {
             return refusal;
         },
     };
+}
+
+/**
+ * A Bluetooth name worth showing a person, or ''. The SDK's default names no
+ * product, and the rest is whatever a radio nearby chose to say.
+ *
+ * @param {?string} name
+ */
+export function productName(name) {
+    const text = String(name ?? '').replace(/[\p{C}\p{Z}]+/gu, ' ').trim();
+    return _BLE_NAME_PATTERN.test(text) ? '' : [...text].slice(0, _NAME_MAX).join('');
 }
 
 /**

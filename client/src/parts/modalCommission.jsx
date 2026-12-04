@@ -40,16 +40,10 @@
 // showing it; that is said once and the phone is not offered again in this
 // browser. A failed or stopped pairing asks again.
 //
-// ★ OR THROUGH THE HELPER APP (design/Bluetooth_Helper_Design.md), where this
-// person has said it is installed: the main button opens it, and the server
-// finds the device by its code, with no list. It also works where the browser's
-// Bluetooth does not (plain HTTP, Firefox). The pairing is the helper's, not this
-// window's: it is followed here through the pairings list, as Home follows it,
-// and the device arriving is still the answer. Never forced: a line offers it.
-// ★★ SWITCHED ON, IT IS THE ANSWER TO WHICH BLUETOOTH (user, 2026-12-02): the
-// question is not asked. The other ways (browser, server) are offered only where
-// nothing opened or the helper failed, for that once: the setting is a person's,
-// not a phone's, and a device beside the server may be nowhere near this phone.
+// ★ OR THROUGH THE HELPER APP (design/Bluetooth_Helper_Design.md section 12),
+// where this browser has had it connect before: then it is the answer to which
+// Bluetooth, the question is not asked, and the main button hands the code to it
+// (onHelper, parts/sheetHelper.jsx) and this closes. The rest is on its screen.
 //
 // ★ The last code sent is remembered (this browser only) and offered on both
 // the Scan and Enter Code tabs — a retry after a failure, or a re-pair of the
@@ -70,7 +64,7 @@ import jsQR from 'jsqr';
 import { extractSetupCode, isContainer } from '../utils/helpers.js';
 import { loadString, saveString, loadFlag, saveFlag } from '../utils/localPrefs.js';
 import { canLendBluetooth, lendBluetooth } from '../utils/bluetoothRelay.js';
-import { isAndroid, helperLink, helperWords, openHelperInstall, openHelperLink } from '../utils/helperApp.js';
+import { helperRemembered } from '../utils/helperApp.js';
 
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 import { useSystemStatus } from '../hooks/useSystemStatus.js';
@@ -162,9 +156,9 @@ function firstBleGap(Status_) {
 }
 
 export default function Commission({ open, onClose, onCommission, onCommissionTarget, send, target = null, devices = [],
-                                     pairings = [], failedPairings = [], onStopPairing }) {
-    const { t, tError, lang } = useT();
-    const { user, settings, updateSetting } = useUser();
+                                     pairings = [], onHelper, onStopPairing }) {
+    const { t, tError } = useT();
+    const { user } = useUser();
     const overlayRef = useRef(null);
     useBodyScrollLock(open);
     // Don't let a drag on the modal reach the viewport behind it.
@@ -202,16 +196,8 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
     // show for a moment and then give way to the question.
     const [pickerPending, setPickerPending] = useState(false);
     const browserCapable = canLendBluetooth() && !phoneRefused && canRun(user, COMMANDS.BLUETOOTH_PICKER);
-    // The helper app: could this phone use it, and does this person?
-    const [instead,      setInstead]      = useState(null);    // this once: null | 'browser' | 'server'
-    const [helperFailed, setHelperFailed] = useState(false);   // the helper did not pair it
-    const helperPossible = isAndroid() && canRun(user, COMMANDS.BLUETOOTH_HELPER_PASS);
-    const helperOn       = helperPossible && settings?.helper_app === 1;
-    const usesHelper     = helperOn && instead !== 'server' && !(instead === 'browser' && browserCapable);
-    const phoneCapable   = usesHelper || (browserCapable && instead !== 'server');
-    // A pairing handed to the helper: { link, seen, pairing_id, stopping }. `seen`
-    // is the pairings there already; pairing_id is null until the helper joins.
-    const [helper,       setHelper]       = useState(null);
+    const usesHelper     = !targeted && !!onHelper && helperRemembered(user);
+    const phoneCapable   = usesHelper || browserCapable;
 
     // A device found on the NETWORK has no use for Bluetooth; one found over it,
     // and an untargeted add, need the radio. `radioOn` hides a radio_off the
@@ -459,7 +445,6 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
         setStatusType('success');
         stopScanner();
         setStillPairing(false);
-        setHelper(null);
         setCommissioned(true);
         setBusy(false);
     }
@@ -563,84 +548,12 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
         }
     }
 
-    /**
-     * Hand the pairing to the helper app: a pass for it, and the link that opens
-     * it. The link is kept, because a browser may not follow one that comes after
-     * a wait, and never says whether anything opened.
-     */
-    async function openHelper() {
-        if (!canCommit || busy) return;
+    /** The helper app takes it from here, with the code. */
+    function openHelper() {
         rememberCode();
-        setPath('phone');
-        setHelperFailed(false);
-        setBusy(true);
-        setStatusMsg('');
-        setStatusType('');
-        try {
-            const Target_ = activeTab === 'pin'
-                ? { discovery_id: target.discovery_id, ...typedSecret() }
-                : { setup_code: pendingCode };
-            const { pass, expires_in_ms } = await send(COMMANDS.BLUETOOTH_HELPER_PASS, { ...Target_, words: helperWords(t) });
-            knownRef.current = new Set(newDeviceCids(devices));
-            const link = helperLink(pass, settings?.server_name);
-            setHelper({
-                link,
-                expires_at: Date.now() + expires_in_ms,
-                seen:       new Set([...pairings, ...failedPairings].map(Row => Row.pairing_id)),
-                pairing_id: null,
-                stopping:   false,
-            });
-            stopScanner();
-            setStatusMsg(t('commission.helper_opening'));
-            openHelperLink(link);
-        } catch (err) {
-            setStatusMsg(t('commission.failed', { error: tError(err) }));
-            setStatusType('error');
-        } finally {
-            setBusy(false);
-        }
+        stopScanner();
+        onHelper({ setup_code: pendingCode });
     }
-
-    // Back to the code, with how it ended.
-    function leaveHelper(msg = '', type = '') {
-        knownRef.current = null;
-        setHelper(null);
-        setHelperFailed(type === 'error');
-        setPath(null);
-        setStillPairing(false);
-        setStatusMsg(msg);
-        setStatusType(type);
-    }
-
-    // The helper's pairing, as the server lists it: begun, failed, stopped, or
-    // gone from the list because it worked and the device is about to arrive.
-    useEffect(() => {
-        if (!helper || commissioned) return;
-        const isOurs = Row => Row.mine && (helper.pairing_id ? Row.pairing_id === helper.pairing_id : !helper.seen.has(Row.pairing_id));
-        const Failed = failedPairings.find(isOurs);
-        if (Failed) {
-            leaveHelper(t('commission.failed', { error: tError(Failed) }), 'error');
-            return;
-        }
-        const Running = pairings.filter(isOurs).sort((a, b) => Number(b.pairing_id) - Number(a.pairing_id))[0];
-        if (Running) {
-            if (!helper.pairing_id || (Running.stopping && !helper.stopping)) {
-                setHelper(Was_ => ({ ...Was_, pairing_id: Running.pairing_id, stopping: !!Running.stopping }));
-                setStatusMsg(t('commission.in_progress_helper'));
-            }
-        } else if (helper.pairing_id) {
-            if (helper.stopping) leaveHelper(t('commission.stopped'));
-            else { setHelper(null); waitForDevice(); }
-        }
-    }, [helper, pairings, failedPairings, commissioned]); // eslint-disable-line react-hooks/exhaustive-deps
-
-    // A pass nobody used.
-    useEffect(() => {
-        if (!helper || helper.pairing_id) return;
-        const timer = setTimeout(() => leaveHelper(t('commission.helper_not_joined'), 'error'),
-            Math.max(0, helper.expires_at - Date.now()));
-        return () => clearTimeout(timer);
-    }, [helper]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // The device arriving is the answer, whatever the request is doing.
     useEffect(() => {
@@ -661,7 +574,6 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
         knownRef.current = null;
         setCommissioned(false);
         setStillPairing(false);
-        setHelper(null);
         onClose();
     }
 
@@ -682,9 +594,6 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
         setPath(null);
         setPicked(null);
         setPhoneRefused(loadFlag(PHONE_REFUSED_KEY));
-        setInstead(null);
-        setHelperFailed(false);
-        setHelper(null);
         knownRef.current = null;
     }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -702,16 +611,15 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
     if (!open) return null;
 
     // The code-entry UI, hidden once there is nothing left to enter.
-    const entering     = !commissioned && !stillPairing && !helper;
+    const entering     = !commissioned && !stillPairing;
     // This window's own pairing, to stop: the newest one this session started
     // that the server is still running (App.Pairing marks it `mine`).
-    const pairing      = helper ? pairings.find(Row => Row.pairing_id === helper.pairing_id) ?? null
-        : (busy || stillPairing)
+    const pairing      = (busy || stillPairing)
         ? pairings.filter(Row => Row.mine).sort((a, b) => Number(b.pairing_id) - Number(a.pairing_id))[0] ?? null
         : null;
     const confirmLabel = busy ? t('commission.commissioning') : t('commission.commission');
-    // A phone can reach the device for this code. The helper, switched on, is the
-    // choice already made; the browser's Bluetooth or the server's is asked.
+    // A phone can reach the device for this code. The helper is the choice already
+    // made; the browser's Bluetooth or the server's is asked.
     const phoneFits    = entering && !!picker;
     const askPath      = phoneFits && !usesHelper;
     // This phone unless Server was chosen; a failed pairing comes back to it.
@@ -731,21 +639,6 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
         <button className="btn btn-secondary" onClick={applyLastCode}>
             {t('commission.use_last', { code: lastCode })}
         </button>
-    );
-
-    // The other ways, this once, where the helper did not do it.
-    const takeInstead  = (way) => { leaveHelper(); setInstead(way); };
-    const otherWays    = (
-        <>
-            {browserCapable && (
-                <button className="btn btn-secondary" onClick={() => takeInstead('browser')}>
-                    {t('commission.helper_in_browser')}
-                </button>
-            )}
-            <button className="btn btn-secondary" onClick={() => takeInstead('server')}>
-                {t('commission.helper_use_server')}
-            </button>
-        </>
     );
 
     return (
@@ -923,44 +816,9 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                     </div>
                 )}
 
-                {/* The helper, switched on: nothing to choose until it has failed. */}
-                {phoneFits && usesHelper && !busy && (
-                    <div className="col gap-sm">
-                        <p className="font-md dim my-0">{t('commission.helper_hint')}</p>
-                        {helperFailed && <div className="row gap-sm wrap">{otherWays}</div>}
-                    </div>
-                )}
-
-                {/* The helper app, for a phone that could use it, offered to a
-                    person without it. */}
-                {entering && needsRadio && helperPossible && !helperOn && !busy && (
-                    <div className="col gap-sm">
-                        <p className="font-md dim my-0">{t('commission.helper_offer')}</p>
-                        <div className="row gap-sm wrap">
-                            <button className="btn btn-secondary" onClick={() => openHelperInstall(lang)}>
-                                {t('commission.helper_install')}
-                            </button>
-                            <button className="btn btn-secondary" onClick={() => updateSetting('helper_app', 1)}>
-                                {t('commission.helper_have')}
-                            </button>
-                        </div>
-                    </div>
-                )}
-
-                {/* Waiting for the helper. Nothing here can tell whether it opened. */}
-                {helper && !helper.pairing_id && (
-                    <div className="col gap-sm">
-                        <p className="font-md dim my-0">{t('commission.helper_nothing')}</p>
-                        <div className="row gap-sm wrap">
-                            <button className="btn btn-secondary" onClick={() => openHelperLink(helper.link)}>
-                                {t('commission.helper_again')}
-                            </button>
-                            <button className="btn btn-secondary" onClick={() => openHelperInstall(lang)}>
-                                {t('commission.helper_install')}
-                            </button>
-                            {otherWays}
-                        </div>
-                    </div>
+                {/* The helper: nothing to choose. */}
+                {phoneFits && usesHelper && (
+                    <p className="font-md dim my-0">{t('commission.helper_hint')}</p>
                 )}
 
                 {/* Post-commission hint — where to configure the new device. */}
@@ -984,7 +842,7 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                             {!busy && (
                                 <button
                                     className="btn btn-icon"
-                                    title={stillPairing || helper?.pairing_id ? t('commission.close_continues') : t('common.cancel')}
+                                    title={stillPairing ? t('commission.close_continues') : t('common.cancel')}
                                     onClick={handleClose}
                                 ><CancelIcon /></button>
                             )}

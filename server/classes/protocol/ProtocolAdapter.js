@@ -321,6 +321,51 @@ export class ProtocolAdapter {
     }
 
     /**
+     * What a phone's helper app listens for to hear this protocol's waiting
+     * devices: the Bluetooth services whose data says so. Default: nothing.
+     *
+     * @returns {string[]} full ids, lower case
+     */
+    phoneAdvertServices() {
+        return [];
+    }
+
+    /**
+     * Read an advertisement a phone's helper app reported. Not to be trusted.
+     *
+     * @param {object} Advert_ RELAY_EVENTS.ADVERT's data
+     * @returns {Promise<?object>} a Discovered_Device, with `is_named` — is its
+     *          name its own? — and `label_tail`, what tells it from another of its
+     *          name; or null when it is not one of ours
+     */
+    async readPhoneAdvert(Advert_) {
+        return null;
+    }
+
+    /**
+     * Read what a person has typed so far for a device this adapter discovered.
+     * Says only whether it COULD be right: the device decides.
+     *
+     * @param {object} protocol_ref
+     * @param {string} text
+     * @returns {{state: 'partial'|'invalid'|'other_device'|'valid', Secret_: ?object}}
+     *          Secret_: { setup_code } or { setup_pin_code }, for App.Pairing.prepare
+     */
+    readDeviceCode(protocol_ref, text) {
+        return { state: 'invalid', Secret_: null };
+    }
+
+    /** Could this setup code be for a device this adapter discovered (its protocol_ref)? */
+    isCodeForDiscovered(protocol_ref, setup_code) {
+        return false;
+    }
+
+    /** A setup code as a person would type it, or null: a QR code is not something to type. */
+    typedCodeOf(setup_code) {
+        return null;
+    }
+
+    /**
      * Pair a device this adapter surfaced via discoverCommissionable(). Unlike
      * the browse above, this is a mandatory-IF-you-discover action: an adapter
      * that returns anything from discoverCommissionable() MUST implement this so
@@ -335,12 +380,13 @@ export class ProtocolAdapter {
      * `signal` is aborted when a person presses Stop, and an adapter that can
      * stop a pairing still searching rejects with `signal.reason`;
      * `onSuperseded()` is called when a newer request for the same device takes
-     * this one's place, so Home does not list one pairing twice. An adapter that
-     * ignores both still works — Stop then waits for the pairing's own end.
+     * this one's place, so Home does not list one pairing twice; `onStage()` is
+     * told how far it has got (PAIRING_STAGE). An adapter that ignores them
+     * still works — Stop then waits for the pairing's own end.
      *
      * @param {object} protocol_ref  opaque, adapter-defined
      * @param {object} opts          { passcode, ... }
-     * @param {object} [Hooks_]      { signal?: AbortSignal, onSuperseded?: Function }
+     * @param {object} [Hooks_]      { signal?: AbortSignal, onSuperseded?: Function, onStage?: Function }
      * @returns {Promise<object>} commissioning result ({ node_id, ... }). Throws
      *   ERRORS.COMMISSION_UNFINISHED (not COMMISSION_FAILED) when the pairing ran
      *   past COMMISSION_TIMEOUT_MS without an answer — it may still arrive later

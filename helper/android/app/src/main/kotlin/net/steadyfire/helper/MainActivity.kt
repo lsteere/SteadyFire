@@ -6,6 +6,7 @@ package net.steadyfire.helper
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.ActivityNotFoundException
@@ -26,17 +27,23 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import org.json.JSONObject
 
 /**
  * The one screen. Asks for the disclaimer once, checks what a pairing needs — a
- * server the person agreed to, the permissions, Bluetooth on — and then shows what
- * the server says.
+ * server the person agreed to, the permissions, Bluetooth on — and then draws the
+ * server's own screen.
  */
 class MainActivity : Activity() {
     private lateinit var titleView: TextView
     private lateinit var textView: TextView
     private lateinit var spinner: ProgressBar
+    private lateinit var rowsView: LinearLayout
+    private lateinit var noteView: TextView
+    private lateinit var screenButtons: ButtonRow
+    private lateinit var version: TextView
     private lateinit var scroll: ScrollView
+    private val rows = LinkedHashMap<String, RowView>()
     private lateinit var firstButton: Button
     private lateinit var secondButton: Button
     private lateinit var thirdButton: Button
@@ -250,19 +257,68 @@ class MainActivity : Activity() {
     // ---- The screen ---------------------------------------------------------
 
     private fun show(status: Status) {
-        if (pending != null) return
-        val words = Words(this, status)
-        say(words.title, words.text)
-        spinner.visibility = if (status.busy) View.VISIBLE else View.GONE
-        keepOn(!status.over)
+        if (pending != null || !Disclaimer(this).accepted) return
         main.removeCallbacks(leave)
-        if (status.over) {
-            buttons(close())
-            // The server had its say: back to the browser by itself.
-            if (status.kind == Status.Kind.WORDS) main.postDelayed(leave, LEAVE_MS)
+        val screen = status.screen
+        if (screen != null) {
+            draw(screen, status.over)
         } else {
-            buttons(R.string.cancel to { PairingService.cancel(this) })
+            val words = Words(this, status)
+            say(words.title, words.text)
+            spinner.visibility = if (status.busy) View.VISIBLE else View.GONE
+            if (status.over) buttons(close()) else buttons(R.string.cancel to { PairingService.cancel(this) })
         }
+        keepOn(!status.over)
+        // The server had its say: back to the browser by itself.
+        if (status.over && screen != null) main.postDelayed(leave, LEAVE_MS)
+    }
+
+    /** The server's screen. Rows already there are changed, not made again. */
+    private fun draw(screen: Screen, over: Boolean) {
+        titleView.say(screen.title)
+        textView.say("")
+        spinner.visibility = if (screen.busy && !over) View.VISIBLE else View.GONE
+        noteView.say(screen.note)
+        val ids = screen.rows.map { it.id }.toSet()
+        rows.keys.filterNot { it in ids }.forEach { rowsView.removeView(rows.remove(it)) }
+        for (row in screen.rows) rows.getOrPut(row.id) { addRow(row.id) }.show(row)
+        version.visibility = View.GONE
+        if (over) {
+            screenButtons.visibility = View.GONE
+            buttons(close())
+        } else {
+            buttons()
+            screenButtons.visibility = View.VISIBLE
+            screenButtons.show(screen.buttons)
+        }
+    }
+
+    // The server sends rows in the order they were found, so a new one goes last.
+    private fun addRow(id: String) = RowView(
+        this,
+        onPress = { press(id, it) },
+        onType = { Pairing.tell?.invoke("typed", JSONObject().put("row", id).put("text", it)) },
+    ).also { rowsView.addView(it, below()) }
+
+    private fun press(row: String?, pressed: Screen.Press) {
+        val act = {
+            Pairing.tell?.invoke("pressed", JSONObject().put("row", row ?: JSONObject.NULL).put("button", pressed.id))
+            // Its own page is behind this one: leaving shows it.
+            if (pressed.closes) {
+                PairingService.cancel(this)
+                finishAndRemoveTask()
+            }
+        }
+        val confirm = pressed.confirm
+        if (confirm == null) {
+            act()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setMessage(confirm.text)
+            .setPositiveButton(confirm.yes) { _, _ -> act() }
+            .setNegativeButton(confirm.no, null)
+            .show()
     }
 
     private fun idle() {
@@ -289,9 +345,14 @@ class MainActivity : Activity() {
 
     private fun say(heading: String, body: String, read: Int = View.ACCESSIBILITY_LIVE_REGION_POLITE) {
         textView.accessibilityLiveRegion = read
-        titleView.text = heading
-        textView.text = body
+        titleView.say(heading)
+        textView.say(body)
         spinner.visibility = View.GONE
+        noteView.say("")
+        rowsView.removeAllViews()
+        rows.clear()
+        screenButtons.visibility = View.GONE
+        version.visibility = View.VISIBLE
         keepOn(false)
     }
 
@@ -311,8 +372,22 @@ class MainActivity : Activity() {
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
+    private val gap: Int
+        get() = (resources.displayMetrics.density * GAP_DP).toInt()
+
+    private fun below() = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+    ).apply { topMargin = gap }
+
+    private fun column(vararg views: View) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        setPadding(gap, gap, gap, gap)
+        for (view in views) addView(view, below())
+    }
+
+    // The buttons stay at the bottom of the screen; what is above them scrolls.
     private fun build(): View {
-        val gap = (resources.displayMetrics.density * GAP_DP).toInt()
         titleView = TextView(this).apply {
             textSize = TITLE_SP
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -321,33 +396,41 @@ class MainActivity : Activity() {
             textSize = TEXT_SP
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
+        rowsView = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        noteView = TextView(this).apply {
+            textSize = TEXT_SP
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
         spinner = ProgressBar(this)
         firstButton = Button(this)
         secondButton = Button(this)
         thirdButton = Button(this)
-        val version = TextView(this).apply {
+        screenButtons = ButtonRow(this) { press(null, it) }.apply { gravity = Gravity.CENTER_HORIZONTAL }
+        version = TextView(this).apply {
             text = getString(R.string.version, BuildConfig.VERSION_NAME) + "\n" + getString(R.string.legal)
             gravity = Gravity.CENTER_HORIZONTAL
         }
-
-        fun below() = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
-        ).apply { topMargin = gap }
-
-        val column = LinearLayout(this).apply {
+        scroll = ScrollView(this).apply { addView(column(titleView, textView, rowsView, noteView, spinner, version)) }
+        return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(gap, gap, gap, gap)
-            for (view in listOf(titleView, textView, spinner, firstButton, secondButton, thirdButton, version)) {
-                addView(view, below())
-            }
-        }
-        scroll = ScrollView(this).apply {
-            // Clear of the status and navigation bars, which the window is drawn under.
+            // Clear of the status and navigation bars and the keyboard, which the window is drawn under.
             fitsSystemWindows = true
-            addView(column)
+            addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(
+                LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(gap, 0, gap, gap)
+                    for (view in listOf(screenButtons, firstButton, secondButton, thirdButton)) {
+                        addView(
+                            view,
+                            LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+                            ),
+                        )
+                    }
+                },
+            )
         }
-        return scroll
     }
 
     private companion object {

@@ -8,7 +8,7 @@
 # Usage: scripts/helper-apk.sh <destination file> [ref]
 #
 # Copies the helper app pinned in helper/release (at ref, default HEAD) to the
-# destination: from releases/helper/ where it is already here, else from its
+# destination, with its version in version.json beside it: from releases/helper/ where it is already here, else from its
 # GitHub release. Refused unless it is byte for byte the one pinned. Used by
 # make-release.sh, and by hand to put the app on a development server:
 #   scripts/helper-apk.sh client/public/helper/steadyfire-helper.apk
@@ -43,4 +43,6 @@ if ! is_pinned "$KEPT"; then
     is_pinned "$KEPT" || fail "$NAME is not the one pinned in helper/release: sha256 $(sha256sum "$KEPT" | cut -d' ' -f1), expected $SHA256."
 fi
 cp "$KEPT" "$DEST"
+# What the server says is available (command/Bluetooth.js).
+printf '{"version":"%s"}\n' "$VERSION" > "$(dirname "$DEST")/version.json"
 echo "[helper-apk] $NAME ($SHA256)"
