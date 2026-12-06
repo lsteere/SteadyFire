@@ -33,6 +33,7 @@ import Page          from '../parts/page.jsx';
 import Sheet, { CLEAR_FILTERS_VALUE, clearFiltersOption, newItemOption } from '../parts/sheet.jsx';
 import FilterButton  from '../parts/buttonFilter.jsx';
 import BarTabs       from '../parts/barTabs.jsx';
+import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
 import { useOrganizer }  from '../context/OrganizerContext.jsx';
 import { useUser }   from '../context/UserContext.js';
 import NoteCard      from '../cards/cardNote.jsx';
@@ -219,6 +220,13 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
             onAdd={!canAdd ? undefined
                  : view === 'current' ? () => setTypeSheetOpen(true)
                  : () => setDateSheet({ entry: null })}
+            actions={
+                // Notes are plain text in the database and its backups — say
+                // so where people write them, and where to keep secrets instead.
+                <HelpButton title={t('help.organizer.title')}>
+                    <HelpBody lead={t('help.organizer.lead')} />
+                </HelpButton>
+            }
         >
             <BarTabs active={view} onChange={setView}
                      tabs={['current', ...(showDatesTab ? ['dates'] : [])].map(k => ({

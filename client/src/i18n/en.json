@@ -842,6 +842,8 @@
   "calc.combine_failed": "The services could not be combined.",
   "calc.rename_failed": "The calculated attribute could not be renamed.",
   "help.ranges.lead": "A Range names the bands an attribute can be in — Dry, Damp, Pipes sweating — and how bad each one is, from 0 (normal) to 5. A Range can also time a state — a door left open — by how long it has lasted. To put one on an attribute, open the service's Service Settings and choose Attributes. Its tag is then shaded by the band it is in: the darker, the worse. The band changes are written to the attribute’s event log.",
+  "help.organizer.title": "About the Organizer",
+  "help.organizer.lead": "Don’t keep passwords, PINs, account numbers or other sensitive information here. Notes are saved unencrypted on this server and in its backups, and anyone you share a list with can read it. Keep that kind of information in a password manager, which is built to protect it.",
   "range.label": "Range:",
   "range.none_chosen": "None",
   "range.none": "No ranges yet. Tap + to make one, or add one from a service's Service Settings › Attributes.",

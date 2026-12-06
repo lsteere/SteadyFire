@@ -843,6 +843,8 @@
   "calc.combine_failed": "No se pudieron combinar los servicios.",
   "calc.rename_failed": "No se pudo renombrar el atributo calculado.",
   "help.ranges.lead": "Un rango nombra las franjas en las que puede estar un atributo — Seco, Húmedo, Tuberías sudando — y lo grave que es cada una, de 0 (normal) a 5. Un rango también puede cronometrar un estado — una puerta que se queda abierta — según cuánto dura. Para ponerle uno a un atributo, abre Ajustes en la página del servicio y elige Atributos. Su etiqueta se sombrea entonces según la franja en la que está: cuanto más oscura, peor. Los cambios de franja se anotan en el registro de eventos del atributo.",
+  "help.organizer.title": "Acerca del Organizador",
+  "help.organizer.lead": "No guardes aquí contraseñas, PIN, números de cuenta ni otra información confidencial. Las notas se guardan sin cifrar en este servidor y en sus copias de seguridad, y cualquiera con quien compartas una lista puede leerla. Guarda ese tipo de información en un gestor de contraseñas, que está hecho para protegerla.",
   "range.label": "Rango:",
   "range.none_chosen": "Ninguno",
   "range.none": "Aún no hay rangos. Pulsa + para crear uno, o añade uno desde Ajustes › Atributos en la página de un servicio.",
