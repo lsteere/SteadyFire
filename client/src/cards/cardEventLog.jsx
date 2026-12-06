@@ -198,7 +198,19 @@ function chainLinks({ cause, effect, initiated_by, is_level, method, t }) {
     // no cause chain at all — it IS the start — so without this half its story
     // ended at the icon for "the device said so".
     // Marked, so the icon strip can cap this half alone (EventOrigin).
-    const after = (effect ?? []).map(toLink).filter(Boolean).map(link => ({ ...link, effect: true }));
+    // `under` is the server's tree (EventLog._effectChain): the index of the
+    // link each ran beneath, -1 for this row. Re-pointed into THIS list, so a
+    // link drawn as nothing hands its children to its own parent. A server
+    // without it sends no `under`, and every effect hangs from the row.
+    const after = [];
+    const at    = new Map();                         // server index -> index in `after`
+    (effect ?? []).forEach((link, i) => {
+        const under = at.get(link.under) ?? -1;
+        const drawn = toLink(link);
+        if (!drawn) { at.set(i, under); return; }
+        at.set(i, after.length);
+        after.push({ ...drawn, effect: true, under });
+    });
     // ⚠ NO MARK BETWEEN THE TWO HALVES. A dot was tried here to show where the
     // row itself sat in the chain — and it answered a question nobody asks (the
     // reader knows which row they are looking at) while rendering BESIDE the
@@ -300,16 +312,44 @@ function EventRow({ timeStr, service, icons, details = null, children }) {
                 {icons}
             </div>
             <div className={styles.eventAttr}>{children}</div>
-            {open && details.map((line, i) => (
-                <div key={i} className={styles.eventService}>{line}</div>
+            {open && details.map(({ Icon, tone, label, depth }, i) => (
+                <div key={i} className={styles.eventTreeLine}
+                     style={depth > 0 ? { '--indent': depth } : undefined}>
+                    <Icon size={ICON_SIZE_SM} tone={tone} />
+                    <span>{label}</span>
+                </div>
             ))}
         </div>
     );
 }
 
-/** The chain's words for a tapped row, one per link, or null when there is nothing to open. */
-function chainWords(links) {
-    return links.length ? links.map(l => l.label) : null;
+/**
+ * The chain as a tree for a tapped row, or null when there is nothing to open.
+ *
+ * ★ THE HIERARCHY (user, 2026-12-06). Each cause started the next, so they step
+ * in one level each; then the effects, depth-first along `under`, so a branch
+ * reads down before the next begins. Every link is a line of its own: the
+ * strip's counted run is spelled out here, where the detail goes.
+ *
+ * ★ THE ROW ITSELF IS NOT REPEATED. With no causes it is the root, already
+ * drawn directly above, and the effects start flush under it — a line saying
+ * it again read as a duplicate (user, same day). With causes, the effects hang
+ * from it, not from the routine that caused it, so the chain marks where it
+ * sits with a muted "This event", never a copy of its text.
+ */
+function chainTree(links, t) {
+    if (!links.length) return null;
+    const causes  = links.filter(l => !l.effect);
+    const effects = links.filter(l => l.effect);
+    const tree = causes.map((link, i) => ({ ...link, depth: i }));
+    if (causes.length && effects.length) tree.push({ Icon: LogsIcon, label: t('detail.this_event'), depth: causes.length });
+    const branch = (under, depth) => effects.forEach((link, i) => {
+        if (link.under !== under) return;
+        tree.push({ ...link, depth });
+        branch(i, depth + 1);
+    });
+    branch(-1, causes.length ? causes.length + 1 : 0);
+    return tree;
 }
 
 // ── The list ─────────────────────────────────────────────────────────────────
@@ -478,7 +518,7 @@ export function EventLogList({ send, cids = [], subjectCid = null, reloadKey = 0
                                                         icons={
                                                             <EventOrigin links={links} />
                                                         }
-                                                        details={chainWords(links)}>
+                                                        details={chainTree(links, t)}>
                                                         {from && <span className="dim">{from} → </span>}
                                                         <span className={styles.eventValue}>{to}</span>
                                                         {ev.person && <>{' : '}{ev.person}</>}
@@ -507,7 +547,7 @@ export function EventLogList({ send, cids = [], subjectCid = null, reloadKey = 0
                                                     icons={
                                                         <EventOrigin links={links} />
                                                     }
-                                                    details={chainWords(links)}>
+                                                    details={chainTree(links, t)}>
                                                     {/* Named as the card names it — "Humidity", and
                                                         CO₂ apart from PM2.5. A cid the catalog does
                                                         not know is shown as its ids. */}

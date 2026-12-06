@@ -526,6 +526,7 @@
   "detail.origin_schedule_do": "Schedule",
   "detail.origin_mode": "Mode",
   "detail.origin_device": "Device",
+  "detail.this_event": "This event",
   "detail.origin_curve_follow": "Curve (following)",
   "detail.origin_indicator": "Override indicator",
   "detail.origin_unknown": "Unrecognized origin",

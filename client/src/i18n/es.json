@@ -527,6 +527,7 @@
   "detail.origin_schedule_do": "Horario",
   "detail.origin_mode": "Modo",
   "detail.origin_device": "Dispositivo",
+  "detail.this_event": "Este evento",
   "detail.origin_curve_follow": "Curva (seguimiento)",
   "detail.origin_indicator": "Indicador de anulación",
   "detail.origin_unknown": "Origen no reconocido",

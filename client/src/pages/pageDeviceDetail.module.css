@@ -149,6 +149,21 @@
     color: var(--text);
 }
 
+/* One line of a tapped row's chain (chainTree, cardEventLog.jsx): the link's
+   icon, then its words, stepped in by --indent levels — the hop count, set by
+   the line, on the step the Behaviors page uses for its routine chains. */
+.eventTreeLine {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-xs);
+    padding-left: calc(var(--indent, 0) * var(--space-md));
+    color: var(--text-muted);
+    font-size: var(--font-size-sm);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.eventTreeLine > .icon { flex-shrink: 0; }
+
 /* A run of the same icon drawn once, its count on a corner pip (iconRuns,
    cardEventLog.jsx). Geometry is .status-pip's; the colours are the number
    pill's (.count-badge), because a number on a pip is that pill everywhere in

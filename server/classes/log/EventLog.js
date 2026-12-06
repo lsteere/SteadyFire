@@ -222,7 +222,7 @@ export class EventLog {
      * newest last, read from the same parent_event_id links the cause chain
      * walks — in the other direction.
      *
-     *   rows[i].effect = [{ origin, name }, …]
+     *   rows[i].effect = [{ origin, name, under }, …]   (under: see _effectChain)
      *
      * ★ WHY BOTH DIRECTIONS EXIST. A cause chain answers "why did this happen",
      * which is the question a row asks when something ACTED on the device. The
@@ -381,16 +381,31 @@ export class EventLog {
     // One row's descendants, flattened oldest-first. Breadth-first so a fan-out
     // reads across before it reads down: a watch's three routines are three
     // links at the same level, not a path through the first of them.
+    //
+    // ★ THE TREE RIDES ALONG (user, 2026-12-06): each link's `under` is the
+    // index, in this same list, of the link it ran beneath — -1 for the row
+    // itself. Flat order keeps the icon strip as it was; `under` is what lets a
+    // tapped row draw the branches (watch → A and B, A → C) that flattening
+    // would otherwise lose. A row that is not an actor (plumbing: a command, a
+    // state change) passes its own parent's index down, so its children hang
+    // from the nearest link that IS drawn.
     _effectChain(seeds, byParent) {
-        const links = [];
+        const links  = [];
+        const linkAt = new Map(seeds.map(id => [id, -1]));     // event_id -> index of its nearest drawn link
         let frontier = seeds;
 
         for (let depth = 0; frontier.length > 0 && depth < MAX_CAUSE_DEPTH; depth++) {
             const next = [];
             for (const id of frontier) {
+                const under = linkAt.get(id) ?? -1;
                 for (const child of byParent.get(id) ?? []) {
                     const link = EventLog._actorOf(child);
-                    if (link) links.push(link);
+                    if (link) {
+                        linkAt.set(child.event_id, links.length);
+                        links.push({ ...link, under });
+                    } else {
+                        linkAt.set(child.event_id, under);
+                    }
                     next.push(child.event_id);
                 }
             }
