@@ -46,13 +46,66 @@
 //
 // A column also keeps the clone on its vertical line, so a list drags like a
 // list; in a grid the clone follows the finger both ways.
+//
+// ★ AN EDGE SCROLLS THE LIST UNDER THE ITEM (user, 2026-12-06). A finger held
+// within EDGE_PX of the top or bottom of what scrolls the list — a sheet's own
+// body, else the page — scrolls it, slowly at the zone's inner edge and up to
+// EDGE_SCROLL_PX_S at the screen's edge, for as long as it stays there. The
+// item stays under the finger while the list moves beneath it, so an item can
+// travel past the screen. The snapshot is still taken once: the scroll since
+// activation is added back when choosing the drop target, which is all that
+// changes — the rows moving aside are offset from their own places, and those
+// scroll with them.
 
 import { useRef, useState, useEffect } from 'react';
-import { useBodyScrollLock } from './useBodyScrollLock.js';
+import { useBodyScrollLock, documentScrollY, scrollDocumentTo } from './useBodyScrollLock.js';
 
-const LONG_PRESS_MS  = 400;
-const CANCEL_MOVE_PX = 10;
-const SAME_COLUMN_PX = 1;   // lefts this close are one column (sub-pixel layout)
+const LONG_PRESS_MS    = 400;
+const CANCEL_MOVE_PX   = 10;
+const SAME_COLUMN_PX   = 1;     // lefts this close are one column (sub-pixel layout)
+const EDGE_PX          = 64;    // how near the edge a finger starts the scroll
+const EDGE_SCROLL_PX_S = 400;   // the scroll's top speed, at the very edge
+
+// What scrolls the list vertically: the nearest ancestor that can, else the
+// page. The page is held by useBodyScrollLock during a drag, so it is read
+// and moved through that lock's own pair — the lock stays on, so neither a
+// stray wheel nor the finger can scroll it; only the edge does.
+function scrollerOf(el) {
+    for (let n = el.parentElement; n && n !== document.body; n = n.parentElement) {
+        const oy = getComputedStyle(n).overflowY;
+        if ((oy === 'auto' || oy === 'scroll') && n.scrollHeight > n.clientHeight) {
+            return {
+                getY:   () => n.scrollTop,
+                setY:   y => { n.scrollTop = y; },
+                maxY:   () => n.scrollHeight - n.clientHeight,
+                bounds: () => {
+                    const r = n.getBoundingClientRect();
+                    return { top: Math.max(r.top, 0), bottom: Math.min(r.bottom, window.innerHeight) };
+                },
+            };
+        }
+    }
+    // Measured now, before the lock pins the body (it engages on the render
+    // that follows activation); a drag moves rows by transform, so the page's
+    // height cannot change under it.
+    const max = document.documentElement.scrollHeight - window.innerHeight;
+    return {
+        getY:   documentScrollY,
+        setY:   scrollDocumentTo,
+        maxY:   () => max,
+        bounds: () => ({ top: 0, bottom: window.innerHeight }),
+    };
+}
+
+// Pixels per second to scroll for a finger at y: negative up, positive down,
+// 0 outside both edge zones. Ramps from nothing at the zone's inner edge to
+// the top speed at the scroller's edge (or past it, over a header).
+function edgeSpeed(y, { top, bottom }) {
+    const zone = Math.min(EDGE_PX, (bottom - top) / 4);    // a short sheet keeps a middle
+    if (y < top + zone)    return -EDGE_SCROLL_PX_S * Math.min(1, (top + zone - y) / zone);
+    if (y > bottom - zone) return  EDGE_SCROLL_PX_S * Math.min(1, (y - (bottom - zone)) / zone);
+    return 0;
+}
 
 export function useDragReorder(dataAttr, onReorder) {
     const dragState = useRef({ active: false });
@@ -62,10 +115,10 @@ export function useDragReorder(dataAttr, onReorder) {
 
     // Lock body scroll while a drag is active. A finger can't scroll the page
     // anyway (the touchmove blocker below, and .drag-handle's touch-action);
-    // this holds it still under a desktop wheel too, which is what keeps the
-    // rect snapshot true for the whole drag. It engages only after the long
-    // press, so a scroll gesture — cancelled within CANCEL_MOVE_PX — never
-    // sees it.
+    // this holds it still under a desktop wheel too, so the only scroll during
+    // a drag is the edge's, which the drop target accounts for. It engages
+    // only after the long press, so a scroll gesture — cancelled within
+    // CANCEL_MOVE_PX — never sees it.
     useBodyScrollLock(dragFrom !== null);
 
     // Always-listening touchmove and contextmenu blockers — must be registered
@@ -93,6 +146,8 @@ export function useDragReorder(dataAttr, onReorder) {
         if (handle && pointerId != null) {
             try { handle.releasePointerCapture(pointerId); } catch (_) {}
         }
+
+        if (ds.frame) cancelAnimationFrame(ds.frame);
 
         // Remove the floating clone
         if (ds.clone?.parentNode) document.body.removeChild(ds.clone);
@@ -187,6 +242,7 @@ export function useDragReorder(dataAttr, onReorder) {
 
         handle.setPointerCapture(pointerId);
         rowEl.style.opacity = '0';
+        const scroller = scrollerOf(rowEl);
 
         dragState.current = {
             active:     true,
@@ -203,9 +259,54 @@ export function useDragReorder(dataAttr, onReorder) {
             originalEl: rowEl,
             handle,
             pointerId,
+            scroller,
+            scrollStart: scroller.getY(),
+            x:          currentX,       // the finger's latest place, for the edge loop
+            y:          currentY,
+            frame:      0,
+            lastTime:   0,
         };
         setDragFrom(index);
         setDragOver(index);
+        dragState.current.frame = requestAnimationFrame(edgeScroll);
+    }
+
+    // Each frame of a drag: scroll while the finger sits in an edge zone, then
+    // re-aim, since the list moved under a finger that did not. Runs for the
+    // whole drag (cheap when idle) because a held finger sends no events.
+    function edgeScroll(time) {
+        const ds = dragState.current;
+        if (!ds.active) return;
+        const dt = ds.lastTime ? Math.min(time - ds.lastTime, 50) / 1000 : 0;
+        ds.lastTime = time;
+
+        const speed = edgeSpeed(ds.y, ds.scroller.bounds());
+        if (speed && dt) {
+            const from = ds.scroller.getY();
+            const to   = Math.max(0, Math.min(ds.scroller.maxY(), from + speed * dt));
+            if (to !== from) {
+                ds.scroller.setY(to);
+                retarget(ds);
+            }
+        }
+        ds.frame = requestAnimationFrame(edgeScroll);
+    }
+
+    // Choose the drop target from the clone's place. Target by the dragged
+    // item's own centre, not the pointer's: where the finger grabbed the handle
+    // (a to-do's sits top-right) would otherwise bias every decision toward
+    // one side. The scroll since activation is added back: the snapshot is
+    // where the items WERE, and the list has moved up by that much since.
+    function retarget(ds) {
+        const deltaX   = ds.column ? 0 : ds.x - ds.startX;
+        const deltaY   = ds.y - ds.startY;
+        const scrolled = ds.scroller.getY() - ds.scrollStart;
+        const from     = ds.snapshots[ds.fromIndex];
+        const target   = from ? nearestIndex(ds.snapshots, from.cx + deltaX, from.cy + deltaY + scrolled) : ds.fromIndex;
+        if (target !== ds.toIndex) {
+            ds.toIndex = target;
+            setDragOver(target);
+        }
     }
 
     function onPointerDown(e, index) {
@@ -246,20 +347,13 @@ export function useDragReorder(dataAttr, onReorder) {
         const ds = dragState.current;
         if (!ds.active) return;
 
-        const deltaX = ds.column ? 0 : e.clientX - ds.startX;
-        const deltaY = e.clientY - ds.startY;
+        ds.x = e.clientX;
+        ds.y = e.clientY;
+        const deltaX = ds.column ? 0 : ds.x - ds.startX;
+        const deltaY = ds.y - ds.startY;
         ds.clone.style.left = (ds.startLeft + deltaX) + 'px';
         ds.clone.style.top  = (ds.startTop  + deltaY) + 'px';
-
-        // Target by the dragged item's own centre, not the pointer's: where the
-        // finger grabbed the handle (a to-do's sits top-right) would otherwise
-        // bias every decision toward one side.
-        const from   = ds.snapshots[ds.fromIndex];
-        const target = from ? nearestIndex(ds.snapshots, from.cx + deltaX, from.cy + deltaY) : ds.fromIndex;
-        if (target !== ds.toIndex) {
-            ds.toIndex = target;
-            setDragOver(target);
-        }
+        retarget(ds);
     }
 
     function onPointerUp(e) {
