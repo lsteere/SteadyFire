@@ -42,7 +42,7 @@
 //   editTitle      tooltip for the pencil
 //   trailing       (editMode) => JSX — extra buttons above the pencil
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import { useHoldToFire }    from '../hooks/useHoldToFire.js';
 import { EditIcon, CheckIcon } from '../utils/Icons.jsx';
@@ -57,10 +57,53 @@ import { useT } from '../context/I18nContext.jsx';
 //
 // `iconUrl` is a chosen icon from the curated set, masked so it inherits the
 // button's currentColor; `glyph` is the fallback element when nothing is chosen.
+// ★ THE NAME SCROLLS, IT DOES NOT WRAP (user, 2026-12-06). One line, clipped
+// to the tile; a name longer than the tile runs past in a continuous loop
+// (.tile-btn-name in index.css). A second copy follows the name a gap behind,
+// so when the first has slid one name-and-gap to the left the copy sits exactly
+// where it started and the loop restarts without a seam. Only an overflowing
+// name moves: the distance is measured here and handed to the CSS as
+// --tile-name-shift, and a name that fits carries no data-scroll, so it never
+// animates and its copy is never shown.
+const TILE_NAME_PX_PER_S = 25;      // reading pace of the loop
+
+function useNameScroll() {
+    const boxRef  = useRef(null);
+    const nameRef = useRef(null);
+
+    useLayoutEffect(() => {
+        const box = boxRef.current, name = nameRef.current;
+        if (!box || !name) return;
+        const [text, copy] = name.children;
+        const measure = () => {
+            const width = text.offsetWidth;
+            if (width - box.clientWidth > 1) {
+                const shift = width + parseFloat(getComputedStyle(copy).marginLeft || 0);
+                name.style.setProperty('--tile-name-shift', `${-shift}px`);
+                name.style.setProperty('--tile-name-cycle', `${(shift / TILE_NAME_PX_PER_S).toFixed(1)}s`);
+                name.dataset.scroll = '';
+            } else {
+                delete name.dataset.scroll;
+            }
+        };
+        measure();
+        // Both sides move: the name when a web font lands, the box when the bar
+        // reflows. (The inline-block name is observed, not the inline text —
+        // ResizeObserver never reports an inline element.)
+        const ro = new ResizeObserver(measure);
+        ro.observe(box);
+        ro.observe(name);
+        return () => ro.disconnect();
+    }, []);
+
+    return { boxRef, nameRef };
+}
+
 export function Tile({ label, iconUrl, glyph = null, active, changing, off, editMode, onPress, onOpenEditor }) {
     // Called unconditionally — the props are only spread when the tile is
     // pressable, but the hook itself can't sit behind a branch.
     const longPress = useHoldToFire(() => onPress?.());
+    const { boxRef, nameRef } = useNameScroll();
 
     const cls = 'tile-btn hold-btn'
         + (active   ? ' active'   : '')
@@ -72,7 +115,12 @@ export function Tile({ label, iconUrl, glyph = null, active, changing, off, edit
             {iconUrl
                 ? <span className="tile-btn-icon" style={{ '--tile-icon-url': `url("${iconUrl}")` }} aria-hidden="true" />
                 : glyph}
-            {label}
+            <span ref={boxRef} className="ellipsis">
+                <span ref={nameRef} className="tile-btn-name">
+                    <span>{label}</span>
+                    <span aria-hidden="true">{label}</span>
+                </span>
+            </span>
         </>
     );
 
