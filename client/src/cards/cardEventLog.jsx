@@ -212,23 +212,47 @@ function chainLinks({ cause, effect, initiated_by, is_level, method, t }) {
 // sits on the row's first line and never shrinks, so a long cascade would
 // crowd out the row's own text; the words a tap opens list every link, and the
 // cascade is readable on the timelines of the things it touched. The server
-// sends the whole chain — this is the one place with a width to protect.
+// sends the whole chain — this is the one place with a width to protect. It
+// counts DRAWN icons (runs, below), since width is what it protects.
 const MAX_EFFECT_ICONS = 4;
+
+// ★ ONE ICON PER RUN OF THE SAME ICON (user, 2026-12-06), its count on a corner
+// pip. Routine → routine → routine is a Run Routine chain; on the effect side
+// the same three are a FAN-OUT (one watch running three routines, flattened by
+// EventLog._effectChain) that the arrows between them misread as a chain — one
+// icon with a 3 says it either way. A run never crosses from the cause half to
+// the effect half: with no mark between them, a 2 there would mean "one
+// before, one after". The words (title, and the tap) still list every link.
+function iconRuns(links) {
+    const runs = [];
+    for (const link of links) {
+        const last = runs[runs.length - 1];
+        if (last && last.Icon === link.Icon && last.tone === link.tone && last.effect === link.effect) last.count++;
+        else runs.push({ Icon: link.Icon, tone: link.tone, effect: !!link.effect, count: 1 });
+    }
+    return runs;
+}
 
 /** The chain as icons, with its words as the hover title. */
 function EventOrigin({ links }) {
     if (links.length === 0) return <span className={styles.eventSource} />;
 
     let effects = 0;
-    const shown = links.filter(link => !link.effect || ++effects <= MAX_EFFECT_ICONS);
-    const more  = links.length - shown.length;
+    const runs  = iconRuns(links);
+    const shown = runs.filter(run => !run.effect || ++effects <= MAX_EFFECT_ICONS);
+    const more  = links.length - shown.reduce((n, run) => n + run.count, 0);
 
     return (
         <span className={styles.eventSource} title={links.map(l => l.label).join('\n')}>
-            {shown.map(({ Icon, tone }, i) => (
+            {shown.map(({ Icon, tone, count }, i) => (
                 <Fragment key={i}>
                     {i > 0 && <ForwardIcon size={ICON_SIZE_SM} />}
-                    <Icon size={ICON_SIZE_SM} tone={tone} />
+                    {count > 1
+                        ? <span className={styles.eventIcon}>
+                              <Icon size={ICON_SIZE_SM} tone={tone} />
+                              <span className={`status-pip ${styles.eventCount}`} aria-hidden="true">{count}</span>
+                          </span>
+                        : <Icon size={ICON_SIZE_SM} tone={tone} />}
                 </Fragment>
             ))}
             {more > 0 && <span className="dim font-sm ml-xs">+{more}</span>}
