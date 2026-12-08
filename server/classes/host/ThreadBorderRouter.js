@@ -60,14 +60,13 @@
 // — and reach us over the LAN through THAT mesh's border router. Our walk
 // never sees it. Every border router announces itself on the LAN
 // (`_meshcop._udp`, mDNS) with the extended PAN id of the mesh it runs, which
-// is the id a device names its own network by, so each walk also lists them.
-// ⚠ The query is sent from port 5353, shared with avahi: avahi does not
-// answer a query from any other port (legacy unicast) sent by another host.
+// is the id a device names its own network by, so each walk also lists them
+// (host/Mdns.js).
 // ============================================================================
 
-import dgram   from 'node:dgram';
 import os      from 'node:os';
 import { log } from '../../../shared/Utils.js';
+import { browse } from './Mdns.js';
 import { setupCommand } from './_setupCommand.js';
 
 // The OTBR build default. The REST server binds loopback only, so this is the
@@ -93,16 +92,8 @@ const _LINK_COST = { 3: 1, 2: 2, 1: 4, 0: 16 };
 // A route longer than this is a loop in figures caught mid-change, not a path.
 const _MAX_HOPS = 32;
 
-// The border-router announcement, and how long to listen for answers. A
-// responder answers within a few hundred ms; the query is sent twice in case
-// one is lost.
-const _MESHCOP     = '_meshcop._udp.local';
-const _MDNS_GROUP  = '224.0.0.251';
-const _MDNS_PORT   = 5353;
-const _BROWSE_MS   = 2000;
-const _RESEND_MS   = 700;
-const _DNS_PTR     = 12;
-const _DNS_TXT     = 16;
+// The border-router announcement.
+const _MESHCOP = '_meshcop._udp.local';
 
 const _TEXT = 'text/plain';
 
@@ -141,69 +132,6 @@ function _linkQuality(link_margin) {
     if (link_margin > 10) return 2;
     if (link_margin > 2)  return 1;
     return 0;
-}
-
-// ── mDNS, as much of DNS as the border-router browse needs ──────────────────
-
-// A one-question query for `name` of `type`.
-function _dnsQuery(name, type) {
-    const Labels_ = name.split('.').map(label => Buffer.concat([Buffer.from([label.length]), Buffer.from(label)]));
-    const Tail = Buffer.alloc(4);
-    Tail.writeUInt16BE(type, 0);
-    Tail.writeUInt16BE(1, 2);   // class IN
-    return Buffer.concat([Buffer.from([0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]), ...Labels_, Buffer.from([0]), Tail]);
-}
-
-// A name at `at`, following compression pointers: { name, end } where end is
-// just past the name as written at `at`. Null for a malformed name.
-function _readName(Message, at) {
-    const Labels_ = [];
-    let end = null;
-    for (let guard = 0; guard < 128; guard++) {
-        const length = Message[at];
-        if (length === undefined) return null;
-        if (length === 0) return { name: Labels_.join('.'), end: end ?? at + 1 };
-        if ((length & 0xc0) === 0xc0) {
-            end ??= at + 2;
-            at = ((length & 0x3f) << 8) | Message[at + 1];
-            continue;
-        }
-        Labels_.push(Message.toString('utf8', at + 1, at + 1 + length));
-        at += 1 + length;
-    }
-    return null;
-}
-
-// Every resource record in a message, of every section: { name, type, data }.
-// A malformed message answers what was read before the fault.
-function _parseDns(Message) {
-    const Records_ = [];
-    try {
-        let at = 12;
-        for (let i = Message.readUInt16BE(4); i > 0; i--) at = _readName(Message, at).end + 4;
-        const count = Message.readUInt16BE(6) + Message.readUInt16BE(8) + Message.readUInt16BE(10);
-        for (let i = 0; i < count; i++) {
-            const Name = _readName(Message, at);
-            if (!Name) break;
-            const type   = Message.readUInt16BE(Name.end);
-            const length = Message.readUInt16BE(Name.end + 8);
-            const start  = Name.end + 10;
-            Records_.push({ name: Name.name, type, data: Message.subarray(start, start + length) });
-            at = start + length;
-        }
-    } catch { /* truncated */ }
-    return Records_;
-}
-
-// A TXT record's key=value strings, values as raw bytes (some are binary).
-function _readTxt(Data) {
-    const Txt = {};
-    for (let at = 0; at < Data.length; at += 1 + Data[at]) {
-        const Entry = Data.subarray(at + 1, at + 1 + Data[at]);
-        const eq = Entry.indexOf(0x3d);
-        if (eq > 0) Txt[Entry.toString('latin1', 0, eq)] = Entry.subarray(eq + 1);
-    }
-    return Txt;
 }
 
 // The route a border router offers to its mesh: an `omr` TXT value is one byte
@@ -350,61 +278,17 @@ export class ThreadBorderRouter {
      *
      * @returns {Promise<object[]>}
      */
-    browseBorderRouters() {
-        return new Promise(resolve => {
-            const Found = new Map();   // instance name -> border router
-            let Socket, done = false;
-            const finish = () => {
-                if (done) return;
-                done = true;
-                try { Socket?.close(); } catch { /* never opened */ }
-                resolve([...Found.values()]);
-            };
-            const send = query => { if (!done) Socket.send(query, _MDNS_PORT, _MDNS_GROUP); };
-            try {
-                Socket = dgram.createSocket({ type: 'udp4', reuseAddr: true });
-                Socket.on('error', err => {
-                    log(this.App, 'DEBUG', 'THREAD', `Border router browse failed: ${err.message}`);
-                    finish();
-                });
-                Socket.on('message', (Message, Sender) => {
-                    for (const Record of _parseDns(Message)) {
-                        if (Record.type !== _DNS_TXT || !Record.name.endsWith(_MESHCOP)) continue;
-                        const Txt = _readTxt(Record.data);
-                        if (!Txt.xp) continue;
-                        Found.set(Record.name, {
-                            network_id: Txt.xp.toString('hex'),
-                            network:    Txt.nn?.toString('utf8') ?? null,
-                            id:         Txt.xa?.toString('hex') ?? null,
-                            name:       [Txt.vn, Txt.mn].filter(Boolean).map(v => v.toString('utf8')).join(' ') || null,
-                            address:    Sender.address,
-                            Omr:        _readOmr(Txt.omr),
-                        });
-                    }
-                });
-                // ★★ THE CATCH BELOW DOES NOT COVER THIS CALLBACK — it runs after
-                // the try has returned, so a throw here is uncaught and takes the
-                // server down. addMembership throws ENODEV when the host has no
-                // IPv4 address (Wi-Fi down), and HealthMonitor browses every 30 s
-                // on a server without its own border router: pi3 crash-looped 723
-                // times in one outage (2026-11-16).
-                Socket.bind(_MDNS_PORT, () => {
-                    try {
-                        Socket.addMembership(_MDNS_GROUP);
-                        const query = _dnsQuery(_MESHCOP, _DNS_PTR);
-                        send(query);
-                        setTimeout(() => send(query), _RESEND_MS);
-                        setTimeout(finish, _BROWSE_MS);
-                    } catch (err) {
-                        log(this.App, 'DEBUG', 'THREAD', `Border router browse failed: ${err.message}`);
-                        finish();
-                    }
-                });
-            } catch (err) {
-                log(this.App, 'DEBUG', 'THREAD', `Border router browse failed: ${err.message}`);
-                finish();
-            }
-        });
+    async browseBorderRouters() {
+        const Heard_ = await browse(_MESHCOP, err =>
+            log(this.App, 'DEBUG', 'THREAD', `Border router browse failed: ${err.message}`));
+        return Heard_.filter(Heard => Heard.Txt.xp).map(({ Txt, address }) => ({
+            network_id: Txt.xp.toString('hex'),
+            network:    Txt.nn?.toString('utf8') ?? null,
+            id:         Txt.xa?.toString('hex') ?? null,
+            name:       [Txt.vn, Txt.mn].filter(Boolean).map(v => v.toString('utf8')).join(' ') || null,
+            address,
+            Omr:        _readOmr(Txt.omr),
+        }));
     }
 
     /**
