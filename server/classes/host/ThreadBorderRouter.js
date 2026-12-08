@@ -260,6 +260,8 @@ export class ThreadBorderRouter {
      *   { kind: 'usb', path }
      *   { kind: 'network', service, serial, name, address, port }  one listed
      *   { kind: 'address', address, port }                         one typed (Q3)
+     *   { kind: 'none' }   switched off (D14); whether anything still needs
+     *                      it is the adapter's to ask first
      * Answers the chooser's own { ok, changed, radio, firmware } or { ok:
      * false, reason, detail }; throws only on what is not the chooser's to say.
      *
@@ -290,7 +292,9 @@ export class ThreadBorderRouter {
     // or the refusal.
     async _chooserOptions(Choice, Services_) {
         let Radio;
-        if (Choice.kind === 'usb') {
+        if (Choice.kind === 'none') {
+            Radio = { kind: 'none' };
+        } else if (Choice.kind === 'usb') {
             const Current = this.radio();
             const baud = Current?.kind === 'usb' && Current.baud ? Current.baud : RADIO_BAUD_DEFAULT;
             Radio = { kind: 'usb', path: String(Choice.path ?? ''), baud };
@@ -316,7 +320,7 @@ export class ThreadBorderRouter {
                 name:    _plainName(Choice.name),
             };
         } else {
-            return { ok: false, reason: 'usage', detail: 'Choose a USB radio, a network radio, or an address' };
+            return { ok: false, reason: 'usage', detail: 'Choose a USB radio, a network radio, an address, or none' };
         }
         try { return radioOptions(readRadioOptions(radioOptions(Radio))); }
         catch (err) { return { ok: false, reason: 'usage', detail: err.message }; }

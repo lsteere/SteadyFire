@@ -23,7 +23,8 @@
 //                      choose it: Join this network is the next tap.
 //   Setup command      no border router installed here: the line to run.
 //   Radio              which radio our own border router drives: USB, or one
-//                      on the network (found, or typed by address). Changed
+//                      on the network (found, or typed by address), or none —
+//                      this server then uses another border router. Changed
 //                      through the server's root chooser, which asks the radio
 //                      first and restarts the border router (RadioRow, below).
 //
@@ -143,6 +144,10 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
     const Radio = state?.border_router ?? null;
     const radio_behind = !!Radio && !!Selected && Radio.network_id !== Selected.network_id;
     const Needed_By_   = state?.needs_border_router ?? [];
+    // The other border routers heard on our border router's network: what this
+    // server's Thread devices would reach it through with radio None.
+    const others = (state?.networks.find(N => N.own)?.border_routers ?? [])
+        .filter(BR => !BR.here).map(BR => BR.name ? `${BR.name} (${BR.address})` : BR.address);
 
     return (
         <div ref={cardRef} className={className}>
@@ -153,6 +158,7 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
 
             {state?.radio && (
                 <RadioRow send={send} protocol={protocol} InUse={state.radio}
+                          Needed_By_={Needed_By_} Others_={others}
                           showToast={showToast} onChanged={load} />
             )}
 
@@ -320,12 +326,20 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
 // ★ Nothing is connected to until one is picked and confirmed. The chooser then
 // asks the radio (about 30 seconds at most) and changes nothing if it does not
 // answer, so a refusal is an ANSWER, worded here by its reason, never an error.
+//
+// ★ NONE (D14) is a deliberate state, never shown as broken: this server's
+// border router is switched off and its Thread devices reach it through
+// another. Refused while any of them still needs ours — the rule Switch border
+// router uses, which the server asks again of a fresh mesh walk; here
+// `Needed_By_` names them before anyone confirms. Choosing a radio again turns
+// it back on.
 // ============================================================================
 
 const _LOOK_AGAIN = '__look_again';
 const _TYPE_ADDRESS = '__type_address';
+const _NONE = '__none';
 
-function RadioRow({ send, protocol, InUse, showToast, onChanged }) {
+function RadioRow({ send, protocol, InUse, Needed_By_, Others_, showToast, onChanged }) {
     const { t } = useT();
     const [looking, setLooking] = useState(false);
     const [Found,   setFound]   = useState(null);    // NETWORK_GET_RADIOS, sheet open while set
@@ -375,6 +389,12 @@ function RadioRow({ send, protocol, InUse, showToast, onChanged }) {
             Options_.push({ value: key, label: name,
                             after: <span className="dim">· {notes.filter(Boolean).join(' · ')}</span> });
         }
+        Options_.push({ header: true, label: t('thread.radio_none_header') });
+        const none_note = InUse.kind === 'none' ? t('thread.in_use')
+            : Needed_By_.length > 0 ? t('thread.radio_none_needed', { names: Needed_By_.map(D => D.name).join(', ') })
+            : null;
+        Options_.push({ value: _NONE, label: t('thread.radio_none_choice'),
+                        after: none_note && <span className="dim">· {none_note}</span> });
         Options_.push({ value: _LOOK_AGAIN, label: t('thread.radio_look_again'), action: true });
         Options_.push({ value: _TYPE_ADDRESS, label: t('thread.radio_type_address'), action: true });
     }
@@ -382,6 +402,15 @@ function RadioRow({ send, protocol, InUse, showToast, onChanged }) {
     function pick(value) {
         if (value === _LOOK_AGAIN) { look(); return; }
         if (value === _TYPE_ADDRESS) { setFound(null); setTyping(true); return; }
+        if (value === _NONE) {
+            if (InUse.kind === 'none') return;
+            if (Needed_By_.length > 0) {
+                showToast?.(t('thread.radio_refused_still_needed', { names: Needed_By_.map(D => D.name).join(', ') }));
+                return;
+            }
+            setPending({ choice: { kind: 'none' }, name: null, none: true });
+            return;
+        }
         setPending(CHOICES.get(value) ?? null);
     }
 
@@ -393,7 +422,7 @@ function RadioRow({ send, protocol, InUse, showToast, onChanged }) {
     // A refusal's own words where there are some, else the chooser's detail.
     function refusal(Result) {
         const key = `thread.radio_refused_${Result.reason}`;
-        const worded = t(key);
+        const worded = t(key, { names: Result.names?.join(', ') });
         return worded === key ? Result.detail ?? t('thread.radio_not_changed') : worded;
     }
 
@@ -407,7 +436,8 @@ function RadioRow({ send, protocol, InUse, showToast, onChanged }) {
                 showToast?.(refusal(Result));
                 return;
             }
-            showToast?.(t(Result.changed ? 'thread.radio_set' : 'thread.radio_unchanged', { radio: Chosen.name }));
+            showToast?.(Chosen.none ? t('thread.radio_off')
+                : t(Result.changed ? 'thread.radio_set' : 'thread.radio_unchanged', { radio: Chosen.name }));
             setTyping(false);
             setAddress('');
             setPort('');
@@ -485,9 +515,11 @@ function RadioRow({ send, protocol, InUse, showToast, onChanged }) {
 
             <ModalConfirm
                 open={!!Pending}
-                title={t('thread.radio_confirm_title', { radio: Pending?.name })}
-                body={t('thread.radio_confirm_body')}
-                confirmLabel={t('thread.radio_use')}
+                title={Pending?.none ? t('thread.radio_none_title') : t('thread.radio_confirm_title', { radio: Pending?.name })}
+                body={!Pending?.none ? t('thread.radio_confirm_body')
+                    : Others_.length > 0 ? t('thread.radio_none_body', { routers: Others_.join(', ') })
+                    : t('thread.radio_none_body_unnamed')}
+                confirmLabel={t(Pending?.none ? 'thread.radio_none_button' : 'thread.radio_use')}
                 danger={false}
                 onConfirm={choose}
                 onCancel={() => setPending(null)}

@@ -247,6 +247,8 @@ export function systemHandlers(app) {
         [COMMANDS.NETWORK_SET_RADIO]: async (params, user) => {
             requireParams(params, ['protocol', 'choice']);
             const Result = await networkAdapter(app, params.protocol).setRadio(params.choice);
+            // A refusal for devices that still need the border router names them.
+            if (Result.needed) Result.names = await Promise.all(Result.needed.map(cid => cidName(app, cid)));
             log(app, Result.ok ? 'WARN' : 'INFO', 'System',
                 `${params.protocol} Thread radio ${Result.ok ? (Result.changed ? 'set' : 'unchanged') : `not set (${Result.reason}: ${Result.detail})`} ` +
                 `by ${user?.email || user?.user_id || 'unknown'}`);

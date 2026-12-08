@@ -1557,7 +1557,17 @@ export class MatterAdapter extends ProtocolAdapter {
 
     // The restart it causes renews the Thread devices' reports like any
     // other (_borderRouterStarted).
+    //
+    // ★ NONE (D14) SWITCHES OUR BORDER ROUTER OFF, which is our border router
+    // leaving its network: refused by the same check as Switch border router
+    // (_borderRouterStillNeeded), as an answer naming the devices. A border
+    // router running no network (its radio gone, say) is needed by nothing.
     async setRadio(choice) {
+        if (choice?.kind === 'none') {
+            const Own = await this._ownBorderRouter();
+            const Busy = Own.Network ? await this._borderRouterStillNeeded(Own) : null;
+            if (Busy) return { ok: false, ...Busy };
+        }
         return this._BorderRouter.setRadio(choice, this.app.Dictionaries.threadRadioServices());
     }
 
@@ -1614,14 +1624,11 @@ export class MatterAdapter extends ProtocolAdapter {
         if (!Own.Network) throw new Error(Own.error ?? 'This server\'s border router is not running a Thread network');
 
         if (Own.Network.network_id !== Target.network_id) {
-            if (this._MOVING.size > 0) throw new Error('A device is moving: wait for it to finish');
-
-            const Mesh    = await this.app.DeviceService.walkMesh(this.protocol);
-            const here_id = Mesh.devices.find(D => D.role === 'border_router')?.id ?? null;
-            const waiting = this._needingBorderRouter(Own, Mesh.border_routers ?? [], here_id).length;
-            if (waiting > 0) {
-                throw new Error(`${waiting} of this server's devices still need this border router. Move them to ${Target.network ?? Target.network_id} first.`);
+            const Busy = await this._borderRouterStillNeeded(Own);
+            if (Busy?.reason === 'still_needed') {
+                throw new Error(`${Busy.needed.length} of this server's devices still need this border router. Move them to ${Target.network ?? Target.network_id} first.`);
             }
+            if (Busy) throw new Error(Busy.detail);
 
             await this._BorderRouter.switchTo(hex);
             log(this.app, 'INFO', 'Matter', `Border router switched from ${Own.Network.network ?? Own.Network.network_id} to ${Target.network ?? Target.network_id}`);
@@ -1642,6 +1649,31 @@ export class MatterAdapter extends ProtocolAdapter {
         const Started = await this._BorderRouter.startNetwork(name);
         log(this.app, 'INFO', 'Matter', `Border router started a new Thread network: ${Started.network ?? Started.network_id} (channel ${Started.channel ?? 'unknown'})`);
         return { network_id: Started.network_id, network: Started.network };
+    }
+
+    /**
+     * Whether our border router may leave its network now — switched to
+     * another (switchBorderRouter) or switched off (setRadio, none): null when
+     * it may, else { reason, detail, needed }. The ONE check before either.
+     * ★ Asked of a fresh walk of the mesh, not the last one; a walk that fails
+     * refuses, and so does a device in the middle of a Move.
+     *
+     * @param {object} Own - _ownBorderRouter(), running a network
+     */
+    async _borderRouterStillNeeded(Own) {
+        if (this._MOVING.size > 0) {
+            return { reason: 'moving', detail: 'A device is moving: wait for it to finish', needed: [] };
+        }
+        let Mesh;
+        try {
+            Mesh = await this.app.DeviceService.walkMesh(this.protocol);
+        } catch (err) {
+            return { reason: 'mesh_unknown', detail: `Could not tell which devices need this border router: ${err.message}`, needed: [] };
+        }
+        const here_id = Mesh.devices.find(D => D.role === 'border_router')?.id ?? null;
+        const needed  = this._needingBorderRouter(Own, Mesh.border_routers ?? [], here_id);
+        return needed.length === 0 ? null
+            : { reason: 'still_needed', detail: `${needed.length} of this server's devices still need this border router`, needed };
     }
 
     // Our devices that could not be reached if our border router left its network:
