@@ -312,6 +312,12 @@ export class MatterAdapter extends ProtocolAdapter {
         // otbr-agent's NRestarts at the last health check; null until the
         // first. See borderRouterHealth.
         this._otbr_restarts = null;
+        // When the otbr-agent last seen UP started, and whether its devices'
+        // reports are being renewed now (and must be again after). See
+        // _borderRouterStarted.
+        this._otbr_started   = null;
+        this._renewing       = false;
+        this._renew_again    = false;
     }
 
     // ========================================================================
@@ -2325,13 +2331,17 @@ export class MatterAdapter extends ProtocolAdapter {
             // ActiveState, the health check caught it up now and then and
             // announced "Border Router Restored" ~6 times an hour for a radio
             // that never came back (pi3, 2026-11-27, 8 h). NRestarts counts
-            // AUTOMATIC restarts only — a person's `systemctl restart` does not
-            // move it — so any climb since the last look is a crash. It is
+            // AUTOMATIC restarts only — a person's `systemctl restart` never
+            // raises it (it resets it to 0, seen on pi3 2026-12-07) — so any
+            // climb since the last look is a crash. It is
             // compared HERE and nowhere else: a second reader would take the
-            // climb the health check needs to see.
+            // climb the health check needs to see. The start time below is
+            // read here for the same reason.
             const crashed = this._otbr_restarts !== null && Own.restarts > this._otbr_restarts;
             this._otbr_restarts = Own.restarts;
-            return { reachable: Own.active && !crashed, gaps: [] };
+            const up = Own.active && !crashed;
+            if (up) this._borderRouterStarted(Own.started);
+            return { reachable: up, gaps: [] };
         }
 
         const Selected = this.selectedNetwork();
@@ -2345,6 +2355,59 @@ export class MatterAdapter extends ProtocolAdapter {
 
         const Routes_ = await Promise.all(Offered_.map(Omr => hasIpv6Route(Omr.prefix, Omr.length)));
         return { reachable: true, gaps: Routes_.every(has => has === false) ? ['no_thread_route'] : [] };
+    }
+
+    /**
+     * Our own border router reads up, and `started` is when its process began.
+     * A different start from the last one seen up means it went away and came
+     * back, by a crash, a radio stall or a person's restart, and every Thread
+     * device's reports are renewed.
+     *
+     * ★★ A SLEEPY DEVICE IS DEAF AFTER AN OUTAGE UNTIL ITS SUBSCRIPTION TIMES
+     * OUT. Its reports during the gap went nowhere, so it dropped the
+     * subscription; the library cannot know until a report is a whole interval
+     * late. On pi3 (2026-12-07) an IKEA occupancy sensor was attached again
+     * within two minutes, yet reported nothing for half an hour, with its card
+     * online and its state stale: motion turned nothing on. A new subscription
+     * starts with every value, so a change missed in the gap is caught too.
+     *
+     * ★ EVERY RESTART, HOWEVER SHORT: a report lost in a 4-second stall does the
+     * same harm as one lost in a long outage. A crash loop renews nothing, since
+     * a climbing NRestarts reads down; the pass that reads it up again renews
+     * once. The first look after our own start renews nothing, as nothing was
+     * subscribed before it.
+     */
+    _borderRouterStarted(started) {
+        const before = this._otbr_started;
+        this._otbr_started = started;
+        if (before === null || !started || started === before) return;
+        this._renewThreadReports().catch(err =>
+            log(this.app, 'ERROR', 'MatterAdapter', 'Renewing reports after the border router restarted failed', err));
+    }
+
+    // Every Thread device's subscription, one at a time, so a border router
+    // that has just come back is not handed them all at once. A restart while
+    // this runs makes it go round again once it ends: the devices already done
+    // went deaf again.
+    async _renewThreadReports() {
+        if (this._renewing) { this._renew_again = true; return; }
+        this._renewing = true;
+        try {
+            do {
+                this._renew_again = false;
+                const Peers_ = this._Link.peers().filter(Peer => this._threadInterface(this._rawNode(Peer)) !== null);
+                if (Peers_.length === 0) return;
+                log(this.app, 'INFO', 'MatterAdapter', `This server's border router restarted: renewing reports from ` +
+                    `${Peers_.length} Thread device${Peers_.length === 1 ? '' : 's'}`);
+                for (const Peer of Peers_) {
+                    await this._Link.renewSubscription(Peer).catch(err =>
+                        log(this.app, 'WARN', 'MatterAdapter', `Could not renew reports from node ${this._Link.nodeIdOf(Peer)} ` +
+                            `after the border router restarted: ${err.message}`));
+                }
+            } while (this._renew_again);
+        } finally {
+            this._renewing = false;
+        }
     }
 
     // The border routers heard for a network. Hearing one is believed for
@@ -2377,21 +2440,25 @@ export class MatterAdapter extends ProtocolAdapter {
      *
      * LoadState separates them for free, in the same call that reads the state.
      *
-     * @returns {Promise<{active: boolean, restarts: number}|null>} active is
-     *   false for inactive | failed | activating; restarts is systemd's count of
-     *   automatic restarts (borderRouterHealth reads its climb as a crash).
-     *   null = no border router of our own (no systemctl, or OTBR was never
-     *   installed); borderRouterHealth decides what that means.
+     * @returns {Promise<{active: boolean, restarts: number, started: number}|null>}
+     *   active is false for inactive | failed | activating; restarts is
+     *   systemd's count of automatic restarts (borderRouterHealth reads its
+     *   climb as a crash); started is when the running process began
+     *   (monotonic µs, 0 when none runs), which changes with EVERY restart, a
+     *   person's included (_borderRouterStarted). null = no border router of
+     *   our own (no systemctl, or OTBR was never installed);
+     *   borderRouterHealth decides what that means.
      */
     async _otbrService() {
-        let load, active, restarts;
+        let load, active, restarts, started;
         try {
             const { stdout } = await execAsync(
-                `systemctl show ${MatterAdapter.OTBR_SERVICE} -p LoadState -p ActiveState -p NRestarts`,
+                `systemctl show ${MatterAdapter.OTBR_SERVICE} -p LoadState -p ActiveState -p NRestarts -p ExecMainStartTimestampMonotonic`,
                 { timeout: 4000 });
             load     = stdout.match(/^LoadState=(.*)$/m)?.[1].trim();
             active   = stdout.match(/^ActiveState=(.*)$/m)?.[1].trim();
             restarts = Number(stdout.match(/^NRestarts=(\d+)$/m)?.[1] ?? 0);
+            started  = Number(stdout.match(/^ExecMainStartTimestampMonotonic=(\d+)$/m)?.[1] ?? 0);
         } catch {
             return null;   // no systemctl at all — a non-systemd host
         }
@@ -2401,7 +2468,7 @@ export class MatterAdapter extends ProtocolAdapter {
         if (!load || load === 'not-found' || load === 'masked') return null;
         if (!active) return null;
 
-        return { active: active === 'active', restarts };
+        return { active: active === 'active', restarts, started };
     }
 
     getFabric() {
