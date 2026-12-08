@@ -23,6 +23,8 @@
 //   3. a USB radio is a character device; a network radio answers the Spinel
 //      version question (D6, the bridge's --probe), unless it is the radio in
 //      use, which is never asked (it takes one client at a time, Q7);
+//      refused while this server's own border router runs a radio that is not
+//      USB, the border router is stopped and the radio asked again (below);
 //   4. the radio word is set, and nothing else in the file (D13);
 //   5. a network radio gets the drop-in that makes otbr-agent wait for it (D4);
 //      a USB radio, or none, loses it;
@@ -33,6 +35,16 @@
 //
 // Prints one line of JSON: { ok, changed, radio, firmware } or { ok: false,
 // reason, detail }. Exit 0 done, 1 refused, 2 the arguments do not pass.
+//
+// ★ OUR OWN BORDER ROUTER MAY BE WHAT HOLDS IT. A radio takes one client, so
+// the radio in use refuses the question while our border router is connected to
+// it — and "the radio in use" is known only by its serial: the same radio typed
+// by its address, or one reached by a hand-written URL (pi3's socat), is not.
+// So a refusal while our border router runs a network or hand-written radio
+// stops it and asks again, for a few seconds while the radio lets go of the old
+// connection. If it still does not answer, the border router is started again
+// with its file untouched: nothing changes. The cost when another server really
+// holds it is a few seconds of this server's Thread, for nothing.
 //
 // ★ Choosing the radio already in use again (same serial) keeps the MACs it was
 // seen with and adds the new ones (D3): the MAC belongs to an interface, and a
@@ -51,6 +63,14 @@ const _UNIT      = 'otbr-agent';
 const _DROPIN_DIR = `/etc/systemd/system/${_UNIT}.service.d`;
 const _BRIDGE    = path.join(path.dirname(fileURLToPath(import.meta.url)), 'ThreadRadioBridge.js');
 const _PROBE_TIMEOUT_MS = 30_000;
+// Asked again this often after our own border router lets the radio go: a clean
+// close frees it at once, an unclean one took ~12 s (pi3's dongle, 2026-12-07).
+const _FREED_ASKS     = 5;
+const _FREED_RETRY_MS = 3000;
+
+// Set once this run has stopped the border router to ask the radio; any
+// refusal after that starts it again (_refuse).
+let _freed = false;
 
 const { slug: _slug, verb: _verb, Options_: _Options_ } = _readArgs(process.argv.slice(2));
 
@@ -99,8 +119,18 @@ function _set() {
     let new_text;
     try { new_text = setRadioUrl(text, chosen_url); }
     catch (err) { _refuse('defaults_unreadable', err.message); }
+    const stopped = Unit.ActiveState === 'inactive' || Unit.ActiveState === 'failed';
     if (Chosen.kind === 'network' && !same) {
-        const Probe = _probe(Chosen);
+        let Probe = _probe(Chosen);
+        if (Probe.outcome === 'refused' && !stopped && (Current.kind === 'network' || Current.kind === 'other')) {
+            _systemctl(['stop', _UNIT]);
+            _freed = true;
+            for (let ask = 1; ask <= _FREED_ASKS; ask++) {
+                Probe = _probe(Chosen);
+                if (Probe.outcome !== 'refused' || ask === _FREED_ASKS) break;
+                _sleep(_FREED_RETRY_MS);
+            }
+        }
         if (Probe.outcome !== 'found') _refuse(Probe.outcome ?? 'probe_failed', Probe.message ?? 'The radio could not be asked what it is.');
         firmware = Probe.firmware ?? null;
     }
@@ -115,9 +145,8 @@ function _set() {
 
     // 6. Started, or switched off. Choosing the radio already named starts a
     // border router that is off, and leaves a running one alone.
-    const off     = Unit.UnitFileState !== 'enabled';
-    const stopped = Unit.ActiveState === 'inactive' || Unit.ActiveState === 'failed';
-    let acted = changed || dropin_changed;
+    const off = Unit.UnitFileState !== 'enabled';
+    let acted = changed || dropin_changed || _freed;
     if (Chosen.kind === 'none') {
         if (!off || !stopped) { _systemctl(['disable', '--now', _UNIT]); acted = true; }
     } else if (acted || off || stopped) {
@@ -195,12 +224,22 @@ function _describe(Radio) {
     return Radio.url;
 }
 
+function _sleep(ms) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
 function _answer(code, Body) {
     process.stdout.write(JSON.stringify(Body) + '\n');
     process.exit(code);
 }
 
 function _refuse(reason, detail) {
+    // The border router this run stopped goes back as it was. --no-block: a
+    // network radio's --wait would hold the start until its radio is found.
+    if (_freed) {
+        try { _systemctl(['--no-block', 'start', _UNIT]); }
+        catch (err) { detail += ` The border router could not be started again: ${err.message}`; }
+    }
     journal(`${_slug ?? 'thread-radio'}-thread-radio`, `Thread radio not changed: ${detail}`);
     _answer(1, { ok: false, reason, detail });
 }

@@ -1816,7 +1816,7 @@
   "thread.radio_use": "Usar esta radio",
   "thread.radio_confirm_title": "¿Usar {radio}?",
   "thread.radio_confirm_body": "Primero se le pregunta a la radio, y nada cambia si no responde. Después el router de borde de este servidor se reinicia, así que los dispositivos Thread no se pueden alcanzar durante un rato.",
-  "thread.radio_asking": "Preguntando a la radio… hasta 30 segundos",
+  "thread.radio_asking": "Preguntando a la radio… puede tardar hasta un minuto",
   "thread.radio_set": "{radio} es ahora la radio Thread de este servidor",
   "thread.radio_unchanged": "{radio} ya estaba en uso",
   "thread.radio_not_changed": "La radio no se cambió",

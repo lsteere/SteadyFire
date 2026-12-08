@@ -1815,7 +1815,7 @@
   "thread.radio_use": "Use this radio",
   "thread.radio_confirm_title": "Use {radio}?",
   "thread.radio_confirm_body": "The radio is asked first, and nothing changes if it doesn't answer. Then this server's border router restarts, so Thread devices can't be reached for a short while.",
-  "thread.radio_asking": "Asking the radio… up to 30 seconds",
+  "thread.radio_asking": "Asking the radio… this can take up to a minute",
   "thread.radio_set": "{radio} is now this server's Thread radio",
   "thread.radio_unchanged": "{radio} was already in use",
   "thread.radio_not_changed": "The radio was not changed",
