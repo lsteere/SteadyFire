@@ -22,15 +22,21 @@
 # Options:
 #   --prefix DIR   install root (default /opt/steadyfire); the source is kept
 #                  in DIR/ot-br-posix
-#   --radio PATH   the radio (default: the only device in /dev/serial/by-id)
-#   --baud N       the radio's speed (default 460800: the SONOFF Dongle Lite
-#                  MG21, and OTBR's own default)
+#   --radio PATH   the radio (default: the radio already named in
+#                  /etc/default/otbr-agent, else the only device in
+#                  /dev/serial/by-id)
+#   --baud N       the radio's speed, with --radio or a USB radio found here
+#                  (default 460800: the SONOFF Dongle Lite MG21, and OTBR's
+#                  own default)
 #   --infra IF     the LAN interface (default: the one with the default route)
 #   --no-start     install, but leave the border router off (masked)
 #
 # Running it again rebuilds only when the pinned commit has changed. The unit
-# and the radio are rewritten every time, so running it again is also how to
-# change the radio, or to start the border router once a radio is plugged in.
+# is rewritten every time. ★ The radio is KEPT: /etc/default/otbr-agent is the
+# one record of which radio this server drives, so a run without --radio keeps
+# the radio named there, exactly as written, whatever kind it is. --radio
+# changes it. A USB radio is looked for only when none is named, so running it
+# again is also how to start the border router once a radio is plugged in.
 #
 # ⚠ OTBR's bootstrap installs bind9 and rsyslog. Neither is needed: OpenThread
 # forwards Thread devices' DNS to this machine's own resolver, the journal
@@ -55,6 +61,7 @@ OTBR_REF="563d4381c34e69d8552e97933eefe32138ffd176"
 PREFIX="/opt/$SLUG"
 RADIO=""
 BAUD=460800
+BAUD_GIVEN=0
 INFRA=""
 NO_START=0
 
@@ -62,10 +69,10 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --prefix)   PREFIX="$2"; shift 2 ;;
         --radio)    RADIO="$2";  shift 2 ;;
-        --baud)     BAUD="$2";   shift 2 ;;
+        --baud)     BAUD="$2";   BAUD_GIVEN=1; shift 2 ;;
         --infra)    INFRA="$2";  shift 2 ;;
         --no-start) NO_START=1;  shift ;;
-        -h|--help)  sed -n '5,42p' "$0"; exit 0 ;;
+        -h|--help)  sed -n '5,48p' "$0"; exit 0 ;;
         *)          fail "Unknown option: $1" ;;
     esac
 done
@@ -101,9 +108,59 @@ fi
 say "LAN interface: $INFRA"
 
 # ----------------------------------------------------------------------------
-# The radio, by its /dev/serial/by-id path, which survives a USB replug.
+# The radio. RADIO_URL is what otbr-agent is given; RADIO_SHOWN names it in
+# messages.
 # ----------------------------------------------------------------------------
+RADIO_URL=""
+RADIO_SHOWN=""
+
+# The radio already named in the defaults file, as its whole URL, into
+# RADIO_URL. Kept exactly as written: a network radio's URL carries the bridge's
+# arguments, and a hand-built server's may carry options this script never
+# writes. Nothing named leaves RADIO_URL empty; more than one is refused.
+read_kept_radio() {
+    [ -r "$DEFAULTS" ] || return 0
+    local opts word words found=()
+    opts=$(grep -E '^[[:space:]]*OTBR_AGENT_OPTS=' "$DEFAULTS" | tail -n 1 || true)
+    opts=${opts#*OTBR_AGENT_OPTS=}
+    opts=${opts%"${opts##*[![:space:]]}"}
+    opts=${opts#[\"\']}
+    opts=${opts%[\"\']}
+    # read -a splits on spaces without expanding a glob in the options.
+    read -r -a words <<< "$opts"
+    for word in "${words[@]}"; do
+        case "$word" in spinel+*://*) found+=("$word") ;; esac
+    done
+    case ${#found[@]} in
+        0) ;;
+        1) RADIO_URL="${found[0]}" ;;
+        *) printf '  %s\n' "${found[@]}" >&2
+           fail "$DEFAULTS names more than one radio. Choose one with --radio PATH." ;;
+    esac
+    case "$RADIO_URL" in
+        *'"'*|*\\*) fail "The radio named in $DEFAULTS cannot be read: $RADIO_URL. Choose one with --radio PATH." ;;
+    esac
+}
+
 if [ -z "$RADIO" ]; then
+    read_kept_radio
+fi
+
+if [ -n "$RADIO_URL" ]; then
+    [ "$BAUD_GIVEN" -eq 0 ] || fail "--baud changes the speed of a radio given with --radio. To change this radio's speed, name it too: --radio PATH --baud N"
+    # The part after the scheme and before the query: a device for a USB
+    # radio, the program it runs for a bridged one.
+    kept_path=${RADIO_URL#*://}
+    kept_path=${kept_path%%\?*}
+    RADIO_SHOWN="$kept_path"
+    say "Radio: keeping the one already set, $RADIO_URL"
+    # Not a failure: a bridged radio's device can exist only while its bridge
+    # runs, and starting the border router below is what decides.
+    [ -e "$kept_path" ] || say "WARNING: $kept_path is not there right now. The border router is started on it anyway."
+fi
+
+# Otherwise a USB radio, by its /dev/serial/by-id path, which survives a replug.
+if [ -z "$RADIO_URL" ] && [ -z "$RADIO" ]; then
     RADIOS=()
     if [ -d /dev/serial/by-id ]; then
         for dev in /dev/serial/by-id/*; do [ -e "$dev" ] && RADIOS+=("$dev"); done
@@ -122,6 +179,8 @@ if [ -n "$RADIO" ]; then
         *) say "WARNING: $RADIO can change name when USB devices are replugged; its /dev/serial/by-id path cannot." ;;
     esac
     say "Radio: $RADIO at $BAUD baud"
+    RADIO_URL="spinel+hdlc+uart://$RADIO?uart-baudrate=$BAUD"
+    RADIO_SHOWN="$RADIO"
 fi
 
 # ----------------------------------------------------------------------------
@@ -219,7 +278,7 @@ fi
 # No radio, or asked not to start: off, and masked, so the server counts it as
 # not installed rather than as a border router that is down.
 # ----------------------------------------------------------------------------
-if [ -z "$RADIO" ] || [ "$NO_START" -eq 1 ]; then
+if [ -z "$RADIO_URL" ] || [ "$NO_START" -eq 1 ]; then
     systemctl disable --now "$UNIT" >/dev/null 2>&1 || true
     rm -f "/etc/systemd/system/$UNIT"
     systemctl daemon-reload
@@ -234,8 +293,8 @@ fi
 # ----------------------------------------------------------------------------
 render_unit "$UNIT" "$SCRIPT_DIR/.." "" "" ""
 {
-    echo "# Written by $BRAND setup-otbr.sh. Run it again to change the radio."
-    echo "OTBR_AGENT_OPTS=\"-I wpan0 -B $INFRA spinel+hdlc+uart://$RADIO?uart-baudrate=$BAUD trel://$INFRA\""
+    echo "# Written by $BRAND setup-otbr.sh. Run it again with --radio to change the radio."
+    echo "OTBR_AGENT_OPTS=\"-I wpan0 -B $INFRA $RADIO_URL trel://$INFRA\""
     echo "OTBR_NO_AUTO_ATTACH=0"
 } > "$DEFAULTS"
 systemctl daemon-reload
@@ -256,7 +315,7 @@ if [ "$up" -eq 0 ]; then
     rm -f "/etc/systemd/system/$UNIT"
     systemctl daemon-reload
     systemctl mask "$UNIT" >/dev/null
-    fail "The border router could not reach the radio at $RADIO (log above). It is left off. Check that the radio runs OpenThread RCP firmware, and its speed (--baud)."
+    fail "The border router could not reach the radio at $RADIO_SHOWN (log above). It is left off. Check that the radio runs OpenThread RCP firmware, and its speed (--baud)."
 fi
 
 # Which network it runs, if any, by name only. The dataset holds the network
