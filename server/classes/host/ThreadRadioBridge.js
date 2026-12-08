@@ -17,10 +17,19 @@
 //            takes a connection, so a missing radio leaves the unit waiting in
 //            `activating` instead of relaunched every few seconds (D4; a
 //            one-minute power cut on pi3 cost 10 restarts, 2026-12-07).
+//            With no radio options it reads the radio from
+//            /etc/default/otbr-agent, so the unit's drop-in is two fixed lines
+//            that cannot disagree with the radio URL (D8). A file naming no
+//            network radio returns at once: this must never be what keeps a
+//            border router down.
+//   --probe  the radio chooser's check before a radio is chosen (D6): connects,
+//            asks the radio its firmware version in Spinel, and prints the
+//            answer. A radio that does not answer is not a Thread radio.
 //   --find   looks the radio up and prints what it found. Connects to nothing.
 //
-// Arguments: --slug=S (required), --serial=N and/or --mac=M (repeatable), and
-// optionally --port=P, --service=_type._tcp, --key=K, --addr=A (an address
+// Arguments: --slug=S (required; the launcher gives it), and the radio's
+// options, checked by ThreadRadio.js: --serial=N and/or --mac=M (repeatable),
+// and optionally --port=P, --service=_type._tcp, --key=K, --addr=A (an address
 // hint), --name=N (percent-encoded, for people).
 //
 // ★★ THE RADIO IS FOUND BY WHAT IT IS, NEVER BY WHERE IT IS (D1, D3). First
@@ -42,20 +51,14 @@
 // and ends this; no keepalive tuning is needed and nothing here judges whether
 // the link is alive (spec §2.3, proven on pi3 2026-12-07).
 //
-// Runs as root from a root-owned copy of this directory (with Mdns.js), so it
-// imports node built-ins and ./Mdns.js only.
+// Runs as root from a root-owned copy of this directory (deploy/_lib.sh
+// ensure_thread_radio), so it imports node built-ins and its neighbours only.
 // ============================================================================
 
 import fs              from 'node:fs';
 import net             from 'node:net';
-import { spawn }       from 'node:child_process';
 import { browse, txtText } from './Mdns.js';
-
-// Home Assistant's discovery type for network coordinators, and the TXT key
-// its rule says is unique per device. Both DATA: another maker is a new pair
-// of arguments, never new code (D10).
-const _SERVICE_DEFAULT = '_zigbee-coordinator._tcp.local';
-const _KEY_DEFAULT     = 'serial_number';
+import { OTBR_DEFAULTS, readRadioOptions, findRadioUrl, parseRadioUrl, journal } from './ThreadRadio.js';
 
 const _CONNECT_MS = 5000;
 // ★★ A RADIO ALREADY IN USE ACCEPTS, THEN HANGS UP. pi3's Dongle-M takes the TCP
@@ -72,26 +75,44 @@ const _CLOSE_WAIT_MS = 2000;
 // starts otbr-agent within a moment of --wait returning.
 const _WAITED_FRESH_MS = 30_000;
 
+// How long --probe waits for the radio to answer its version question. An RCP
+// answers in milliseconds; this covers a slow Wi-Fi round trip many times over.
+const _PROBE_MS = 3000;
+
 const _ARP_COMPLETE = 0x2;
+
+// Spinel over HDLC-lite (see "asking the radio what it is" below).
+const _HDLC_FLAG    = 0x7e;
+const _HDLC_ESCAPE  = 0x7d;
+const _HDLC_ESCAPED = new Set([0x7e, 0x7d, 0x11, 0x13, 0xf8]);
+
+const _SPINEL_TID          = 1;      // our transaction id; the radio echoes it
+const _SPINEL_HEADER       = 0x80 | _SPINEL_TID;   // a frame to interface 0
+const _SPINEL_VALUE_GET    = 2;
+const _SPINEL_VALUE_IS     = 6;
+const _SPINEL_NCP_VERSION  = 2;
 
 // What happened, for the border router's health to name the cause (D7).
 const _OUTCOME = {
-    FOUND:     'found',
-    NOT_FOUND: 'not_found',
-    WRONG_MAC: 'wrong_mac',
-    REFUSED:   'refused',
-    LOST:      'lost',
+    FOUND:      'found',
+    NOT_FOUND:  'not_found',
+    WRONG_MAC:  'wrong_mac',
+    REFUSED:    'refused',
+    NOT_THREAD: 'not_thread',
+    LOST:       'lost',
 };
 
-const _Args = _readArgs(process.argv.slice(2));
+const _Args  = _readArgs(process.argv.slice(2));
+const _Radio = _Args.Radio;
 let _report_fault = null;   // a report that cannot be written is said once, not every --wait retry
 
 process.on('uncaughtException',  err => _fatal(err));
 process.on('unhandledRejection', err => _fatal(err));
 
-if (_Args.mode === 'find')      await _find();
-else if (_Args.mode === 'wait') await _wait();
-else                           await _bridge();
+if (_Args.mode === 'find')       await _find();
+else if (_Args.mode === 'probe') await _probe();
+else if (_Args.mode === 'wait')  await _wait();
+else                            await _bridge();
 
 // ── modes ───────────────────────────────────────────────────────────────────
 
@@ -156,7 +177,16 @@ async function _wait() {
 
 async function _find() {
     const Candidates_ = await _candidates();
-    process.stdout.write(JSON.stringify({ name: _Args.name, serial: _Args.serial, candidates: Candidates_ }, null, 2) + '\n');
+    process.stdout.write(JSON.stringify({ name: _Radio.name, serial: _Radio.serial, candidates: Candidates_ }, null, 2) + '\n');
+}
+
+// One line of JSON on stdout: the outcome, the firmware when found, and the
+// outcome in words. Exits 0 only for a Thread radio that answered.
+async function _probe() {
+    const Reached = await _reach();
+    const Outcome = Reached.Socket ? await _askVersion(Reached) : Reached;
+    process.stdout.write(JSON.stringify({ ...Outcome, message: `${_label()}: ${_say(Outcome)}` }) + '\n');
+    process.exit(Outcome.outcome === _OUTCOME.FOUND ? 0 : 1);
 }
 
 // ── finding and connecting ──────────────────────────────────────────────────
@@ -180,19 +210,19 @@ async function _candidates() {
     };
 
     const Waited = _Args.mode === 'bridge' ? _justWaited() : null;
-    if (Waited) add(Waited.address, Waited.port, 'wait', _Args.macs.length > 0);
+    if (Waited) add(Waited.address, Waited.port, 'wait', _Radio.macs.length > 0);
 
-    if (_Args.serial) {
-        const isRadio = Heard => txtText(Heard.Txt, _Args.key) === _Args.serial;
-        const Heard_  = await browse(_Args.service, err => _note(`mDNS browse failed: ${err.message}`),
-            Heard => isRadio(Heard) && Boolean(Heard.port ?? _Args.port));
+    if (_Radio.serial) {
+        const isRadio = Heard => txtText(Heard.Txt, _Radio.key) === _Radio.serial;
+        const Heard_  = await browse(_Radio.service, err => _note(`mDNS browse failed: ${err.message}`),
+            Heard => isRadio(Heard) && Boolean(Heard.port ?? _Radio.port));
         const Match   = Heard_.find(isRadio);
-        if (Match) add(Match.address, Match.port ?? _Args.port, 'serial', false);
+        if (Match) add(Match.address, Match.port ?? _Radio.port, 'serial', false);
     }
-    if (_Args.macs.length > 0) {
-        for (const [address, mac] of _neighbours()) if (_Args.macs.includes(mac)) add(address, _Args.port, 'mac', true);
-        add(_lastAddress(), _Args.port, 'last', true);
-        add(_Args.addr, _Args.port, 'hint', true);
+    if (_Radio.macs.length > 0) {
+        for (const [address, mac] of _neighbours()) if (_Radio.macs.includes(mac)) add(address, _Radio.port, 'mac', true);
+        add(_lastAddress(), _Radio.port, 'last', true);
+        add(_Radio.addr, _Radio.port, 'hint', true);
     }
     return Found_;
 }
@@ -213,7 +243,7 @@ async function _reach() {
             continue;
         }
         const mac = _neighbours().get(Candidate.address) ?? null;
-        if (Candidate.verify && !_Args.macs.includes(mac)) {
+        if (Candidate.verify && !_Radio.macs.includes(mac)) {
             Socket.destroy();
             Why = { outcome: _OUTCOME.WRONG_MAC, address: Candidate.address, port: Candidate.port, mac,
                     detail: mac ? `${mac} answers there` : 'not on this network segment, so it cannot be checked' };
@@ -251,18 +281,27 @@ function _settle(Reached) {
             Socket.destroy();
             resolve({ outcome: _OUTCOME.REFUSED, ...At, detail });
         };
-        const timer = setTimeout(() => {
+        const timer = setTimeout(async () => {
             settled = true;
-            Socket.removeAllListeners();
-            Socket.on('error', () => {});
-            const closed = setTimeout(() => { Socket.destroy(); resolve({ outcome: _OUTCOME.FOUND, ...At }); }, _CLOSE_WAIT_MS);
-            Socket.once('close', () => { clearTimeout(closed); resolve({ outcome: _OUTCOME.FOUND, ...At }); });
-            Socket.end();
+            await _closeCleanly(Socket);
+            resolve({ outcome: _OUTCOME.FOUND, ...At });
         }, _SETTLED_MS);
         Socket.on('error', err => refused(err.code ?? err.message));
         Socket.on('end',   () => refused('the radio closed the connection'));
         Socket.on('close', () => refused('the connection closed'));
         Socket.resume();   // anything the radio sends is not ours to read
+    });
+}
+
+// Ends a connection the way a client that is done does, and waits for the
+// radio to finish closing it, so the radio is free for whoever connects next.
+function _closeCleanly(Socket) {
+    return new Promise(resolve => {
+        Socket.removeAllListeners();
+        Socket.on('error', () => {});
+        const closed = setTimeout(() => { Socket.destroy(); resolve(); }, _CLOSE_WAIT_MS);
+        Socket.once('close', () => { clearTimeout(closed); resolve(); });
+        Socket.end();
     });
 }
 
@@ -278,19 +317,108 @@ function _neighbours() {
     return NEIGHBOURS;
 }
 
+// ── asking the radio what it is (D6, spec §5) ───────────────────────────────
+// Spinel over HDLC-lite, the protocol otbr-agent itself speaks to an RCP. One
+// question, PROP_VALUE_GET NCP_VERSION; an OpenThread radio answers with its
+// firmware ("SL-OPENTHREAD/2.4.5…"), and anything else (a Zigbee firmware, a
+// web server) does not answer it at all. Its constants are at the top: everything here runs
+// from the top-level await above them.
+
+function _askVersion(Reached) {
+    const { Socket } = Reached;
+    const At = { address: Reached.address, port: Reached.port, mac: Reached.mac };
+    const started = Date.now();
+    return new Promise(resolve => {
+        let done = false;
+        const finish = async (Outcome, clean) => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            if (clean) await _closeCleanly(Socket); else Socket.destroy();
+            resolve({ ...At, ...Outcome });
+        };
+        const ended = detail => finish(Date.now() - started < _SETTLED_MS
+            ? { outcome: _OUTCOME.REFUSED, detail }
+            : { outcome: _OUTCOME.NOT_THREAD, detail: `it closed the connection without answering (${detail})` }, false);
+        const timer = setTimeout(() => finish({ outcome: _OUTCOME.NOT_THREAD,
+            detail: `no answer to a Thread radio's version question in ${_PROBE_MS / 1000} seconds` }, true), _PROBE_MS);
+
+        Socket.on('data', _hdlcReader(Payload => {
+            if (Payload.length < 4 || Payload[0] !== _SPINEL_HEADER) return;
+            if (Payload[1] !== _SPINEL_VALUE_IS || Payload[2] !== _SPINEL_NCP_VERSION) return;
+            const Text = Payload.subarray(3);
+            const end  = Text.indexOf(0);
+            const firmware = Text.toString('utf8', 0, end < 0 ? Text.length : end).replace(/[^\x20-\x7e]/g, '').slice(0, 120);
+            finish({ outcome: _OUTCOME.FOUND, firmware }, true);
+        }));
+        Socket.on('error', err => ended(err.code ?? err.message));
+        Socket.on('end',   () => ended('the radio closed the connection'));
+        Socket.on('close', () => ended('the connection closed'));
+        Socket.write(_hdlcFrame(Buffer.from([_SPINEL_HEADER, _SPINEL_VALUE_GET, _SPINEL_NCP_VERSION])));
+    });
+}
+
+// A payload as one HDLC-lite frame: the payload and its FCS, escaped, between
+// flags.
+function _hdlcFrame(Payload) {
+    const fcs   = _fcs16(Payload);
+    const Body  = Buffer.concat([Payload, Buffer.from([fcs & 0xff, fcs >> 8])]);
+    const Out_  = [_HDLC_FLAG];
+    for (const byte of Body) {
+        if (_HDLC_ESCAPED.has(byte)) Out_.push(_HDLC_ESCAPE, byte ^ 0x20);
+        else Out_.push(byte);
+    }
+    Out_.push(_HDLC_FLAG);
+    return Buffer.from(Out_);
+}
+
+// Bytes in, onFrame(payload) out for every frame whose FCS checks.
+function _hdlcReader(onFrame) {
+    let Frame_ = [], escaped = false;
+    return Chunk => {
+        for (const byte of Chunk) {
+            if (byte === _HDLC_FLAG) {
+                if (Frame_.length > 2) {
+                    const Body    = Buffer.from(Frame_);
+                    const Payload = Body.subarray(0, -2);
+                    if (_fcs16(Payload) === Body.readUInt16LE(Body.length - 2)) onFrame(Payload);
+                }
+                Frame_ = [];
+                escaped = false;
+            } else if (byte === _HDLC_ESCAPE) {
+                escaped = true;
+            } else {
+                Frame_.push(escaped ? byte ^ 0x20 : byte);
+                escaped = false;
+            }
+        }
+    };
+}
+
+// HDLC's FCS-16 (CRC-16/X-25): reflected 0x1021, from 0xffff, inverted.
+function _fcs16(Bytes) {
+    let fcs = 0xffff;
+    for (const byte of Bytes) {
+        fcs ^= byte;
+        for (let bit = 0; bit < 8; bit++) fcs = fcs & 1 ? (fcs >>> 1) ^ 0x8408 : fcs >>> 1;
+    }
+    return fcs ^ 0xffff;
+}
+
 // ── what it says, and where ─────────────────────────────────────────────────
 
 function _label() {
-    return _Args.name ?? (_Args.serial ? `radio ${_Args.serial}` : `radio ${_Args.macs[0]}`);
+    return _Radio.name ?? (_Radio.serial ? `radio ${_Radio.serial}` : `radio ${_Radio.macs[0]}`);
 }
 
 function _say(Outcome) {
     const at = Outcome.address ? ` (${Outcome.address}${Outcome.port ? `:${Outcome.port}` : ''})` : '';
     switch (Outcome.outcome) {
-        case _OUTCOME.FOUND:     return `found${at}`;
+        case _OUTCOME.FOUND:     return `found${at}${Outcome.firmware ? `, firmware ${Outcome.firmware}` : ''}`;
         case _OUTCOME.NOT_FOUND: return `not on the network${at}: ${Outcome.detail}`;
         case _OUTCOME.WRONG_MAC: return `something else answers at its last address${at}: ${Outcome.detail}`;
         case _OUTCOME.REFUSED:   return `refused the connection${at}: another program or server is using it, or it still holds an old connection`;
+        case _OUTCOME.NOT_THREAD: return `does not answer as a Thread radio${at}: ${Outcome.detail}`;
         case _OUTCOME.LOST:      return `connection lost${at}: ${Outcome.detail}`;
         default:                return Outcome.outcome;
     }
@@ -299,17 +427,17 @@ function _say(Outcome) {
 /**
  * The outcome, for the server to read (D7): /run/<slug>/thread-radio.json,
  * root-written, world-readable, replaced whole. A reason, never the verdict:
- * the server's verdict stays systemd's. Not written by --find.
+ * the server's verdict stays systemd's. Written by the bridge and --wait only.
  */
 function _report(Outcome) {
-    if (_Args.mode === 'find') return;
+    if (_Args.mode !== 'bridge' && _Args.mode !== 'wait') return;
     const dir  = `/run/${_Args.slug}`;
     const file = `${dir}/thread-radio.json`;
     const Body = {
         outcome: Outcome.outcome,
         mode:    _Args.mode,
-        name:    _Args.name,
-        serial:  _Args.serial,
+        name:    _Radio.name,
+        serial:  _Radio.serial,
         address: Outcome.address ?? null,
         port:    Outcome.port ?? null,
         mac:     Outcome.mac ?? null,
@@ -332,9 +460,9 @@ function _justWaited() {
     try {
         const Status = JSON.parse(fs.readFileSync(`/run/${_Args.slug}/thread-radio.json`, 'utf8'));
         const fresh  = Date.now() - Date.parse(Status.at) < _WAITED_FRESH_MS;
-        const ours   = Status.serial === _Args.serial;
+        const ours   = Status.serial === _Radio.serial;
         return Status.mode === 'wait' && Status.outcome === _OUTCOME.FOUND && fresh && ours && net.isIPv4(Status.address)
-            ? { address: Status.address, port: Status.port ?? _Args.port }
+            ? { address: Status.address, port: Status.port ?? _Radio.port }
             : null;
     } catch {
         return null;
@@ -358,17 +486,16 @@ function _lastAddress() {
 
 function _remember(address) {
     if (!address || address === _lastAddress()) return;
-    try { fs.writeFileSync(_addressFile(), `${address}\n`, { mode: 0o644 }); }
+    try {
+        fs.mkdirSync(`/var/lib/${_Args.slug}`, { recursive: true, mode: 0o755 });
+        fs.writeFileSync(_addressFile(), `${address}\n`, { mode: 0o644 });
+    }
     catch (err) { _note(`Could not keep the radio's address: ${err.message}`); }
 }
 
 /** One line to the journal. Never the console: in bridge mode that is the radio. */
 function _note(message) {
-    try {
-        spawn('logger', ['-t', `${_Args?.slug ?? 'thread-radio'}-thread-radio-bridge`, '--', message], { stdio: 'ignore' })
-            .on('error', () => {})
-            .unref();
-    } catch { /* nowhere left to say it */ }
+    journal(`${_Args.slug}-thread-radio-bridge`, message);
 }
 
 function _fatal(err) {
@@ -379,69 +506,58 @@ function _fatal(err) {
 // ── arguments ───────────────────────────────────────────────────────────────
 
 /**
- * Validated strictly: they come from /etc/default/otbr-agent through
- * otbr-agent's forkpty-arg list, which passes them raw (split on `&`, never
- * decoded), and the program runs as root.
+ * The mode, the slug and the radio. The radio's options are checked by
+ * ThreadRadio.js (strictly: they come from /etc/default/otbr-agent through
+ * otbr-agent's forkpty-arg list, which passes them raw, and this runs as root).
  */
 function _readArgs(Argv_) {
-    const A = { mode: 'bridge', slug: null, serial: null, macs: [], port: null,
-                service: _SERVICE_DEFAULT, key: _KEY_DEFAULT, addr: null, name: null };
-    const bad = what => { _noteEarly(`Refused: ${what}`); process.exit(2); };
-
+    const A = { mode: 'bridge', slug: null, Radio: null };
+    const Options_ = [];
     for (const arg of Argv_) {
-        if (arg === '--wait') { A.mode = 'wait'; continue; }
-        if (arg === '--find') { A.mode = 'find'; continue; }
-        const Match = /^--([a-z]+)=(.*)$/.exec(arg);
-        if (!Match) bad(`unknown argument ${JSON.stringify(arg)}`);
-        const [, option, value] = Match;
-        switch (option) {
-            case 'slug':
-                if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(value)) bad('--slug');
-                A.slug = value; break;
-            case 'serial':
-                if (!/^[A-Za-z0-9._:-]{1,64}$/.test(value)) bad('--serial');
-                A.serial = value; break;
-            case 'mac': {
-                const mac = value.toLowerCase();
-                if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(mac)) bad('--mac');
-                if (!A.macs.includes(mac)) A.macs.push(mac);
-                break;
-            }
-            case 'port': {
-                const port = Number(value);
-                if (!Number.isInteger(port) || port < 1 || port > 65535) bad('--port');
-                A.port = port; break;
-            }
-            case 'service': {
-                const service = value.endsWith('.local') ? value : `${value}.local`;
-                if (!/^_[A-Za-z0-9-]{1,63}\._(tcp|udp)\.local$/.test(service)) bad('--service');
-                A.service = service; break;
-            }
-            case 'key':
-                if (!/^[A-Za-z0-9_.-]{1,32}$/.test(value)) bad('--key');
-                A.key = value; break;
-            case 'addr':
-                if (!net.isIPv4(value)) bad('--addr');
-                A.addr = value; break;
-            case 'name': {
-                let name;
-                try { name = decodeURIComponent(value); } catch { bad('--name'); }
-                if (!/^[\x20-\x7e]{1,64}$/.test(name)) bad('--name');
-                A.name = name; break;
-            }
-            default:
-                bad(`unknown option --${option}`);
+        if (arg === '--wait')  { A.mode = 'wait';  continue; }
+        if (arg === '--find')  { A.mode = 'find';  continue; }
+        if (arg === '--probe') { A.mode = 'probe'; continue; }
+        if (arg.startsWith('--slug=')) {
+            A.slug = arg.slice('--slug='.length);
+            if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(A.slug)) _refuse('--slug');
+            continue;
         }
+        Options_.push(arg);
     }
-    if (!A.slug) bad('--slug is required');
-    if (!A.serial && A.macs.length === 0) bad('--serial or --mac is required: the radio is found by what it is');
-    if (!A.serial && !A.port) bad('--port is required when the radio is found by MAC alone');
+    if (!A.slug) _refuse('--slug is required');
+
+    if (A.mode === 'wait' && Options_.length === 0) {
+        A.Radio = _radioFromDefaults(A.slug);
+        return A;
+    }
+    try { A.Radio = readRadioOptions(Options_); }
+    catch (err) { _refuse(err.message); }
+    if (A.Radio.kind !== 'network') _refuse('the bridge carries a network radio, not a USB one');
     return A;
 }
 
-// Before _Args exists, _note cannot name the tag; this one can.
-function _noteEarly(message) {
+// --wait as the unit's ExecStartPre: the radio the defaults file names. Any
+// other answer returns at once, so the border router starts as it would
+// without the drop-in.
+function _radioFromDefaults(slug) {
+    const tag = `${slug}-thread-radio-bridge`;
+    let Radio = null;
     try {
-        spawn('logger', ['-t', 'thread-radio-bridge', '--', message], { stdio: 'ignore' }).on('error', () => {}).unref();
-    } catch { /* nowhere left to say it */ }
+        const url = findRadioUrl(fs.readFileSync(OTBR_DEFAULTS, 'utf8'));
+        Radio = url ? parseRadioUrl(url) : null;
+    } catch (err) {
+        journal(tag, `--wait: ${err.message}, so there is nothing to wait for`);
+        process.exit(0);
+    }
+    if (Radio?.kind !== 'network') {
+        journal(tag, `--wait: ${OTBR_DEFAULTS} names no network radio, so there is nothing to wait for`);
+        process.exit(0);
+    }
+    return Radio;
+}
+
+// Before the slug is known, the tag cannot carry it.
+function _refuse(what) {
+    journal('thread-radio-bridge', `Refused: ${what}`);
+    process.exit(2);
 }

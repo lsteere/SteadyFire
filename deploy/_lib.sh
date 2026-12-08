@@ -46,7 +46,11 @@ render_unit() {
 # ★ ONE FILE, listing every command this server may run as root.
 #
 # Deliberately NOT a blanket rule. Each entry names an absolute path and its
-# full argument list, so this grants precisely: reboot, power off, starting the OS update unit. It cannot start any other unit, edit a unit, or run systemctl
+# full argument list, so this grants precisely: reboot, power off, starting the OS update unit.
+# The one entry with any arguments is the Thread radio chooser, a root-owned
+# program that checks its own (ensure_thread_radio); it is listed even where
+# it is not installed, and /usr/local/sbin is root's, so nobody else can put
+# it there. It cannot start any other unit, edit a unit, or run systemctl
 # with any other verb. No wildcard: in sudoers a `*` matches spaces too, so it
 # would allow any arguments where it stands. The WiFi entries name the adapters
 # this machine has now; one plugged in later waits for the next update, which
@@ -95,8 +99,10 @@ install_sudoers() {
 #   Host.listWifiNetworks()     — Matter -> Wi-Fi Credentials: scan for networks
 #   Host.unblockBluetooth()     — Server Config -> Bluetooth -> Turn on
 #   Host.startOsUpdate()        — System Settings -> Operating System Updates
+#   $SLUG-thread-radio          — Matter -> Thread -> Radio (any arguments: it
+#                                 checks its own, and is root-owned)
 # (Bootable backups have their OWN file, written by setup-backup.sh.)
-$user ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/systemctl --no-block start $SLUG-os-update.service, /usr/bin/nmcli device wifi list --rescan yes, /usr/sbin/rfkill unblock bluetooth$wifi
+$user ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/systemctl --no-block start $SLUG-os-update.service, /usr/bin/nmcli device wifi list --rescan yes, /usr/sbin/rfkill unblock bluetooth, $THREAD_RADIO_BIN$wifi
 EOF
 
     if ! visudo -cqf "$tmp" 2>/dev/null; then
@@ -108,7 +114,7 @@ EOF
 
     install -m 0440 -o root -g root "$tmp" "$dest"
     rm -f "$tmp"
-    say "Installed $dest (reboot, poweroff, start OS updates, reconnect, restart and scan WiFi, unblock Bluetooth)."
+    say "Installed $dest (reboot, poweroff, start OS updates, reconnect, restart and scan WiFi, unblock Bluetooth, choose the Thread radio)."
 }
 
 # ----------------------------------------------------------------------------
@@ -509,6 +515,119 @@ ensure_os_updates() {
 }
 
 # ----------------------------------------------------------------------------
+# ensure_thread_radio <release-dir> — what lets the app choose the Thread radio
+# (design/Network_Radio_Design.md D2, D5, D12)
+#
+#   /usr/local/lib/$SLUG/thread-radio/          root-owned copies of the four
+#       ThreadRadioBridge.js ThreadRadioChooser.js ThreadRadio.js Mdns.js
+#       package.json                            ("type": "module")
+#   /usr/local/sbin/$SLUG-thread-radio-bridge   otbr-agent's child for a network
+#                                               radio, and its --wait
+#   /usr/local/sbin/$SLUG-thread-radio          the chooser the server runs
+#                                               through sudo
+#
+# On every install and update, so choosing a radio never needs setup-otbr.sh
+# re-run (that would rebuild the border router). Installs only; nothing here
+# changes which radio is in use. A border router already running on its bridge
+# keeps the code it started with until its next restart.
+#
+# ★★ ONLY WITH A NODE ROOT CAN TRUST. Both launchers run node as root, so a
+# node anyone else can replace would make them root: on a box whose node is
+# under a person's home (nvm), the chooser would hand root to that account.
+# The node used must be owned by root, with no group or other write, and so
+# must every directory above it. Without one nothing is installed and the app
+# cannot choose a network radio here; a USB radio is unaffected.
+# ★ The launchers clear the environment (NODE_OPTIONS could load any code) and
+# run the node by its resolved path. The bridge's stderr is otbr-agent's pty,
+# so its launcher sends it to /dev/null before node starts.
+# ★ Root-owned under /usr/local, never run from the release directory — the
+# backup tools' rule (see install_backup_tools).
+# ⚠ Not under --no-systemd: it belongs to whatever install owns this MACHINE.
+# ----------------------------------------------------------------------------
+THREAD_RADIO_BIN="/usr/local/sbin/$SLUG-thread-radio"
+THREAD_RADIO_FILES="ThreadRadioBridge.js ThreadRadioChooser.js ThreadRadio.js Mdns.js"
+
+# A file root alone can change: root's, not group- or other-writable, and the
+# same for every directory up to /. Its resolved path on stdout.
+_root_trusted() {
+    local p mode
+    p=$(readlink -f "$1" 2>/dev/null) || return 1
+    [ -f "$p" ] || return 1
+    echo "$p"
+    while :; do
+        [ "$(stat -c %u "$p")" = 0 ] || return 1
+        mode=$(stat -c %a "$p")
+        (( (8#$mode & 8#022) == 0 )) || return 1
+        [ "$p" = / ] && return 0
+        p=$(dirname "$p")
+    done
+}
+
+ensure_thread_radio() {
+    local release_dir="$1"
+    [ "${NO_SYSTEMD:-0}" -eq 0 ] || return 0
+    [ "$(id -u)" -eq 0 ] || { say "Not root — the Thread radio chooser not installed."; return 0; }
+
+    local src="$release_dir/server/classes/host" f
+    for f in $THREAD_RADIO_FILES; do
+        [ -f "$src/$f" ] || { say "WARNING: $src/$f is missing from this release — the Thread radio cannot be chosen in the app."; return 0; }
+    done
+
+    # The server's own node first, then the system's.
+    local node="" candidate
+    for candidate in \
+        "$(awk '/^ExecStart=/ {sub(/^ExecStart=/, ""); print $1; exit}' /etc/systemd/system/$SLUG-server.service 2>/dev/null)" \
+        "$(command -v node 2>/dev/null)" /usr/bin/node /usr/local/bin/node; do
+        [ -n "$candidate" ] || continue
+        node=$(_root_trusted "$candidate") && break
+        node=""
+    done
+    if [ -z "$node" ]; then
+        say "No Node.js here that only root can change, so the Thread radio cannot be chosen in the app (a USB radio still works)."
+        return 0
+    fi
+
+    local lib="/usr/local/lib/$SLUG/thread-radio"
+    local bridge="/usr/local/sbin/$SLUG-thread-radio-bridge"
+    local tmp changed=0
+    install -d -m 0755 -o root -g root "/usr/local/lib/$SLUG" "$lib"
+    tmp=$(mktemp)
+
+    for f in $THREAD_RADIO_FILES; do
+        if ! cmp -s "$src/$f" "$lib/$f"; then
+            install -m 0644 -o root -g root "$src/$f" "$lib/$f"; changed=1
+        fi
+    done
+    for f in "$lib"/*; do
+        case " $THREAD_RADIO_FILES package.json " in *" ${f##*/} "*) ;; *) rm -rf "$f"; changed=1 ;; esac
+    done
+    printf '{ "type": "module" }\n' > "$tmp"
+    if ! cmp -s "$tmp" "$lib/package.json"; then
+        install -m 0644 -o root -g root "$tmp" "$lib/package.json"; changed=1
+    fi
+
+    printf '%s\n' '#!/bin/sh' \
+        "# Installed by $BRAND. Do not edit by hand — reinstalling overwrites it." \
+        "# otbr-agent's child for a network Thread radio. stderr is otbr-agent's pty." \
+        "exec /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin $node $lib/ThreadRadioBridge.js --slug=$SLUG \"\$@\" 2>/dev/null" > "$tmp"
+    if ! cmp -s "$tmp" "$bridge"; then
+        install -m 0755 -o root -g root "$tmp" "$bridge"; changed=1
+    fi
+
+    printf '%s\n' '#!/bin/sh' \
+        "# Installed by $BRAND. Do not edit by hand — reinstalling overwrites it." \
+        "# Chooses the Thread radio (the app's Thread card, through sudo)." \
+        "exec /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin $node $lib/ThreadRadioChooser.js --slug=$SLUG \"\$@\"" > "$tmp"
+    if ! cmp -s "$tmp" "$THREAD_RADIO_BIN"; then
+        install -m 0755 -o root -g root "$tmp" "$THREAD_RADIO_BIN"; changed=1
+    fi
+    rm -f "$tmp"
+
+    [ "$changed" -eq 1 ] && say "Installed $SLUG-thread-radio (the Thread radio is chosen in the app), on $node."
+    return 0
+}
+
+# ----------------------------------------------------------------------------
 # ensure_persistent_journal — keep the system journal across a reboot
 #
 # Raspberry Pi OS ships /usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf
@@ -624,6 +743,7 @@ converge_host() {
         ensure_lan_ipv6
         ensure_wifi_reconnect "$release_dir"
         ensure_os_updates "$release_dir"
+        ensure_thread_radio "$release_dir"
         ensure_persistent_journal
         remove_matterjs_server
     fi
