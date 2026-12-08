@@ -29,7 +29,7 @@
 #                  (default 460800: the SONOFF Dongle Lite MG21, and OTBR's
 #                  own default)
 #   --infra IF     the LAN interface (default: the one with the default route)
-#   --no-start     install, but leave the border router off (masked)
+#   --no-start     install, but leave the border router off
 #
 # Running it again rebuilds only when the pinned commit has changed. The unit
 # is rewritten every time. ★ The radio is KEPT: /etc/default/otbr-agent is the
@@ -37,6 +37,11 @@
 # the radio named there, exactly as written, whatever kind it is. --radio
 # changes it. A USB radio is looked for only when none is named, so running it
 # again is also how to start the border router once a radio is plugged in.
+# ★ OFF IS DISABLED, never masked: with no radio, with --no-start, or when the
+# radio does not answer, the border router is installed, disabled and stopped,
+# which the server reads as not in use here rather than as down. With no radio
+# the options line names none, which is how "none" is written (D14). The app's
+# Thread card chooses the radio (the $SLUG-thread-radio chooser this installs).
 #
 # ⚠ OTBR's bootstrap installs bind9 and rsyslog. Neither is needed: OpenThread
 # forwards Thread devices' DNS to this machine's own resolver, the journal
@@ -72,7 +77,7 @@ while [ $# -gt 0 ]; do
         --baud)     BAUD="$2";   BAUD_GIVEN=1; shift 2 ;;
         --infra)    INFRA="$2";  shift 2 ;;
         --no-start) NO_START=1;  shift ;;
-        -h|--help)  sed -n '5,48p' "$0"; exit 0 ;;
+        -h|--help)  sed -n '5,53p' "$0"; exit 0 ;;
         *)          fail "Unknown option: $1" ;;
     esac
 done
@@ -275,31 +280,43 @@ if ! ip -6 route show default 2>/dev/null | grep -q .; then
 fi
 
 # ----------------------------------------------------------------------------
-# No radio, or asked not to start: off, and masked, so the server counts it as
-# not installed rather than as a border router that is down.
+# The radio programs: the network radio bridge, and the chooser the app's
+# Thread card runs. Every install and update puts them in place too; here as
+# well, so a border router set up from a newer release has them at once.
 # ----------------------------------------------------------------------------
-if [ -z "$RADIO_URL" ] || [ "$NO_START" -eq 1 ]; then
-    systemctl disable --now "$UNIT" >/dev/null 2>&1 || true
-    rm -f "/etc/systemd/system/$UNIT"
-    systemctl daemon-reload
-    systemctl mask "$UNIT" >/dev/null
-    say "Border router installed and left off. Plug in the Thread radio, then run this again:"
-    say "  sudo bash $SCRIPT_DIR/setup-otbr.sh"
-    exit 0
-fi
+ensure_thread_radio "$SCRIPT_DIR/.."
 
 # ----------------------------------------------------------------------------
-# The supervised unit, and the radio it runs on.
+# The supervised unit, and the radio it runs on: with none, the options line
+# names none.
 # ----------------------------------------------------------------------------
 render_unit "$UNIT" "$SCRIPT_DIR/.." "" "" ""
 {
-    echo "# Written by $BRAND setup-otbr.sh. Run it again with --radio to change the radio."
-    echo "OTBR_AGENT_OPTS=\"-I wpan0 -B $INFRA $RADIO_URL trel://$INFRA\""
+    echo "# Written by $BRAND setup-otbr.sh. The radio is chosen in the app's Thread card, or with --radio here."
+    echo "OTBR_AGENT_OPTS=\"-I wpan0 -B $INFRA${RADIO_URL:+ $RADIO_URL} trel://$INFRA\""
     echo "OTBR_NO_AUTO_ATTACH=0"
 } > "$DEFAULTS"
 systemctl daemon-reload
+
+# Off is disabled and stopped (see the top of this file).
+switch_off() { systemctl disable --now "$UNIT" >/dev/null 2>&1 || true; }
+
+if [ -z "$RADIO_URL" ] || [ "$NO_START" -eq 1 ]; then
+    switch_off
+    if [ -z "$RADIO_URL" ]; then
+        say "Border router installed and left off: there is no radio yet. Plug in a USB Thread radio, then run this again:"
+        say "  sudo bash $SCRIPT_DIR/setup-otbr.sh"
+    else
+        say "Border router installed and left off (--no-start), set to $RADIO_SHOWN."
+    fi
+    exit 0
+fi
+
 systemctl enable --quiet "$UNIT"
-systemctl restart "$UNIT"
+# --no-block: a network radio's drop-in has otbr-agent wait until the radio is
+# found, and a restart that waited with it would hang here for as long as the
+# radio is away. The check below decides instead.
+systemctl --no-block restart "$UNIT"
 
 # The REST API answers only once otbr-agent has the radio: it exits if the
 # radio does not answer, and systemd keeps restarting it.
@@ -311,11 +328,8 @@ for _ in $(seq 1 30); do
 done
 if [ "$up" -eq 0 ]; then
     journalctl -u "$UNIT" -n 15 --no-pager >&2 || true
-    systemctl disable --now "$UNIT" >/dev/null 2>&1 || true
-    rm -f "/etc/systemd/system/$UNIT"
-    systemctl daemon-reload
-    systemctl mask "$UNIT" >/dev/null
-    fail "The border router could not reach the radio at $RADIO_SHOWN (log above). It is left off. Check that the radio runs OpenThread RCP firmware, and its speed (--baud)."
+    switch_off
+    fail "The border router could not reach the radio at $RADIO_SHOWN (log above). It is left off, still set to that radio, so running this again tries it again. Check that the radio runs OpenThread RCP firmware, and its speed (--baud)."
 fi
 
 # Which network it runs, if any, by name only. The dataset holds the network

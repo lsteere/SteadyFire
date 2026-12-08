@@ -1485,7 +1485,7 @@ export class MatterAdapter extends ProtocolAdapter {
      *                   selected network
      *   can_start_network  our own border router answers and runs no network
      *   setup_command   how to install a border router here, when none is
-     *                   installed (or it is masked, waiting for a radio); else null
+     *                   installed; else null
      *
      * Border routers are heard fresh (mDNS, ~2 s), not from the last walk: a
      * router just plugged in is what this list is opened to find.
@@ -2326,7 +2326,7 @@ export class MatterAdapter extends ProtocolAdapter {
      */
     async borderRouterHealth() {
         const Own = await this._otbrService();
-        if (Own) {
+        if (Own?.in_use) {
             // ★ ACTIVE IS NOT RUNNING. otbr-agent exits when its radio stops
             // answering, and Restart=always brings it back: a crash loop that
             // reads `active` for ~8 s of every ~11 s cycle. Asked only for
@@ -2445,36 +2445,44 @@ export class MatterAdapter extends ProtocolAdapter {
      *
      * LoadState separates them for free, in the same call that reads the state.
      *
-     * @returns {Promise<{active: boolean, started: number, running_ms: number}|null>}
-     *   active is false for inactive | failed | activating; started is when
-     *   the running process began (monotonic µs, 0 when none runs), which
-     *   changes with EVERY restart, a person's included (_borderRouterStarted);
-     *   running_ms is how long ago that was (0 when none runs). null = no
-     *   border router of our own (no systemctl, or OTBR was never installed);
-     *   borderRouterHealth decides what that means.
+     * ★★ OFF IS DISABLED. A border router installed but DISABLED and not
+     * running is not in use here: no radio yet, a deliberate "none" (D14, the
+     * radio chooser disables it), or a setup that could not reach its radio. It
+     * is read the way no border router is, never as down. A stopped one that is
+     * still enabled IS down: it starts at the next boot, and something stopped
+     * it. Masked, which an older setup-otbr.sh used for the same purpose, still
+     * reads as not in use.
+     *
+     * @returns {Promise<{in_use: false}|{in_use: true, active: boolean, started: number, running_ms: number}|null>}
+     *   null = no border router of our own installed (no systemctl, or OTBR was
+     *   never installed). in_use false = installed and off. Otherwise active is
+     *   false for inactive | failed | activating; started is when the running
+     *   process began (monotonic µs, 0 when none runs), which changes with
+     *   EVERY restart, a person's included (_borderRouterStarted); running_ms
+     *   is how long ago that was (0 when none runs).
      */
     async _otbrService() {
-        let load, active, started;
+        let load, file, active, started;
         try {
             const { stdout } = await execAsync(
-                `systemctl show ${MatterAdapter.OTBR_SERVICE} -p LoadState -p ActiveState -p ExecMainStartTimestampMonotonic`,
+                `systemctl show ${MatterAdapter.OTBR_SERVICE} -p LoadState -p UnitFileState -p ActiveState -p ExecMainStartTimestampMonotonic`,
                 { timeout: 4000 });
             load    = stdout.match(/^LoadState=(.*)$/m)?.[1].trim();
+            file    = stdout.match(/^UnitFileState=(.*)$/m)?.[1].trim();
             active  = stdout.match(/^ActiveState=(.*)$/m)?.[1].trim();
             started = Number(stdout.match(/^ExecMainStartTimestampMonotonic=(\d+)$/m)?.[1] ?? 0);
         } catch {
             return null;   // no systemctl at all — a non-systemd host
         }
 
-        // "not-found" = never installed. "masked" = deliberately disabled by an
-        // admin, which is a choice, not an outage.
-        if (!load || load === 'not-found' || load === 'masked') return null;
-        if (!active) return null;
+        if (!load || load === 'not-found' || !active) return null;
+        if (load === 'masked') return { in_use: false };
+        if (file === 'disabled' && (active === 'inactive' || active === 'failed')) return { in_use: false };
 
         // systemd's monotonic clock is CLOCK_MONOTONIC, which hrtime reads too.
         const now_us     = Number(process.hrtime.bigint() / 1000n);
         const running_ms = started > 0 ? Math.max(0, (now_us - started) / 1000) : 0;
-        return { active: active === 'active', started, running_ms };
+        return { in_use: true, active: active === 'active', started, running_ms };
     }
 
     getFabric() {

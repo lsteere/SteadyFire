@@ -14,6 +14,8 @@
 //
 // Records: { kind: 'usb', path, baud }
 //          { kind: 'network', serial, macs, port, service, key, addr, name }
+//          { kind: 'none' }         no radio word at all (D14): this server
+//                                   drives no radio, and otbr-agent is off
 //          { kind: 'other', url }   a radio this did not write (a hand-built
 //                                   server's), shown and kept, never rewritten
 //
@@ -58,12 +60,16 @@ export function bridgeLauncher(slug) {
 export class RadioOptionError extends Error {}
 
 /**
- * The radio a list of options names, checked: `--usb=PATH [--baud=N]`, or a
- * network radio's `--serial=S --mac=M (repeatable) --port=P --service=T
- * --key=K --addr=A --name=N` (the name percent-encoded). Throws
+ * The radio a list of options names, checked: `--none`, `--usb=PATH
+ * [--baud=N]`, or a network radio's `--serial=S --mac=M (repeatable) --port=P
+ * --service=T --key=K --addr=A --name=N` (the name percent-encoded). Throws
  * RadioOptionError.
  */
 export function readRadioOptions(Argv_) {
+    if (Argv_.includes('--none')) {
+        if (Argv_.length > 1) throw new RadioOptionError('--none takes no other options');
+        return { kind: 'none' };
+    }
     const N = { kind: 'network', serial: null, macs: [], port: null,
                 service: RADIO_SERVICE_DEFAULT, key: RADIO_KEY_DEFAULT, addr: null, name: null };
     let usb = null, baud = null;
@@ -145,8 +151,9 @@ export function radioOptions(Radio) {
     return Argv_;
 }
 
-/** A USB or network radio record as the URL otbr-agent is given. */
+/** A radio record as the URL otbr-agent is given; null for none. */
 export function radioUrl(Radio, slug) {
+    if (Radio.kind === 'none') return null;
     if (Radio.kind === 'usb') return `${_URL_USB}://${Radio.path}?uart-baudrate=${Radio.baud}`;
     if (Radio.kind === 'network') {
         return `${_URL_NETWORK}://${bridgeLauncher(slug)}?`
@@ -194,31 +201,48 @@ export function findRadioUrl(text) {
 }
 
 /**
- * The defaults file with its radio URL replaced, and nothing else (D13): every
- * other option and line is kept as written. Throws when the file does not name
- * exactly one radio.
+ * The defaults file with its radio set to `url`, and nothing else changed
+ * (D13): every other option and line is kept. A file naming no radio gets it
+ * before `trel://`, where setup-otbr.sh puts it; a null url takes the radio
+ * out, which is how "none" is written (D14). Throws when the file has no
+ * OTBR_AGENT_OPTS line, or names more than one radio.
  */
-export function replaceRadioUrl(text, url) {
+export function setRadioUrl(text, url) {
+    const Opts = _optionsLine(text);
+    if (!Opts) throw new Error(`${OTBR_DEFAULTS} has no OTBR_AGENT_OPTS line`);
     const Found = _findRadio(text);
-    if (!Found) throw new Error(`${OTBR_DEFAULTS} names no radio to replace`);
+    const Words_ = Opts.Words_.filter(word => word !== Found?.url);
+    if (url) {
+        const at = Found ? Opts.Words_.indexOf(Found.url) : Words_.findIndex(word => word.startsWith('trel://'));
+        Words_.splice(at < 0 ? Words_.length : at, 0, url);
+    }
     const Lines_ = text.split('\n');
-    const line   = Lines_[Found.line];
-    const head   = line.slice(0, line.indexOf('OTBR_AGENT_OPTS=') + 'OTBR_AGENT_OPTS='.length);
-    Lines_[Found.line] = head + line.slice(head.length).replace(Found.url, url);
+    Lines_[Opts.index] = `${Opts.head}${Opts.quote}${Words_.join(' ')}${Opts.quote}`;
     return Lines_.join('\n');
 }
 
-function _findRadio(text) {
+// The last OTBR_AGENT_OPTS line (the one that counts) as its words.
+function _optionsLine(text) {
     const Lines_ = text.split('\n');
     let index = -1;
     Lines_.forEach((line, i) => { if (/^\s*OTBR_AGENT_OPTS=/.test(line)) index = i; });
     if (index < 0) return null;
-    const opts = Lines_[index].replace(/^\s*OTBR_AGENT_OPTS=/, '').trim().replace(/^["']|["']$/g, '');
-    const Urls_ = opts.split(/\s+/).filter(word => /^spinel\+[^\s]*:\/\//.test(word));
+    const line  = Lines_[index];
+    const head  = line.slice(0, line.indexOf('=') + 1);
+    const value = line.slice(head.length).trim();
+    const quote = /^(["']).*\1$/.test(value) ? value[0] : '';
+    const inner = quote ? value.slice(1, -1) : value;
+    return { index, head, quote, Words_: inner.split(/\s+/).filter(Boolean) };
+}
+
+function _findRadio(text) {
+    const Opts = _optionsLine(text);
+    if (!Opts) return null;
+    const Urls_ = Opts.Words_.filter(word => /^spinel\+[^\s]*:\/\//.test(word));
     if (Urls_.length === 0) return null;
     if (Urls_.length > 1) throw new Error(`${OTBR_DEFAULTS} names more than one radio`);
     if (/["\\]/.test(Urls_[0])) throw new Error(`the radio named in ${OTBR_DEFAULTS} cannot be read`);
-    return { url: Urls_[0], line: index };
+    return { url: Urls_[0], line: Opts.index };
 }
 
 // Percent-encoding with nothing left bare but letters, digits and -._~ —
