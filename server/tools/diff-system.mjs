@@ -69,6 +69,7 @@ const _TABLES = {
     routine_action_arg:      _stepChildren('routine_action_arg',
                                  `group_concat(c.name || '/' || ifnull(c.part, '') || '=' || ifnull(c.value, ''), ',' ORDER BY c.seq)`),
     holiday_set:      { kind: 'PRODUCT' },                          // nothing writes it but a migration
+    thread_radio_service_dict: { kind: 'PRODUCT' },                 // nothing writes it but a migration
     special_date:     { kind: 'SHARED', fresh_keys_only: true },   // the user adds dates of their own
     range_:           { kind: 'SHARED', fresh_keys_only: true },   // the user adds Ranges of their own
     range_band:       { kind: 'SHARED', fresh_keys_only: true },
