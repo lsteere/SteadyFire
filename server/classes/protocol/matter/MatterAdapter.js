@@ -111,6 +111,11 @@ export class MatterAdapter extends ProtocolAdapter {
     // How long hearing another machine's border router is believed. See
     // borderRouterHealth.
     static BORDER_ROUTER_HEARD_MS = 5 * 60 * 1000;
+    // How long our own border router's process must have run to read up. A
+    // crash loop's never does (~8 s alive of each ~11 s cycle). Under the 30 s
+    // health pass, so the first pass after a recovery reads it up. See
+    // borderRouterHealth.
+    static BORDER_ROUTER_SETTLE_MS = 15_000;
 
     // GeneralDiagnostics InterfaceTypeEnum: the network interface is Thread.
     static INTERFACE_TYPE_THREAD = 4;
@@ -309,9 +314,6 @@ export class MatterAdapter extends ProtocolAdapter {
         // The last time another machine's border router was heard, for the
         // network in use: { network_id, at, Routers_ }. See borderRouterHealth.
         this._Heard_Routers = null;
-        // otbr-agent's NRestarts at the last health check; null until the
-        // first. See borderRouterHealth.
-        this._otbr_restarts = null;
         // When the otbr-agent last seen UP started, and whether its devices'
         // reports are being renewed now (and must be again after). See
         // _borderRouterStarted.
@@ -2330,16 +2332,18 @@ export class MatterAdapter extends ProtocolAdapter {
             // reads `active` for ~8 s of every ~11 s cycle. Asked only for
             // ActiveState, the health check caught it up now and then and
             // announced "Border Router Restored" ~6 times an hour for a radio
-            // that never came back (pi3, 2026-11-27, 8 h). NRestarts counts
-            // AUTOMATIC restarts only — a person's `systemctl restart` never
-            // raises it (it resets it to 0, seen on pi3 2026-12-07) — so any
-            // climb since the last look is a crash. It is
-            // compared HERE and nowhere else: a second reader would take the
-            // climb the health check needs to see. The start time below is
-            // read here for the same reason.
-            const crashed = this._otbr_restarts !== null && Own.restarts > this._otbr_restarts;
-            this._otbr_restarts = Own.restarts;
-            const up = Own.active && !crashed;
+            // that never came back (pi3, 2026-11-27, 8 h).
+            //
+            // ★★ SO IT IS JUDGED BY HOW LONG THE CURRENT PROCESS HAS RUN: up
+            // once it has lasted BORDER_ROUTER_SETTLE_MS, which a crash loop's
+            // never does. The test used to be NRestarts climbing since the last
+            // pass, and that read a border router that had ALREADY come back as
+            // down: two restarts 4 s apart straddled two passes, and "Border
+            // Router Unreachable" went out 24 s after it had recovered (pi3,
+            // 2026-12-07, a network radio's dead session). That pair, a stall
+            // then one refused reconnect, is the usual shape of a network
+            // radio's stall.
+            const up = Own.active && Own.running_ms >= MatterAdapter.BORDER_ROUTER_SETTLE_MS;
             if (up) this._borderRouterStarted(Own.started);
             return { reachable: up, gaps: [] };
         }
@@ -2373,7 +2377,8 @@ export class MatterAdapter extends ProtocolAdapter {
      *
      * ★ EVERY RESTART, HOWEVER SHORT: a report lost in a 4-second stall does the
      * same harm as one lost in a long outage. A crash loop renews nothing, since
-     * a climbing NRestarts reads down; the pass that reads it up again renews
+     * its process never lasts long enough to read up; the pass that reads it up
+     * again renews
      * once. The first look after our own start renews nothing, as nothing was
      * subscribed before it.
      */
@@ -2440,25 +2445,23 @@ export class MatterAdapter extends ProtocolAdapter {
      *
      * LoadState separates them for free, in the same call that reads the state.
      *
-     * @returns {Promise<{active: boolean, restarts: number, started: number}|null>}
-     *   active is false for inactive | failed | activating; restarts is
-     *   systemd's count of automatic restarts (borderRouterHealth reads its
-     *   climb as a crash); started is when the running process began
-     *   (monotonic µs, 0 when none runs), which changes with EVERY restart, a
-     *   person's included (_borderRouterStarted). null = no border router of
-     *   our own (no systemctl, or OTBR was never installed);
+     * @returns {Promise<{active: boolean, started: number, running_ms: number}|null>}
+     *   active is false for inactive | failed | activating; started is when
+     *   the running process began (monotonic µs, 0 when none runs), which
+     *   changes with EVERY restart, a person's included (_borderRouterStarted);
+     *   running_ms is how long ago that was (0 when none runs). null = no
+     *   border router of our own (no systemctl, or OTBR was never installed);
      *   borderRouterHealth decides what that means.
      */
     async _otbrService() {
-        let load, active, restarts, started;
+        let load, active, started;
         try {
             const { stdout } = await execAsync(
-                `systemctl show ${MatterAdapter.OTBR_SERVICE} -p LoadState -p ActiveState -p NRestarts -p ExecMainStartTimestampMonotonic`,
+                `systemctl show ${MatterAdapter.OTBR_SERVICE} -p LoadState -p ActiveState -p ExecMainStartTimestampMonotonic`,
                 { timeout: 4000 });
-            load     = stdout.match(/^LoadState=(.*)$/m)?.[1].trim();
-            active   = stdout.match(/^ActiveState=(.*)$/m)?.[1].trim();
-            restarts = Number(stdout.match(/^NRestarts=(\d+)$/m)?.[1] ?? 0);
-            started  = Number(stdout.match(/^ExecMainStartTimestampMonotonic=(\d+)$/m)?.[1] ?? 0);
+            load    = stdout.match(/^LoadState=(.*)$/m)?.[1].trim();
+            active  = stdout.match(/^ActiveState=(.*)$/m)?.[1].trim();
+            started = Number(stdout.match(/^ExecMainStartTimestampMonotonic=(\d+)$/m)?.[1] ?? 0);
         } catch {
             return null;   // no systemctl at all — a non-systemd host
         }
@@ -2468,7 +2471,10 @@ export class MatterAdapter extends ProtocolAdapter {
         if (!load || load === 'not-found' || load === 'masked') return null;
         if (!active) return null;
 
-        return { active: active === 'active', restarts, started };
+        // systemd's monotonic clock is CLOCK_MONOTONIC, which hrtime reads too.
+        const now_us     = Number(process.hrtime.bigint() / 1000n);
+        const running_ms = started > 0 ? Math.max(0, (now_us - started) / 1000) : 0;
+        return { active: active === 'active', started, running_ms };
     }
 
     getFabric() {
