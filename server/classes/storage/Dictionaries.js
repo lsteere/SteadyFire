@@ -124,6 +124,10 @@ export class Dictionaries {
         // through kitTypes() as `interlocks`, by Interlocks._kitRules.
         await this.loadDictionary('kit_type_interlock_dict',
             ['endpoint_type_id', 'sort']);
+        // What network Thread radios announce themselves as (migration 5032)
+        // — read through threadRadioServices().
+        await this.loadDictionary('thread_radio_service_dict',
+            ['service']);
 
         await this.loadDictionary('cluster_dict',
             ['protocol', 'cluster_id']);
@@ -329,6 +333,17 @@ export class Dictionaries {
      *
      * @returns {object[]}
      */
+    /**
+     * The DNS-SD service types network Thread radios announce, and the TXT key
+     * that is each radio's identity (D10): [{ service, identity_key }] in
+     * browse order.
+     */
+    threadRadioServices() {
+        return Object.values(this.THREAD_RADIO_SERVICE_DICT ?? {})
+            .sort((a, b) => a.sort - b.sort)
+            .map(Row => ({ service: Row.service, identity_key: Row.identity_key }));
+    }
+
     kitTypes() {
         return Object.values(this.ENDPOINT_TYPE_DICT?.[KIT_PROTOCOL] ?? {}).map(T_ => {
             const id = T_.endpoint_type_id;

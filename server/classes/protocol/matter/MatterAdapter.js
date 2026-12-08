@@ -1486,6 +1486,9 @@ export class MatterAdapter extends ProtocolAdapter {
      *   can_start_network  our own border router answers and runs no network
      *   setup_command   how to install a border router here, when none is
      *                   installed; else null
+     *   radio           the radio our own border router drives
+     *                   (ThreadBorderRouter.radio), when one is installed here;
+     *                   else null
      *
      * Border routers are heard fresh (mDNS, ~2 s), not from the last walk: a
      * router just plugged in is what this list is opened to find.
@@ -1530,6 +1533,7 @@ export class MatterAdapter extends ProtocolAdapter {
             }
         }
 
+        const Service = await this._otbrService();
         const rank = N => (N.selected ? 0 : N.own ? 1 : 2);
         return {
             technology:          'Thread',
@@ -1541,8 +1545,20 @@ export class MatterAdapter extends ProtocolAdapter {
                                      rank(a) - rank(b) || String(a.network).localeCompare(String(b.network))),
             elsewhere,
             can_start_network:   !Own.error && !Own.Network,
-            setup_command:       await this._otbrService() === null ? ThreadBorderRouter.SETUP_COMMAND : null,
+            setup_command:       Service === null ? ThreadBorderRouter.SETUP_COMMAND : null,
+            radio:               Service !== null && this._BorderRouter.is_local ? this._BorderRouter.radio() : null,
         };
+    }
+
+    async getRadios() {
+        const Services_ = this.app.Dictionaries.threadRadioServices();
+        return { current: this._BorderRouter.radio(), ...await this._BorderRouter.listRadios(Services_) };
+    }
+
+    // The restart it causes renews the Thread devices' reports like any
+    // other (_borderRouterStarted).
+    async setRadio(choice) {
+        return this._BorderRouter.setRadio(choice, this.app.Dictionaries.threadRadioServices());
     }
 
     /**
@@ -2895,8 +2911,9 @@ export class MatterAdapter extends ProtocolAdapter {
         return true;
     }
 
+    // The Thread radio chooser (host/ThreadBorderRouter.setRadio).
     sudoCommands() {
-        return [];
+        return [ThreadBorderRouter.RADIO_CHOOSER];
     }
 
     // ========================================================================

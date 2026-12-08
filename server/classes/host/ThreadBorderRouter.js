@@ -64,12 +64,15 @@
 // (host/Mdns.js).
 // ============================================================================
 
+import dgram   from 'node:dgram';
 import fs      from 'node:fs';
 import os      from 'node:os';
+import { execFile } from 'node:child_process';
 import { log } from '../../../shared/Utils.js';
 import { SLUG } from '../../../shared/Brand.js';
-import { browse } from './Mdns.js';
-import { OTBR_DEFAULTS, findRadioUrl, parseRadioUrl, radioLabel, radioStatusFile } from './ThreadRadio.js';
+import { browse, txtText } from './Mdns.js';
+import { OTBR_DEFAULTS, RADIO_BAUD_DEFAULT, RADIO_SERVICE_DEFAULT, RADIO_KEY_DEFAULT, findRadioUrl, parseRadioUrl, radioLabel, radioStatusFile,
+         readRadioOptions, radioOptions, neighbourMacs } from './ThreadRadio.js';
 import { setupCommand } from './_setupCommand.js';
 
 // The OTBR build default. The REST server binds loopback only, so this is the
@@ -148,11 +151,32 @@ function _readOmr(Value) {
 // The longest network name Thread allows, in bytes (OT_NETWORK_NAME_MAX_SIZE).
 const _NETWORK_NAME_MAX_BYTES = 16;
 
+// An instance name as people read it: the part before its service type.
+function _instanceName(instance, service) {
+    const suffix = `.${service}.local`;
+    return instance.endsWith(suffix) ? instance.slice(0, -suffix.length) : instance;
+}
+
+// A radio's name as the chooser takes it: printable ASCII, at most 64.
+function _plainName(name) {
+    const plain = String(name ?? '').replace(/[^\x20-\x7e]/g, '').trim().slice(0, 64);
+    return plain || null;
+}
+
 export class ThreadBorderRouter {
 
     // How an operator gives this machine a border router of its own: the opt-in
     // script, which builds OTBR and leaves it running with no network.
     static SETUP_COMMAND = setupCommand('setup-otbr.sh');
+
+    // The radio chooser (deploy/_lib.sh ensure_thread_radio), run through sudo
+    // with any arguments: it checks its own. Declared by the adapter that uses
+    // this class, in its sudoCommands().
+    static RADIO_CHOOSER = `/usr/local/sbin/${SLUG}-thread-radio`;
+
+    // How long the chooser may take: a network radio's mDNS lookup and its
+    // version question, then a restart that is not waited for.
+    static RADIO_CHOOSE_TIMEOUT_MS = 90_000;
 
     // How long what the radio bridge last said is believed as the cause. It
     // writes on every --wait try (every few seconds) and every connection, so
@@ -162,6 +186,158 @@ export class ThreadBorderRouter {
     constructor(app, config = {}) {
         this.App  = app;
         this._url = config.url || _DEFAULT_URL;
+    }
+
+    /**
+     * The radio this server's border router drives, as the defaults file names
+     * it (D8): a ThreadRadio.js record ({ kind: 'usb' | 'network' | 'none' |
+     * 'other' }) with `label` for a network radio, and what the bridge last
+     * said of it: `address`, `firmware`, `outcome`, `at`. { kind: 'unreadable',
+     * detail } when the file names more than one radio or cannot be read; null
+     * when there is no defaults file.
+     */
+    radio() {
+        let text;
+        try { text = fs.readFileSync(OTBR_DEFAULTS, 'utf8'); }
+        catch { return null; }
+        let Radio;
+        try {
+            const url = findRadioUrl(text);
+            Radio = url ? parseRadioUrl(url) : { kind: 'none' };
+        } catch (err) {
+            return { kind: 'unreadable', detail: err.message };
+        }
+        if (Radio.kind !== 'network') return Radio;
+
+        const Out = { ...Radio, label: radioLabel(Radio) };
+        try {
+            const Status = JSON.parse(fs.readFileSync(radioStatusFile(SLUG), 'utf8'));
+            if ((Status.serial ?? null) === Radio.serial) {
+                Object.assign(Out, { address: Status.address ?? null, firmware: Status.firmware ?? null,
+                                     outcome: Status.outcome ?? null, at: Status.at ?? null });
+            }
+        } catch { /* the bridge has not run yet */ }
+        return Out;
+    }
+
+    /**
+     * The radios a person can choose (D5): { usb: [{ path, name }], network:
+     * [{ service, serial, name, address, port, mac }] }. USB is every serial
+     * device in /dev/serial/by-id (a Zigbee stick too: nothing is asked until
+     * one is picked). Network is every instance announced under the given
+     * service types; `serial` is the value of the type's identity key, null when
+     * the announcement has none (then it is found by MAC, which is weaker).
+     * Nothing is connected to (Q9).
+     *
+     * @param {{service: string, identity_key: string}[]} Services_
+     */
+    async listRadios(Services_) {
+        const dir = '/dev/serial/by-id';
+        let usb = [];
+        try { usb = fs.readdirSync(dir).sort().map(name => ({ path: `${dir}/${name}`, name })); }
+        catch { /* no USB serial devices */ }
+
+        const Heard__ = await Promise.all(Services_.map(S =>
+            browse(`${S.service}.local`, err => log(this.App, 'WARN', 'ThreadBorderRouter', `Could not look for Thread radios: ${err.message}`))
+                .then(Heard_ => Heard_.map(Heard => ({ S, Heard })))));
+        const MACS = neighbourMacs();
+        const network = Heard__.flat()
+            .filter(({ Heard }) => Heard.port)
+            .map(({ S, Heard }) => ({
+                service: S.service,
+                serial:  txtText(Heard.Txt, S.identity_key),
+                name:    _instanceName(Heard.instance, S.service),
+                address: Heard.address,
+                port:    Heard.port,
+                mac:     MACS.get(Heard.address) ?? null,
+            }));
+        return { usb, network };
+    }
+
+    /**
+     * Choose the radio (D5), through the root chooser. `Choice` is what the
+     * Radio row picked:
+     *   { kind: 'usb', path }
+     *   { kind: 'network', service, serial, name, address, port }  one listed
+     *   { kind: 'address', address, port }                         one typed (Q3)
+     * Answers the chooser's own { ok, changed, radio, firmware } or { ok:
+     * false, reason, detail }; throws only on what is not the chooser's to say.
+     *
+     * ★ A RADIO FOUND WITHOUT A SERIAL IS KNOWN BY ITS MAC, learnt here: one
+     * UDP packet to the discard port makes the kernel find it, and the
+     * radio's own port is never touched. With no MAC (it is not on this
+     * network segment) it is refused, since an address alone is not an
+     * identity (D1).
+     *
+     * @param {object} Choice
+     * @param {{service: string, identity_key: string}[]} Services_
+     */
+    async setRadio(Choice, Services_) {
+        const Argv_ = await this._chooserOptions(Choice ?? {}, Services_);
+        if (!Array.isArray(Argv_)) return Argv_;   // refused before the chooser
+        return new Promise(resolve => {
+            execFile('sudo', ['-n', ThreadBorderRouter.RADIO_CHOOSER, 'set', ...Argv_],
+                { timeout: ThreadBorderRouter.RADIO_CHOOSE_TIMEOUT_MS }, (err, stdout, stderr) => {
+                    const line = String(stdout ?? '').trim().split('\n').pop();
+                    try { return resolve(JSON.parse(line)); } catch { /* not the chooser's answer */ }
+                    const why = String(stderr ?? '').trim() || err?.message || 'no answer';
+                    resolve({ ok: false, reason: /password|not allowed|sudoers/i.test(why) ? 'no_permission' : 'fault', detail: why });
+                });
+        });
+    }
+
+    // The chooser's options for a choice, checked here as they will be there,
+    // or the refusal.
+    async _chooserOptions(Choice, Services_) {
+        let Radio;
+        if (Choice.kind === 'usb') {
+            const Current = this.radio();
+            const baud = Current?.kind === 'usb' && Current.baud ? Current.baud : RADIO_BAUD_DEFAULT;
+            Radio = { kind: 'usb', path: String(Choice.path ?? ''), baud };
+        } else if (Choice.kind === 'network' || Choice.kind === 'address') {
+            const Service = Choice.kind === 'network'
+                ? Services_.find(S => S.service === Choice.service)
+                : null;
+            if (Choice.kind === 'network' && !Service) {
+                return { ok: false, reason: 'usage', detail: `${Choice.service} is not a Thread radio announcement` };
+            }
+            const mac = await this._learnMac(String(Choice.address ?? ''));
+            if (!Choice.serial && !mac) {
+                return { ok: false, reason: 'no_mac', detail: `Nothing on this network segment answers at ${Choice.address}` };
+            }
+            Radio = {
+                kind:    'network',
+                serial:  Choice.kind === 'network' ? Choice.serial ?? null : null,
+                macs:    mac ? [mac] : [],
+                port:    Number(Choice.port),
+                service: Service ? `${Service.service}.local` : RADIO_SERVICE_DEFAULT,
+                key:     Service?.identity_key ?? RADIO_KEY_DEFAULT,
+                addr:    String(Choice.address ?? ''),
+                name:    _plainName(Choice.name),
+            };
+        } else {
+            return { ok: false, reason: 'usage', detail: 'Choose a USB radio, a network radio, or an address' };
+        }
+        try { return radioOptions(readRadioOptions(radioOptions(Radio))); }
+        catch (err) { return { ok: false, reason: 'usage', detail: err.message }; }
+    }
+
+    // The MAC at an IPv4 address on this segment, or null.
+    async _learnMac(address) {
+        if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(address)) return null;
+        const known = neighbourMacs().get(address);
+        if (known) return known;
+        await new Promise(resolve => {
+            const Socket = dgram.createSocket('udp4');
+            Socket.on('error', () => { Socket.close(); resolve(); });
+            Socket.send(Buffer.alloc(0), 9, address, () => { Socket.close(); resolve(); });
+        });
+        for (const wait of [300, 1000]) {
+            await new Promise(resolve => setTimeout(resolve, wait));
+            const mac = neighbourMacs().get(address);
+            if (mac) return mac;
+        }
+        return null;
     }
 
     /**

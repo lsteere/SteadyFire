@@ -60,7 +60,7 @@
 import fs              from 'node:fs';
 import net             from 'node:net';
 import { browse, txtText } from './Mdns.js';
-import { OTBR_DEFAULTS, readRadioOptions, findRadioUrl, parseRadioUrl, radioLabel, radioStatusFile, journal } from './ThreadRadio.js';
+import { OTBR_DEFAULTS, readRadioOptions, findRadioUrl, parseRadioUrl, radioLabel, radioStatusFile, neighbourMacs, journal } from './ThreadRadio.js';
 
 const _CONNECT_MS = 5000;
 // ★★ A RADIO ALREADY IN USE ACCEPTS, THEN HANGS UP. pi3's Dongle-M takes the TCP
@@ -80,8 +80,6 @@ const _WAITED_FRESH_MS = 30_000;
 // How long --probe waits for the radio to answer its version question. An RCP
 // answers in milliseconds; this covers a slow Wi-Fi round trip many times over.
 const _PROBE_MS = 3000;
-
-const _ARP_COMPLETE = 0x2;
 
 // Spinel over HDLC-lite (see "asking the radio what it is" below).
 const _HDLC_FLAG    = 0x7e;
@@ -223,7 +221,7 @@ async function _candidates() {
         if (Match) add(Match.address, Match.port ?? _Radio.port, 'serial', false);
     }
     if (_Radio.macs.length > 0) {
-        for (const [address, mac] of _neighbours()) if (_Radio.macs.includes(mac)) add(address, _Radio.port, 'mac', true);
+        for (const [address, mac] of neighbourMacs()) if (_Radio.macs.includes(mac)) add(address, _Radio.port, 'mac', true);
         add(_lastAddress(), _Radio.port, 'last', true);
         add(_Radio.addr, _Radio.port, 'hint', true);
     }
@@ -245,7 +243,7 @@ async function _reach() {
             Why = { outcome: _OUTCOME.NOT_FOUND, address: Candidate.address, port: Candidate.port, detail: err.code ?? err.message };
             continue;
         }
-        const mac = _neighbours().get(Candidate.address) ?? null;
+        const mac = neighbourMacs().get(Candidate.address) ?? null;
         if (Candidate.verify && !_Radio.macs.includes(mac)) {
             Socket.destroy();
             Why = { outcome: _OUTCOME.WRONG_MAC, address: Candidate.address, port: Candidate.port, mac,
@@ -276,18 +274,6 @@ function _closeCleanly(Socket) {
         Socket.once('close', () => { clearTimeout(closed); resolve(); });
         Socket.end();
     });
-}
-
-/** IPv4 address -> MAC for every complete entry in the kernel's neighbour table. */
-function _neighbours() {
-    const NEIGHBOURS = new Map();
-    let text = '';
-    try { text = fs.readFileSync('/proc/net/arp', 'utf8'); } catch { return NEIGHBOURS; }
-    for (const line of text.split('\n').slice(1)) {
-        const [address, , flags, mac] = line.trim().split(/\s+/);
-        if (address && mac && (parseInt(flags, 16) & _ARP_COMPLETE)) NEIGHBOURS.set(address, mac.toLowerCase());
-    }
-    return NEIGHBOURS;
 }
 
 // ── asking the radio what it is (D6, spec §5) ───────────────────────────────

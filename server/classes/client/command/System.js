@@ -233,6 +233,26 @@ export function systemHandlers(app) {
             return adapter.wifiCredentials();
         },
 
+        // ── Which radio our own border router drives (the Radio row) ────────
+        // The radio in use rides on NETWORK_GET_ALL; this one looks on the LAN
+        // (~2 s), so the card asks only when Change is pressed.
+        [COMMANDS.NETWORK_GET_RADIOS]: async (params) => {
+            requireParams(params, ['protocol']);
+            return networkAdapter(app, params.protocol).getRadios();
+        },
+
+        // `{ protocol, choice }`. Asks a network radio what it is first, then
+        // restarts the border router on it. A refusal is an answer
+        // ({ ok: false, reason, detail }), not an error.
+        [COMMANDS.NETWORK_SET_RADIO]: async (params, user) => {
+            requireParams(params, ['protocol', 'choice']);
+            const Result = await networkAdapter(app, params.protocol).setRadio(params.choice);
+            log(app, Result.ok ? 'WARN' : 'INFO', 'System',
+                `${params.protocol} Thread radio ${Result.ok ? (Result.changed ? 'set' : 'unchanged') : `not set (${Result.reason}: ${Result.detail})`} ` +
+                `by ${user?.email || user?.user_id || 'unknown'}`);
+            return Result;
+        },
+
         [COMMANDS.NETWORK_START]: async (params, user) => {
             requireParams(params, ['protocol']);
             const Result = await networkAdapter(app, params.protocol).startNetwork(params.name ?? null);

@@ -31,6 +31,7 @@
 // percent-encoded.
 // ============================================================================
 
+import fs  from 'node:fs';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
 
@@ -154,8 +155,13 @@ export function readRadioOptions(Argv_) {
     return N;
 }
 
-/** A network radio record as the bridge's options, ready for a command line. */
+/**
+ * A radio record as the options that name it, ready for a command line: the
+ * chooser's for any kind, the bridge's for a network radio.
+ */
 export function radioOptions(Radio) {
+    if (Radio.kind === 'none') return ['--none'];
+    if (Radio.kind === 'usb')  return [`--usb=${Radio.path}`, ...(Radio.baud ? [`--baud=${Radio.baud}`] : [])];
     const Argv_ = [];
     if (Radio.serial) Argv_.push(`--serial=${Radio.serial}`);
     for (const mac of Radio.macs) Argv_.push(`--mac=${mac}`);
@@ -265,6 +271,20 @@ function _findRadio(text) {
 // encodeURIComponent leaves !'()* too.
 function _encode(text) {
     return encodeURIComponent(text).replace(/[!'()*]/g, ch => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
+}
+
+const _ARP_COMPLETE = 0x2;
+
+/** IPv4 address -> MAC for every complete entry in the kernel's neighbour table. */
+export function neighbourMacs() {
+    const NEIGHBOURS = new Map();
+    let text = '';
+    try { text = fs.readFileSync('/proc/net/arp', 'utf8'); } catch { return NEIGHBOURS; }
+    for (const line of text.split('\n').slice(1)) {
+        const [address, , flags, mac] = line.trim().split(/\s+/);
+        if (address && mac && (parseInt(flags, 16) & _ARP_COMPLETE)) NEIGHBOURS.set(address, mac.toLowerCase());
+    }
+    return NEIGHBOURS;
 }
 
 /**

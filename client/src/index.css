@@ -1297,6 +1297,10 @@ h1 img {
     cursor: pointer;
     font-family: inherit;
     font-size: var(--font-size-lg);
+    /* The label is a bare text node in this flex row, so nothing can give it
+       min-width: 0; anywhere (unlike break-word) lets one unbreakable token —
+       a USB radio's by-id path — wrap instead of running off the sheet. */
+    overflow-wrap: anywhere;
 }
 .bottom-sheet-item:last-child { border-bottom: none; }
 .bottom-sheet-item:hover      { background: var(--surface2); }

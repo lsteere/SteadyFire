@@ -65,6 +65,7 @@
 //   moveNodeNetwork(node_id)                   move one device onto it
 //   switchBorderRouter()                       move our own radio onto it, last
 //   startNetwork(name)                         our own radio, running none: start one
+//   getRadios() / setRadio(choice)             which radio our own border router drives
 //   can_onboard_wifi / wifiCredentials()       the Wi-Fi a new device is handed, IF any
 //   setWifiCredentials(ssid, password)
 //
@@ -842,6 +843,28 @@ export class ProtocolAdapter {
      */
     async startNetwork(name) {
         throw new Error(`${this.constructor.name}.startNetwork() not implemented`);
+    }
+
+    /**
+     * The radio this server's own border router drives, and the radios it
+     * could: { current, usb: [...], network: [...] }. Looks on the LAN, so it
+     * takes a couple of seconds.
+     *
+     * Mandatory-IF-you-declare-it (can_choose_network).
+     */
+    async getRadios() {
+        throw new Error(`${this.constructor.name}.getRadios() not implemented`);
+    }
+
+    /**
+     * Make one of getRadios()'s radios the border router's, and restart it on
+     * that radio: { ok, changed, radio, firmware } or { ok: false, reason,
+     * detail }.
+     *
+     * Mandatory-IF-you-declare-it (can_choose_network).
+     */
+    async setRadio(choice) {
+        throw new Error(`${this.constructor.name}.setRadio() not implemented`);
     }
 
     /**

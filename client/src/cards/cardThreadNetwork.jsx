@@ -22,6 +22,10 @@
 //                      Not offered on a radio already on a network. Does not
 //                      choose it: Join this network is the next tap.
 //   Setup command      no border router installed here: the line to run.
+//   Radio              which radio our own border router drives: USB, or one
+//                      on the network (found, or typed by address). Changed
+//                      through the server's root chooser, which asks the radio
+//                      first and restarts the border router (RadioRow, below).
 //
 // Every control here is an ACTION (Save rules, rule 6): it happens at once,
 // after a confirm, and is never part of the page's draft.
@@ -32,6 +36,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import ModalConfirm from '../parts/modalConfirm.jsx';
+import Sheet from '../parts/sheet.jsx';
 import MoveNetworkButton from '../parts/buttonMoveNetwork.jsx';
 import { SectionError, CommandFixBox } from '../parts/configComponents.jsx';
 import { copyText } from '../utils/clipboard.js';
@@ -145,6 +150,11 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
 
             {loading && !state && <div className="drawer-item font-md dim">{t('common.loading')}</div>}
             {error && <div className="drawer-item"><SectionError msg={error} /></div>}
+
+            {state?.radio && (
+                <RadioRow send={send} protocol={protocol} InUse={state.radio}
+                          showToast={showToast} onChanged={load} />
+            )}
 
             {state && state.networks.length === 0 && (
                 <div className="drawer-item font-md dim">{t('thread.none_heard')}</div>
@@ -294,6 +304,193 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
                 danger={false}
                 onConfirm={startNetwork}
                 onCancel={() => setStarting(null)}
+            />
+        </div>
+    );
+}
+
+// ============================================================================
+// RadioRow — the radio this server's border router drives, and Change
+// ============================================================================
+// Shown only where a border router is installed here (the server sends
+// `radio` only then). Change looks for radios first (about 2 seconds: USB
+// serial devices, and the network radios that announce themselves), then
+// offers them in a sheet; one typed by address is the sheet's last row.
+//
+// ★ Nothing is connected to until one is picked and confirmed. The chooser then
+// asks the radio (about 30 seconds at most) and changes nothing if it does not
+// answer, so a refusal is an ANSWER, worded here by its reason, never an error.
+// ============================================================================
+
+const _LOOK_AGAIN = '__look_again';
+const _TYPE_ADDRESS = '__type_address';
+
+function RadioRow({ send, protocol, InUse, showToast, onChanged }) {
+    const { t } = useT();
+    const [looking, setLooking] = useState(false);
+    const [Found,   setFound]   = useState(null);    // NETWORK_GET_RADIOS, sheet open while set
+    const [typing,  setTyping]  = useState(false);
+    const [address, setAddress] = useState('');
+    const [port,    setPort]    = useState('');
+    const [Pending, setPending] = useState(null);    // { choice, name } awaiting confirm
+    const [asking,  setAsking]  = useState(false);
+
+    const radioName = R => R.name ?? t('thread.radio_unnamed', { id: R.serial ?? R.macs?.[0] ?? R.mac ?? R.address ?? '' });
+
+    async function look() {
+        setLooking(true);
+        try {
+            setFound(await send(COMMANDS.NETWORK_GET_RADIOS, { protocol }));
+        } catch (e) {
+            showToast?.(e.message);
+        } finally {
+            setLooking(false);
+        }
+    }
+
+    // The radio in use is known by its path, or by its serial, else its MAC.
+    const usbInUse = U => InUse.kind === 'usb' && InUse.path === U.path;
+    const netInUse = N => InUse.kind === 'network'
+        && (InUse.serial ? InUse.serial === N.serial : !!N.mac && (InUse.macs ?? []).includes(N.mac));
+
+    const CHOICES = new Map();
+    const Options_ = [];
+    if (Found) {
+        Options_.push({ header: true, label: t('thread.radio_usb_header') });
+        if (Found.usb.length === 0) Options_.push({ header: true, label: t('thread.radio_none_found') });
+        for (const U of Found.usb) {
+            const key = `usb:${U.path}`;
+            CHOICES.set(key, { choice: { kind: 'usb', path: U.path }, name: U.name });
+            Options_.push({ value: key, label: U.name,
+                            after: usbInUse(U) && <span className="dim">· {t('thread.in_use')}</span> });
+        }
+        Options_.push({ header: true, label: t('thread.radio_network_header') });
+        if (Found.network.length === 0) Options_.push({ header: true, label: t('thread.radio_none_found') });
+        for (const N of Found.network) {
+            const key = `net:${N.service}:${N.serial ?? N.address}`;
+            const name = radioName(N);
+            CHOICES.set(key, { choice: { kind: 'network', service: N.service, serial: N.serial, name: N.name,
+                                         address: N.address, port: N.port }, name });
+            const notes = [N.address, netInUse(N) && t('thread.in_use'), !N.serial && t('thread.radio_address_only')];
+            Options_.push({ value: key, label: name,
+                            after: <span className="dim">· {notes.filter(Boolean).join(' · ')}</span> });
+        }
+        Options_.push({ value: _LOOK_AGAIN, label: t('thread.radio_look_again'), action: true });
+        Options_.push({ value: _TYPE_ADDRESS, label: t('thread.radio_type_address'), action: true });
+    }
+
+    function pick(value) {
+        if (value === _LOOK_AGAIN) { look(); return; }
+        if (value === _TYPE_ADDRESS) { setFound(null); setTyping(true); return; }
+        setPending(CHOICES.get(value) ?? null);
+    }
+
+    function pickTyped() {
+        const where = address.trim();
+        setPending({ choice: { kind: 'address', address: where, port: Number(port) }, name: where });
+    }
+
+    // A refusal's own words where there are some, else the chooser's detail.
+    function refusal(Result) {
+        const key = `thread.radio_refused_${Result.reason}`;
+        const worded = t(key);
+        return worded === key ? Result.detail ?? t('thread.radio_not_changed') : worded;
+    }
+
+    async function choose() {
+        const Chosen = Pending;
+        setPending(null);
+        setAsking(true);
+        try {
+            const Result = await send(COMMANDS.NETWORK_SET_RADIO, { protocol, choice: Chosen.choice });
+            if (!Result.ok) {
+                showToast?.(refusal(Result));
+                return;
+            }
+            showToast?.(t(Result.changed ? 'thread.radio_set' : 'thread.radio_unchanged', { radio: Chosen.name }));
+            setTyping(false);
+            setAddress('');
+            setPort('');
+            await onChanged();
+        } catch (e) {
+            showToast?.(e.message);
+        } finally {
+            setAsking(false);
+        }
+    }
+
+    let kind, name = null, details = [];
+    if (InUse.kind === 'usb') {
+        kind = t('thread.radio_usb');
+        name = InUse.path.split('/').pop();
+    } else if (InUse.kind === 'network') {
+        kind = t('thread.radio_network');
+        name = radioName(InUse);
+        details = [InUse.address ?? InUse.addr, InUse.firmware && t('thread.radio_firmware', { firmware: InUse.firmware })];
+    } else if (InUse.kind === 'none') {
+        kind = t('thread.radio_none');
+    } else if (InUse.kind === 'other') {
+        kind = t('thread.radio_other');
+        details = [InUse.url];
+    } else {
+        kind = t('thread.radio_unreadable', { detail: InUse.detail });
+    }
+
+    return (
+        <div className="drawer-item drawer-item--stack">
+            <div className="row items-center gap-md w-full">
+                <span className="font-md grow">
+                    <strong>{t('thread.radio_title')}</strong> · {kind}
+                </span>
+                <button className="btn btn-secondary font-md py-xs px-md shrink-0"
+                        disabled={looking || asking} onClick={look}>
+                    {t(looking ? 'thread.radio_looking' : 'thread.radio_change')}
+                </button>
+            </div>
+            {/* w-full: a stacked row sizes each line to its content, so a long
+                by-id path would set its own width and run off the card instead
+                of breaking. */}
+            {name && <span className="font-sm w-full">{name}</span>}
+            {details.filter(Boolean).map(D => <span key={D} className="font-sm dim w-full">{D}</span>)}
+            {asking && <span className="font-sm">{t('thread.radio_asking')}</span>}
+
+            {typing && (
+                <div className="col gap-sm w-full">
+                    <input type="text" inputMode="decimal" autoFocus value={address}
+                           placeholder={t('thread.radio_address_placeholder')}
+                           onChange={e => setAddress(e.target.value)} />
+                    <input type="number" inputMode="numeric" min={1} max={65535} value={port}
+                           placeholder={t('thread.radio_port_placeholder')}
+                           onChange={e => setPort(e.target.value)} />
+                    <span className="font-sm dim">{t('thread.radio_address_hint')}</span>
+                    <div className="row gap-md">
+                        <button className="btn btn-icon" title={t('common.cancel')}
+                                onClick={() => { setTyping(false); setAddress(''); setPort(''); }}><CancelIcon /></button>
+                        <button className="btn btn-primary font-md py-xs px-md"
+                                disabled={asking || !address.trim() || !port} onClick={pickTyped}>
+                            {t('thread.radio_use')}
+                        </button>
+                    </div>
+                </div>
+            )}
+
+            <Sheet
+                open={!!Found}
+                title={t('thread.radio_sheet_title')}
+                options={Options_}
+                value={null}
+                onSelect={pick}
+                onClose={() => setFound(null)}
+            />
+
+            <ModalConfirm
+                open={!!Pending}
+                title={t('thread.radio_confirm_title', { radio: Pending?.name })}
+                body={t('thread.radio_confirm_body')}
+                confirmLabel={t('thread.radio_use')}
+                danger={false}
+                onConfirm={choose}
+                onCancel={() => setPending(null)}
             />
         </div>
     );

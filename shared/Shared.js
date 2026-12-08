@@ -43,6 +43,8 @@ export const COMMANDS = {
     NETWORK_SWITCH_BORDER_ROUTER: 'network.switchBorderRouter',
     NETWORK_START:            'network.start',
     NETWORK_SET_WIFI:         'network.setWifi',
+    NETWORK_GET_RADIOS:       'network.getRadios',
+    NETWORK_SET_RADIO:        'network.setRadio',
     // A crash in a client, for the server's log: what a bug report reads.
     // Queued on the device and sent once it is signed in (crashReports.js).
     SYSTEM_CLIENT_ERROR:      'system.clientError',
