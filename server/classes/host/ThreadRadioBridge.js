@@ -14,7 +14,9 @@
 //   bridge   (no mode flag) otbr-agent's child. Exits when either side ends,
 //            and otbr-agent and systemd start the whole tree again.
 //   --wait   the unit's ExecStartPre: returns only once the radio is found and
-//            takes a connection, so a missing radio leaves the unit waiting in
+//            answers as a Thread radio (the version question --probe asks, so a
+//            radio in use, holding a dead session, or with other firmware
+//            reads as such), so a missing radio leaves the unit waiting in
 //            `activating` instead of relaunched every few seconds (D4; a
 //            one-minute power cut on pi3 cost 10 restarts, 2026-12-07).
 //            With no radio options it reads the radio from
@@ -58,7 +60,7 @@
 import fs              from 'node:fs';
 import net             from 'node:net';
 import { browse, txtText } from './Mdns.js';
-import { OTBR_DEFAULTS, readRadioOptions, findRadioUrl, parseRadioUrl, journal } from './ThreadRadio.js';
+import { OTBR_DEFAULTS, readRadioOptions, findRadioUrl, parseRadioUrl, radioLabel, radioStatusFile, journal } from './ThreadRadio.js';
 
 const _CONNECT_MS = 5000;
 // ★★ A RADIO ALREADY IN USE ACCEPTS, THEN HANGS UP. pi3's Dongle-M takes the TCP
@@ -124,7 +126,8 @@ async function _bridge() {
         process.exit(1);
     }
     const { Socket } = Reached;
-    _report({ outcome: _OUTCOME.FOUND, address: Reached.address, port: Reached.port, mac: Reached.mac });
+    _report({ outcome: _OUTCOME.FOUND, address: Reached.address, port: Reached.port, mac: Reached.mac,
+              firmware: _justWaited()?.firmware ?? null });
     _remember(Reached.address);
     _note(`${_label()}: connected at ${Reached.address}:${Reached.port}`);
 
@@ -163,7 +166,7 @@ async function _wait() {
     let last = null;
     for (;;) {
         const Reached = await _reach();
-        const Outcome = Reached.Socket ? await _settle(Reached) : Reached;
+        const Outcome = Reached.Socket ? await _askVersion(Reached) : Reached;
         _report(Outcome);
         if (Outcome.outcome !== last) _note(`${_label()}: ${_say(Outcome)}`);
         last = Outcome.outcome;
@@ -260,36 +263,6 @@ function _connect(address, port) {
         const timer = setTimeout(() => { Socket.destroy(); reject(new Error('timed out')); }, _CONNECT_MS);
         Socket.once('connect', () => { clearTimeout(timer); Socket.removeAllListeners('error'); resolve(Socket); });
         Socket.once('error',   err => { clearTimeout(timer); reject(err); });
-    });
-}
-
-/**
- * --wait's check that the radio KEEPS the connection (see _SETTLED_MS): one
- * that ends it within the window has refused. Sends nothing, and is closed
- * cleanly afterwards and waited for, so the radio is free when otbr-agent's
- * own bridge connects.
- */
-function _settle(Reached) {
-    const { Socket } = Reached;
-    const At = { address: Reached.address, port: Reached.port, mac: Reached.mac };
-    return new Promise(resolve => {
-        let settled = false;
-        const refused = detail => {
-            if (settled) return;
-            settled = true;
-            clearTimeout(timer);
-            Socket.destroy();
-            resolve({ outcome: _OUTCOME.REFUSED, ...At, detail });
-        };
-        const timer = setTimeout(async () => {
-            settled = true;
-            await _closeCleanly(Socket);
-            resolve({ outcome: _OUTCOME.FOUND, ...At });
-        }, _SETTLED_MS);
-        Socket.on('error', err => refused(err.code ?? err.message));
-        Socket.on('end',   () => refused('the radio closed the connection'));
-        Socket.on('close', () => refused('the connection closed'));
-        Socket.resume();   // anything the radio sends is not ours to read
     });
 }
 
@@ -408,7 +381,7 @@ function _fcs16(Bytes) {
 // ── what it says, and where ─────────────────────────────────────────────────
 
 function _label() {
-    return _Radio.name ?? (_Radio.serial ? `radio ${_Radio.serial}` : `radio ${_Radio.macs[0]}`);
+    return radioLabel(_Radio);
 }
 
 function _say(Outcome) {
@@ -431,8 +404,8 @@ function _say(Outcome) {
  */
 function _report(Outcome) {
     if (_Args.mode !== 'bridge' && _Args.mode !== 'wait') return;
-    const dir  = `/run/${_Args.slug}`;
-    const file = `${dir}/thread-radio.json`;
+    const file = radioStatusFile(_Args.slug);
+    const dir  = file.slice(0, file.lastIndexOf('/'));
     const Body = {
         outcome: Outcome.outcome,
         mode:    _Args.mode,
@@ -441,6 +414,7 @@ function _report(Outcome) {
         address: Outcome.address ?? null,
         port:    Outcome.port ?? null,
         mac:     Outcome.mac ?? null,
+        firmware: Outcome.firmware ?? null,
         detail:  Outcome.detail ?? null,
         at:      new Date().toISOString(),
     };
@@ -458,11 +432,11 @@ function _report(Outcome) {
 // What --wait found, if it found the radio in the last _WAITED_FRESH_MS.
 function _justWaited() {
     try {
-        const Status = JSON.parse(fs.readFileSync(`/run/${_Args.slug}/thread-radio.json`, 'utf8'));
+        const Status = JSON.parse(fs.readFileSync(radioStatusFile(_Args.slug), 'utf8'));
         const fresh  = Date.now() - Date.parse(Status.at) < _WAITED_FRESH_MS;
         const ours   = Status.serial === _Radio.serial;
         return Status.mode === 'wait' && Status.outcome === _OUTCOME.FOUND && fresh && ours && net.isIPv4(Status.address)
-            ? { address: Status.address, port: Status.port ?? _Radio.port }
+            ? { address: Status.address, port: Status.port ?? _Radio.port, firmware: Status.firmware ?? null }
             : null;
     } catch {
         return null;

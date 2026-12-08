@@ -673,7 +673,7 @@ export class Notification {
      * @param {string} name  subsystem key ('matter', 'yolink', ...)
      * @param {string} phase 'offline' | 'recovered'
      */
-    async fireSubsystem(name, phase) {
+    async fireSubsystem(name, phase, context = {}) {
         // SUBSYSTEM_DOWN resolves BOTH phases: recovering is exactly as
         // newsworthy as failing — the same reason fireOffline resolves
         // NODE_OFFLINE for 'recovered'. Its level is a constant, so this is
@@ -681,8 +681,10 @@ export class Notification {
         const route = this._route([SITUATIONS.SUBSYSTEM_DOWN]);
         if (!route) return;
 
+        // context.message is the cause, when the subsystem's probe named one
+        // ({message} in the sentence; null renders blank).
         const key = `${name}.${phase === 'offline' ? 'unreachable' : 'reachable'}`;
-        await this.fireSystem(key);
+        await this.fireSystem(key, context);
     }
 
     /**

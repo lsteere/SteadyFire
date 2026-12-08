@@ -64,9 +64,12 @@
 // (host/Mdns.js).
 // ============================================================================
 
+import fs      from 'node:fs';
 import os      from 'node:os';
 import { log } from '../../../shared/Utils.js';
+import { SLUG } from '../../../shared/Brand.js';
 import { browse } from './Mdns.js';
+import { OTBR_DEFAULTS, findRadioUrl, parseRadioUrl, radioLabel, radioStatusFile } from './ThreadRadio.js';
 import { setupCommand } from './_setupCommand.js';
 
 // The OTBR build default. The REST server binds loopback only, so this is the
@@ -151,9 +154,66 @@ export class ThreadBorderRouter {
     // script, which builds OTBR and leaves it running with no network.
     static SETUP_COMMAND = setupCommand('setup-otbr.sh');
 
+    // How long what the radio bridge last said is believed as the cause. It
+    // writes on every --wait try (every few seconds) and every connection, so
+    // an older file is about a radio that is no longer being looked for.
+    static RADIO_STATUS_FRESH_MS = 2 * 60_000;
+
     constructor(app, config = {}) {
         this.App  = app;
         this._url = config.url || _DEFAULT_URL;
+    }
+
+    /**
+     * Why this server's own border router is down, as far as its radio can
+     * say (spec §6): { gap, message, radio } or null for no known cause. Asked
+     * only once the border router reads down, since the verdict is systemd's:
+     * the bridge's status file is a REASON, and an old file must never invent
+     * one. It counts only when it is about the radio the defaults file names
+     * now and was written in the last RADIO_STATUS_FRESH_MS.
+     *
+     *   not_found   radio_not_found         <radio> is not on the network
+     *   wrong_mac   radio_moved             something else answers at its last address
+     *   refused     radio_in_use            another program or server is using it
+     *   not_thread  radio_not_thread        it no longer answers as a Thread radio
+     *   found       border_router_crashing  found, but otbr-agent keeps stopping
+     *               (only while it is starting or running: one a person stopped is not crashing)
+     *   USB radio missing  radio_unplugged
+     *
+     * @param {string} state  otbr-agent's ActiveState
+     */
+    radioTrouble(state) {
+        let Radio;
+        try {
+            const url = findRadioUrl(fs.readFileSync(OTBR_DEFAULTS, 'utf8'));
+            Radio = url ? parseRadioUrl(url) : null;
+        } catch {
+            return null;
+        }
+        if (Radio?.kind === 'usb') {
+            return fs.existsSync(Radio.path) ? null
+                : { gap: 'radio_unplugged', message: 'The USB Thread radio is unplugged.', radio: null };
+        }
+        if (Radio?.kind !== 'network') return null;
+
+        let Status;
+        try { Status = JSON.parse(fs.readFileSync(radioStatusFile(SLUG), 'utf8')); }
+        catch { return null; }
+        const fresh = Date.now() - Date.parse(Status.at) < ThreadBorderRouter.RADIO_STATUS_FRESH_MS;
+        if (!fresh || (Status.serial ?? null) !== Radio.serial) return null;
+
+        const radio = radioLabel(Radio);
+        switch (Status.outcome) {
+            case 'not_found':  return { gap: 'radio_not_found',  radio, message: `${radio} is not on the network.` };
+            case 'wrong_mac':  return { gap: 'radio_moved',      radio, message: `Something else answers at ${radio}'s last address.` };
+            case 'refused':    return { gap: 'radio_in_use',     radio, message: `${radio} is being used by another program or server.` };
+            case 'not_thread': return { gap: 'radio_not_thread', radio, message: `${radio} no longer answers as a Thread radio.` };
+            case 'found':
+                return state === 'inactive' || state === 'failed' ? null
+                    : { gap: 'border_router_crashing', radio, message: `${radio} is found, but the border router keeps stopping.` };
+            default:
+                return null;
+        }
     }
 
     /**

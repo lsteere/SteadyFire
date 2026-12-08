@@ -260,7 +260,10 @@ export default function SubsystemStatusStrip({
         .filter(Row => Row.detail?.gaps?.length)
         .map(Row => {
             const gap = Row.detail.gaps[0];
-            return { key: Row.key, gap, to: isBleGap(gap) ? 'bluetooth' : Row.key, name: nameOf(Row.key, Row.detail) };
+            // The row's detail fills the gap's words ({radio} for a border
+            // router's radio).
+            return { key: Row.key, gap, to: isBleGap(gap) ? 'bluetooth' : Row.key, name: nameOf(Row.key, Row.detail),
+                     params: Row.detail };
         });
 
     // ⚠ `group` COMES FROM THE SERVER. The registry that orders these icons is
@@ -339,7 +342,7 @@ export default function SubsystemStatusStrip({
                 every subsystem is clean, so a healthy system stays silent. */}
             {gapRowsFor(Shown_).length > 0 && (
                 <div className="col gap-xs pt-sm">
-                    {gapRowsFor(Shown_).map(({ key, gap, to, name }) => (
+                    {gapRowsFor(Shown_).map(({ key, gap, to, name, params }) => (
                         <button
                             key={`${key}-${gap}`}
                             type="button"
@@ -347,7 +350,7 @@ export default function SubsystemStatusStrip({
                             onClick={hasSubsystemRoute(to, user) && onOpenSubsystem ? () => onOpenSubsystem(to) : undefined}
                             disabled={!hasSubsystemRoute(to, user) || !onOpenSubsystem}
                         >
-                            {`⚠ ${name} — ${t(`monitor.gap_${gap}`)}`}
+                            {`⚠ ${name} — ${t(`monitor.gap_${gap}`, params)}`}
                         </button>
                     ))}
                 </div>

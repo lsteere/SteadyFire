@@ -2323,6 +2323,10 @@ export class MatterAdapter extends ProtocolAdapter {
      * setup until the next advertisement, and devices it cuts off raise their
      * own offline notices. A border router that does not announce its route
      * cannot be tested, so hearing it has to do.
+     *
+     * The answer: { reachable, gaps, message?, detail? }. `message` is the
+     * cause in one sentence, for the "unreachable" notice; `detail` is what
+     * the gap's words need ({ radio }).
      */
     async borderRouterHealth() {
         const Own = await this._otbrService();
@@ -2344,15 +2348,26 @@ export class MatterAdapter extends ProtocolAdapter {
             // then one refused reconnect, is the usual shape of a network
             // radio's stall.
             const up = Own.active && Own.running_ms >= MatterAdapter.BORDER_ROUTER_SETTLE_MS;
-            if (up) this._borderRouterStarted(Own.started);
-            return { reachable: up, gaps: [] };
+            if (up) {
+                this._borderRouterStarted(Own.started);
+                return { reachable: true, gaps: [] };
+            }
+            // Down: the cause, when its radio can say (spec §6). The verdict
+            // above is systemd's whatever the cause says.
+            const Trouble = this._BorderRouter.radioTrouble(Own.state);
+            if (!Trouble) return { reachable: false, gaps: [] };
+            return { reachable: false, gaps: [Trouble.gap], message: Trouble.message,
+                     detail: Trouble.radio ? { radio: Trouble.radio } : null };
         }
 
         const Selected = this.selectedNetwork();
         if (!Selected) return { reachable: null, gaps: [] };
 
         const Routers_ = await this._heardRouters(Selected.network_id);
-        if (Routers_.length === 0) return { reachable: false, gaps: ['no_thread_router'] };
+        if (Routers_.length === 0) {
+            return { reachable: false, gaps: ['no_thread_router'],
+                     message: 'No border router for the Thread network in use can be heard.' };
+        }
 
         const Offered_ = Routers_.map(BR => BR.Omr).filter(Boolean);
         if (Offered_.length === 0) return { reachable: true, gaps: [] };
@@ -2453,10 +2468,11 @@ export class MatterAdapter extends ProtocolAdapter {
      * it. Masked, which an older setup-otbr.sh used for the same purpose, still
      * reads as not in use.
      *
-     * @returns {Promise<{in_use: false}|{in_use: true, active: boolean, started: number, running_ms: number}|null>}
+     * @returns {Promise<{in_use: false}|{in_use: true, active: boolean, state: string, started: number, running_ms: number}|null>}
      *   null = no border router of our own installed (no systemctl, or OTBR was
      *   never installed). in_use false = installed and off. Otherwise active is
-     *   false for inactive | failed | activating; started is when the running
+     *   false for inactive | failed | activating, and state is that word;
+     *   started is when the running
      *   process began (monotonic µs, 0 when none runs), which changes with
      *   EVERY restart, a person's included (_borderRouterStarted); running_ms
      *   is how long ago that was (0 when none runs).
@@ -2482,7 +2498,7 @@ export class MatterAdapter extends ProtocolAdapter {
         // systemd's monotonic clock is CLOCK_MONOTONIC, which hrtime reads too.
         const now_us     = Number(process.hrtime.bigint() / 1000n);
         const running_ms = started > 0 ? Math.max(0, (now_us - started) / 1000) : 0;
-        return { in_use: true, active: active === 'active', started, running_ms };
+        return { in_use: true, active: active === 'active', state: active, started, running_ms };
     }
 
     getFabric() {

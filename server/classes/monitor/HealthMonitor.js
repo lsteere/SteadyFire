@@ -205,6 +205,12 @@ export class HealthMonitor {
         // reachable and still have one.
         this._Gaps = {};
 
+        // Per-subsystem cause, from a probe that can name one: { message,
+        // detail }. `message` is one sentence for the "unreachable" notice
+        // ({message} in its sentence, as Backup's), `detail` what the gap's
+        // words need on the status strip. Optional for every probe.
+        this._Causes = {};
+
         // Each protocol's own health, by CONFIG_SECTION — re-read once per
         // check cycle (see _check).
         this._Protocol_Health = new Map();
@@ -541,9 +547,10 @@ export class HealthMonitor {
         switch (key) {
             case 'border_router': {
                 // Degraded rides on gaps, like Backup below.
-                const { reachable, gaps } = (await this._borderRouterHealth()) ?? { reachable: null, gaps: [] };
-                this._Gaps.border_router = gaps;
-                return reachable;
+                const Health_ = (await this._borderRouterHealth()) ?? { reachable: null, gaps: [] };
+                this._Gaps.border_router   = Health_.gaps;
+                this._Causes.border_router = { message: Health_.message ?? null, detail: Health_.detail ?? null };
+                return Health_.reachable;
             }
             case 'bluetooth':
                 return await this._isBluetoothReady();
@@ -762,7 +769,7 @@ export class HealthMonitor {
             if (key === 'network' && this._Network_Link) Row.detail = this._Network_Link;
             // Reasons ride on `detail` alongside network's medium/RSSI — the
             // same channel, meaning "what this subsystem needs the UI to know".
-            if (Gaps.length > 0) Row.detail = { ...(Row.detail ?? {}), gaps: Gaps };
+            if (Gaps.length > 0) Row.detail = { ...(Row.detail ?? {}), gaps: Gaps, ...(this._Causes[key]?.detail ?? {}) };
             // A resource's figures and verdicts — what the System card draws.
             if (this._Readings[key]) Row.detail = { ...(Row.detail ?? {}), ...this._Readings[key] };
             return Row;
@@ -775,11 +782,13 @@ export class HealthMonitor {
     // going offline — before this, subsystem alerts were the one path that fired
     // every configured channel regardless of how bad the outage was.
     async _fire(name, phase) {
-        log(this.App, 'WARN', 'HealthMonitor', `Health transition → ${name} ${phase}`);
+        // The cause as it reads at the moment the outage is confirmed.
+        const message = phase === 'offline' ? (this._Causes[name]?.message ?? null) : null;
+        log(this.App, 'WARN', 'HealthMonitor', `Health transition → ${name} ${phase}${message ? `: ${message}` : ''}`);
         try {
             // How loudly a subsystem speaks is the alert's own business, inside
             // fireSubsystem — it is a user setting now, not a constant here.
-            await this.App.Notification?.fireSubsystem(name, phase);
+            await this.App.Notification?.fireSubsystem(name, phase, { message });
         } catch (err) {
             log(this.App, 'ERROR', 'HealthMonitor', `Failed to fire ${name} ${phase}`, err);
         }

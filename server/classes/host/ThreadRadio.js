@@ -51,6 +51,22 @@ export const RADIO_MACS_MAX = 8;
 const _URL_USB     = 'spinel+hdlc+uart';
 const _URL_NETWORK = 'spinel+hdlc+forkpty';
 
+/**
+ * Where the bridge says what last happened (spec D7): root-written,
+ * world-readable, replaced whole. A reason, never the verdict.
+ */
+export function radioStatusFile(slug) {
+    return `/run/${slug}/thread-radio.json`;
+}
+
+/**
+ * A network radio as people see it: the name it was chosen by (its own
+ * announced name), else its serial. Never a maker's name from the code.
+ */
+export function radioLabel(Radio) {
+    return Radio.name ?? `radio ${Radio.serial ?? Radio.macs?.[0] ?? ''}`.trim();
+}
+
 /** The program a network radio's URL runs: the bridge's root-owned launcher. */
 export function bridgeLauncher(slug) {
     return `/usr/local/sbin/${slug}-thread-radio-bridge`;
