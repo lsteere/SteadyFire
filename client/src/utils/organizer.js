@@ -311,6 +311,15 @@ export function makeItem(text = '') {
     return { item_id: buildCid(ENTITY.ITEM), text, done: 0, high_priority: 0 };
 }
 
+/**
+ * The change that checks an item off or back on — the one rule for every place
+ * a to-do's circle is tapped (its list, High Priority, the Calendar, Coming
+ * Up). Checking off takes its star away: High Priority is for what is left.
+ */
+export function toggleDonePatch(item) {
+    return item.done ? { done: 0 } : { done: 1, high_priority: 0 };
+}
+
 // ── Sharing ─────────────────────────────────────────────────────────────────
 // shared_with is null | 'all' | user_id[]. The share picker works on a list of
 // values ('all' or user ids); these turn one into the other, and say who an
@@ -472,6 +481,7 @@ function _baseOf(entry) {
         items:      (entry.items || []).map(it => ({
             item_id: it.item_id, text: it.text ?? '', done: it.done ? 1 : 0,
             high_priority: it.high_priority ? 1 : 0,
+            due_date: it.due_date ?? null, due_time: it.due_time ?? null, notice_days: it.notice_days ?? null,
         })),
         updated_at: entry.updated_at,
     };

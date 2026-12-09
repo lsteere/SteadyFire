@@ -195,6 +195,8 @@ const _FILE_MAP = {
     Bell:                'bell',
     CalendarDays:        'calendar-days',
     List:                'list',
+    // A to-do item's due date (user, 2026-12-09).
+    CalendarCheck:       'calendar-check',
     Curve:               'spline',
     Wand:                'wand',
     Handshake:           'handshake',
@@ -444,6 +446,9 @@ export const UnarchiveIcon        = (props) => <Glyph d={_d('ArchiveRestore')} {
 export const ReminderIcon         = (props) => <Glyph d={_d('Bell')} {...props} />;
 export const CalendarGridIcon     = (props) => <Glyph d={_d('CalendarDays')} {...props} />;
 export const EveryDayIcon         = (props) => <Glyph d={_d('List')} {...props} />;
+// A to-do item's due date: a day on the calendar with a check, never the
+// Month view's grid of days.
+export const DueIcon              = (props) => <Glyph d={_d('CalendarCheck')} {...props} />;
 export const ModeIcon             = (props) => <Glyph d={_d('shieldCheck')} {...props} />;
 
 // FavoriteButton — single source of truth for the favorite toggle button.

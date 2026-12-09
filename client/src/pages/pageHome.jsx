@@ -22,6 +22,7 @@ import { useSubscribeTimerEvents } from '../context/TimerEventsContext.js';
 import { useSubscribeNotificationEvents } from '../context/NotificationEventsContext.js';
 import { useUser } from '../context/UserContext.js';
 import { useOrganizer } from '../context/OrganizerContext.jsx';
+import { toggleDonePatch } from '../utils/organizer.js';
 import NoteCard from '../cards/cardNote.jsx';
 import SheetNoteShare from '../parts/sheetNoteShare.jsx';
 import HighPriorityCard, { HP_COLLAPSE_KEY } from '../cards/cardHighPriority.jsx';
@@ -320,8 +321,8 @@ export default function HomePage({
     // that ends off this card clears an overlap on it.
     const allDates   = useMemo(() => dateRows({
         dates: organizer.dates, dateNotices: organizer.dateNotices, user_id: organizer.user_id, today,
-        houseNotice: settings?.house_notice_days,
-    }), [organizer.dates, organizer.dateNotices, organizer.user_id, today, settings?.house_notice_days]);
+        houseNotice: settings?.house_notice_days, todos: organizer.todos,
+    }), [organizer.dates, organizer.dateNotices, organizer.user_id, today, settings?.house_notice_days, organizer.todos]);
     const comingUp   = useMemo(() => comingUpRows(allDates, today), [allDates, today]);
     const overlaps   = overlapNotes(overlapPairs(allDates, now), comingUp);
     useWakeAt(nextReminderEdge(allDates, now), now);
@@ -793,6 +794,7 @@ export default function HomePage({
                         onToggleCollapsed={() => organizer.toggleCollapsed(COMING_UP_COLLAPSE_KEY)}
                         onOpenDates={() => onOpenDates?.()}
                         onOpenDate={R_ => onOpenDates?.(R_.subject_cid)}
+                        onToggleDone={R_ => organizer.patchItem(R_.list.entry_id, R_.item.item_id, toggleDonePatch(R_.item))}
                     />
                 </>
             )}

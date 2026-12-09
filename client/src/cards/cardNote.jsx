@@ -20,12 +20,22 @@
 //
 // TodoItem is exported because the High Priority card draws the same rows,
 // gathered from every list rather than from one.
+//
+// ★ A DUE DATE (user, 2026-12-09) is set from the calendar button that sits
+//   beside Save while an item is edited — the row at rest keeps its four
+//   icons. Once set, a line under the item says it ("Due Fri, Dec 12 ·
+//   3:00 PM", "Overdue · …" once past and not done), and tapping that line
+//   opens the same sheet (onDue). The item is then on the Calendar tab.
 // ============================================================================
 
 import { useState, useEffect, useRef } from 'react';
 import { useSlideGroups, followOf } from '../hooks/useSwipeRow.js';
 import { useDragReorder }   from '../hooks/useDragReorder.js';
 import { cardActivate }     from '../utils/helpers.js';
+import { toggleDonePatch }  from '../utils/organizer.js';
+import { itemDue }          from '../utils/dates.js';
+import { houseNow }         from '../utils/display.js';
+import { useUser }          from '../context/UserContext.js';
 import { useT }             from '../context/I18nContext.jsx';
 import { CollapseChevron }  from '../parts/cardCollapse.jsx';
 import ModalConfirm         from '../parts/modalConfirm.jsx';
@@ -34,7 +44,7 @@ import {
     ShareIcon, AddIcon, CircleIcon, CircleCheckIcon,
     UnsyncedIcon, StarIcon, StarFilledIcon,
     DragIcon, ArchiveIcon, MoveIcon, EditIcon, FavoriteIcon, FavoriteFilledIcon,
-    NotesIcon, TodoListIcon, SaveIcon, ICON_SIZE_SM,
+    NotesIcon, TodoListIcon, SaveIcon, DueIcon, ICON_SIZE_SM,
 } from '../utils/Icons.jsx';
 import CardMenu             from '../parts/cardMenu.jsx';
 import styles from './cardNote.module.css';
@@ -82,10 +92,13 @@ function _beginItemEdit(el, setEditing) {
 // keeps focus until the click ends the edit.
 const _noFocus = (e) => e.preventDefault();
 
-export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onText, onRemove, onArchive, onBlockedArchive, onStar, onMove, onSlide, follow, focusId, clearFocus }) {
+export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onText, onRemove, onArchive, onBlockedArchive, onStar, onMove, onDue, onSlide, follow, focusId, clearFocus }) {
     const { t } = useT();
+    const { settings } = useUser();
     const taRef = useRef(null);
     const [editing, setEditing] = useState(false);
+    // Its due date in words, and whether that says Overdue.
+    const due = itemDue(item, houseNow(settings), settings, t);
 
     // contentEditable is uncontrolled: the browser owns the typed text nodes so
     // the text can flow around the floated icons (a textarea can't wrap around a
@@ -108,7 +121,8 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
     }, [focusId]); // eslint-disable-line react-hooks/exhaustive-deps
 
     return (
-        <div className={styles.todoRowWrap} {...{ [`data-${dataAttr}`]: index }} style={dnd.getRowStyle(index)}>
+        <div className={styles.todoRowWrap} {...{ [`data-${dataAttr}`]: index }} data-item-id={item.item_id}
+             style={dnd.getRowStyle(index)}>
             {/* Slide left removes the item; slide right archives it. An item
                 archives only once complete — until then the right slide explains
                 why (onBlockedArchive). A slide on a completed row carries every
@@ -149,6 +163,18 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
                         Move · star · drag. */}
                     {editing ? (
                     <span className="row-actions card-flow-actions">
+                        {/* The due date, set from here (see the file header):
+                            ends the edit as Save does, then opens its sheet. */}
+                        {onDue && (
+                            <button
+                                className="btn btn-icon"
+                                onMouseDown={_noFocus}
+                                onClick={() => { taRef.current?.blur(); onDue(); }}
+                                title={t('notes.due')}
+                            >
+                                <DueIcon />
+                            </button>
+                        )}
                         <button
                             className="btn btn-icon"
                             onMouseDown={_noFocus}
@@ -210,8 +236,14 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
                     />
                 </div>
             </SwipeRow>
+            {due && (
+                <div className={`${styles.itemLine} ${due.overdue ? 'text-attention' : 'dim'}${onDue ? ' pointer' : ''}`}
+                     onClick={onDue ?? undefined}>
+                    {due.text}
+                </div>
+            )}
             {item.conflict ? (
-                <div className={styles.itemConflict}>
+                <div className={`${styles.itemLine} text-attention`}>
                     {t('notes.conflict', {
                         group: item.conflict_group ? ` #${item.conflict_group}` : '',
                         who:   item.editor_name
@@ -226,7 +258,7 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
 
 // ── NoteCard ─────────────────────────────────────────────────────────────────
 
-export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabled, onTitle, onOpen, onAddItem, onMarkAllComplete, onItem, onRemoveItems, onArchiveItems, onBlockedArchiveItem, onReorderItems, onMoveItem, onShare, onDelete, onArchive, onItemStar, onBlockedDelete, favorites, onToggleFavorite, collapsed, onToggleCollapsed, focusId, clearFocus }) {
+export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabled, onTitle, onOpen, onAddItem, onMarkAllComplete, onItem, onRemoveItems, onArchiveItems, onBlockedArchiveItem, onReorderItems, onMoveItem, onItemDue, onShare, onDelete, onArchive, onItemStar, onBlockedDelete, favorites, onToggleFavorite, collapsed, onToggleCollapsed, focusId, clearFocus }) {
     const { t } = useT();
     const [editing,   setEditing]   = useState(false);
     const [titleDraft, setTitleDraft] = useState(card.title);
@@ -453,13 +485,14 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                                 dataAttr={itemDataAttr}
                                 dnd={itemDnd}
                                 canReorder={canReorderItems}
-                                onToggle={() => onItem(item.item_id, item.done ? { done: 0 } : { done: 1, high_priority: 0 })}
+                                onToggle={() => onItem(item.item_id, toggleDonePatch(item))}
                                 onText={text => onItem(item.item_id, { text })}
                                 onRemove={() => onRemoveItems(slideTargets(item))}
                                 onArchive={item.done ? () => onArchiveItems(doneItemIds) : null}
                                 onBlockedArchive={onBlockedArchiveItem}
                                 onStar={() => onItemStar(item.item_id)}
                                 onMove={onMoveItem ? () => onMoveItem(item) : null}
+                                onDue={onItemDue ? () => onItemDue(item) : null}
                                 onSlide={item.done ? st => reportSlide('done', item.item_id, st) : null}
                                 follow={item.done ? followOf(slideGroups.done, item.item_id) : null}
                                 focusId={focusId}

@@ -44,6 +44,11 @@
 // someone else's Details on a holiday ("Details from Larry"). The Details are
 // italic, a dash in front of their first line (user, same day).
 //
+// A TO-DO ITEM with a due date (kind 'todo', user 2026-12-09) is a row like a
+// reminder's, said in words ("All day · To-do", "3:00 PM · To-do"), with the
+// item's own check circle in front (`onToggleDone`), so it can be checked off
+// from the Calendar or Coming Up. Not done past its time, it says "Overdue".
+//
 // A reminder whose time crosses another's says so with the warning glyph AND
 // the other's name. Which of the two carries it, and on which day, is the
 // caller's (utils/dates.js overlapNotes); this only draws `overlaps`. The words
@@ -53,11 +58,11 @@
 
 import { useT }      from '../context/I18nContext.jsx';
 import { useUser }   from '../context/UserContext.js';
-import { ShareIcon, IssueIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { ShareIcon, IssueIcon, CircleIcon, CircleCheckIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { whenParts, awayText, reminderPhase, rowNoticeText } from '../utils/dates.js';
 import { formatWallDate } from '../utils/display.js';
 
-export default function DateRow({ row, now, day, overlaps, details, onNotice, onClick }) {
+export default function DateRow({ row, now, day, overlaps, details, onNotice, onToggleDone, onClick }) {
     const { t } = useT();
     const { settings } = useUser();
     const today = now.slice(0, 10);
@@ -67,12 +72,20 @@ export default function DateRow({ row, now, day, overlaps, details, onNotice, on
     const state = day && phase === 'due' && away !== t('dates.today') ? away : '';
     const choice = onNotice && phase !== 'ended';
     const W_    = whenParts(row, today, settings, t, day);
-    const frame = row.kind === 'house'
-        ? `${W_.frame} · ${t(row.rule?.set_code ? 'dates.kind_holiday' : 'dates.kind_special')}`
-        : W_.frame;
+    const kindWord = row.kind === 'house' ? t(row.rule?.set_code ? 'dates.kind_holiday' : 'dates.kind_special')
+                   : row.kind === 'todo'  ? t('dates.kind_todo')
+                   : null;
+    const frame = kindWord ? `${W_.frame} · ${kindWord}` : W_.frame;
     return (
         <div className="list-row" data-phase={phase ?? undefined} data-static={!onClick || undefined}
              onClick={onClick}>
+            {row.kind === 'todo' && onToggleDone && (
+                <button type="button" className="btn-bare shrink-0"
+                        title={row.done ? t('notes.todo_mark_undone') : t('notes.todo_mark_done')}
+                        onClick={e => { e.stopPropagation(); onToggleDone(); }}>
+                    {row.done ? <CircleCheckIcon /> : <CircleIcon />}
+                </button>
+            )}
             <span className="col flex-1 min-w-0">
                 {!day && (
                     <span className="row items-start dim font-sm">

@@ -287,6 +287,9 @@ export function OrganizerProvider({ send, connected, children }) {
 
     const visible      = useMemo(() => visibleEntries(entries, user_id), [entries, user_id]);
     const dates        = useMemo(() => visibleDates(entries, user_id), [entries, user_id]);
+    // The visible to-do lists, whose items with a due date are on the Calendar
+    // and Coming Up (utils/dates.js dateRows).
+    const todos        = useMemo(() => visible.filter(c => c.type === 'todo'), [visible]);
     const highPriority = useMemo(() => highPriorityItems(visible), [visible]);
 
     // ★ The Organizer switch (features.organizer, user 2026-11-23) — notes and
@@ -303,7 +306,7 @@ export function OrganizerProvider({ send, connected, children }) {
 
     const value = {
         entries, hydrated, visible, highPriority, user_id, create, shown, users,
-        dates, dateNotices: notices, setDateNotice, refreshDateNotices,
+        dates, todos, dateNotices: notices, setDateNotice, refreshDateNotices,
         sync,
         patchEntry, patchItems, patchItem, toggleItemField,
         addEntry, addItem, reorderEntries, reorderItems, moveItem,

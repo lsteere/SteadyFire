@@ -29,7 +29,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useDragReorder }   from '../hooks/useDragReorder.js';
 import { useFilterFlash }     from '../hooks/useFilterFlash.js';
 import { filterEntries, filtersFor, NOTE_FILTERS, ORGANIZER_FILTERS_KEY,
-         shareOptionsFor, userName } from '../utils/organizer.js';
+         shareOptionsFor, userName, toggleDonePatch } from '../utils/organizer.js';
 import { loadFilters, saveFilters } from '../utils/localPrefs.js';
 import Page          from '../parts/page.jsx';
 import Sheet, { CLEAR_FILTERS_VALUE, clearFiltersOption, newItemOption } from '../parts/sheet.jsx';
@@ -45,6 +45,7 @@ import { AddIcon } from '../utils/Icons.jsx';
 import ArchivedButton    from '../parts/buttonArchived.jsx';
 import RemindersSection  from '../parts/sectionReminders.jsx';
 import DateSheet         from '../parts/sheetDate.jsx';
+import ItemDueSheet      from '../parts/sheetItemDue.jsx';
 import { dateRows, nextReminderEdge, noticeOptions, rowNoticeValue, houseNotes, rowDetails,
          NOTICE_HIDDEN } from '../utils/dates.js';
 import { houseNow }      from '../utils/display.js';
@@ -109,8 +110,8 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
     const today    = now.slice(0, 10);
     const dateList = useMemo(() => dateRows({
         dates: organizer.dates, dateNotices: organizer.dateNotices, user_id, today,
-        houseNotice: settings?.house_notice_days,
-    }), [organizer.dates, organizer.dateNotices, user_id, today, settings?.house_notice_days]);
+        houseNotice: settings?.house_notice_days, todos: organizer.todos,
+    }), [organizer.dates, organizer.dateNotices, user_id, today, settings?.house_notice_days, organizer.todos]);
     useWakeAt(nextReminderEdge(dateList, now), now);
     const showDatesTab = canAdd || dateList.length > 0;
     // The date being added ({ entry: null }, with `day` when a day's ＋ was
@@ -143,19 +144,50 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
     // connection. Only a house date can be hidden.
     const [noticeRow, setNoticeRow] = useState(null);
     function openNotice(R_) {
-        if (R_.kind !== 'own' && !connected) { showToast?.(t('dates.notice_offline')); return; }
+        // Kept on the server: a shared reminder's and a holiday's. Your own
+        // reminder's and a due item's are kept as you go, like any change.
+        if ((R_.kind === 'shared' || R_.kind === 'house') && !connected) { showToast?.(t('dates.notice_offline')); return; }
         setNoticeRow(R_);
     }
     // Every row opens its sheet; a holiday or special date's opens at the day
-    // tapped (user, 2026-12-09 — until then a holiday opened nothing).
+    // tapped (user, 2026-12-09 — until then a holiday opened nothing). A due
+    // to-do opens its list instead, on the To-Dos tab, with it in view.
     function openDateRow(R_) {
+        if (R_.kind === 'todo') { revealItem(R_); return; }
         setDateSheet(R_.kind === 'house' ? { house: R_ } : { entry: R_.entry });
     }
+
+    // The to-do item to bring into view on the To-Dos tab, or null: its card
+    // is opened if folded, then it is scrolled to once drawn.
+    const [revealId, setRevealId] = useState(null);
+    function revealItem(R_) {
+        setView('todos');
+        if (collapsed[R_.list.entry_id]) toggleCollapsed(R_.list.entry_id);
+        setRevealId(R_.item.item_id);
+    }
+    useEffect(() => {
+        if (!revealId || view !== 'todos') return;
+        const frame = requestAnimationFrame(() => {
+            // Its own list's copy: a starred item is in High Priority too, above.
+            const all = document.querySelectorAll(`[data-item-id="${revealId}"]`);
+            all[all.length - 1]?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            setRevealId(null);
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [revealId, view]);
+
+    // The to-do item whose due date is being set ({ entry_id, item_id }), or
+    // null — read live, so the sheet shows the item as it stands.
+    const [dueFor, setDueFor] = useState(null);
+    const dueItem = dueFor
+        ? organizer.todos.find(c => c.entry_id === dueFor.entry_id)?.items?.find(it => it.item_id === dueFor.item_id) ?? null
+        : null;
     async function chooseNotice(value) {
         const R_ = noticeRow;
         setNoticeRow(null);
         try {
             if (R_.kind === 'own') patchEntry(R_.subject_cid, { notice_days: value });
+            else if (R_.kind === 'todo') patchItem(R_.list.entry_id, R_.item.item_id, { notice_days: value });
             else await organizer.setDateNotice(R_.subject_cid,
                 value === NOTICE_HIDDEN ? { hidden: true } : { notice_days: value });
         } catch (err) {
@@ -274,7 +306,8 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
                     onAdd={canAdd ? day => setDateSheet({ entry: null, day }) : null}
                     onDelete={R_ => organizer.deleteEntry(R_.entry.entry_id)}
                     onArchive={R_ => organizer.archiveEntryById(R_.entry.entry_id)}
-                    detailsOf={detailsOf} />
+                    detailsOf={detailsOf}
+                    onToggleDone={R_ => patchItem(R_.list.entry_id, R_.item.item_id, toggleDonePatch(R_.item))} />
             ) : (<>
             {filtersActive && (
                 <div className={styles.filterNotice}>{t('notes.sort_disabled')}</div>
@@ -338,6 +371,7 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
                         onBlockedArchiveItem={() => showToast?.(t('notes.item_archive_blocked'))}
                         onReorderItems={(from, to) => organizer.reorderItems(card.entry_id, from, to)}
                         onMoveItem={item => setMoveTarget({ entry_id: card.entry_id, item })}
+                        onItemDue={item => setDueFor({ entry_id: card.entry_id, item_id: item.item_id })}
                         onShare={() => setShareCardId(card.entry_id)}
                         onDelete={() => organizer.deleteEntry(card.entry_id)}
                         onArchive={() => organizer.archiveEntryById(card.entry_id)}
@@ -379,6 +413,17 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
                 shareOptions={shareOptions}
                 users={users}
                 onClose={() => setDateSheet(null)}
+            />
+
+            {/* A to-do item's due date */}
+            <ItemDueSheet
+                open={dueItem != null}
+                item={dueItem}
+                defaultNotice={settings?.default_notice_days}
+                today={today}
+                onSave={fields => patchItem(dueFor.entry_id, dueFor.item_id, fields)}
+                onRemove={() => patchItem(dueFor.entry_id, dueFor.item_id, { due_date: null, due_time: null, notice_days: null })}
+                onClose={() => setDueFor(null)}
             />
 
             {/* A date's Coming Up choice */}

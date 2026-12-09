@@ -31,7 +31,8 @@ import { useT } from '../context/I18nContext.jsx';
 import {
     dateProblem, endDateForTime, addMinutesToClock, addDays, daysBetween, DEFAULT_HOUSE_NOTICE_DAYS,
 } from '../../../shared/DateRules.js';
-import { noticeText, noticeOptions, lengthText, whenParts, rowNoticeValue, NOTICE_HIDDEN } from '../utils/dates.js';
+import { lengthText, whenParts, rowNoticeValue } from '../utils/dates.js';
+import NoticePicker from './pickerNotice.jsx';
 import { formatWallDate } from '../utils/display.js';
 import { useUser } from '../context/UserContext.js';
 import { shareValuesOf, toggleShareValue, sharedWithOf, shareText, userName } from '../utils/organizer.js';
@@ -133,7 +134,6 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
     const [D_, setD]          = useState(() => _draftOf(entry, startDate || today, defaultNotice));
     const [endsOpen,  setEndsOpen]  = useState(false);
     const [mine, setMine]     = useState(firstMine);
-    const [noticeOpen, setNoticeOpen] = useState(false);
     // Sharing is part of the draft like every other field: kept on Save, undone
     // by ✕. `shareValues` is the picker's working list while it is open.
     const [shareValues, setShareValues] = useState(null);
@@ -207,7 +207,6 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
     // creator's (which is what applies until they choose); a holiday's is yours.
     const noticeShown = house ? mine : recipient ? (mine ?? entry?.notice_days) : D_.notice_days;
     const ownNotice   = recipient || !!house;
-    const noticeWords = v => (v === NOTICE_HIDDEN ? t('dates.dont_show') : noticeText(v, t));
     // A holiday's day and kind, as its row says them.
     const W_ = house ? whenParts(house, today, settings, t) : null;
 
@@ -293,13 +292,9 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
 
                 </>)}
 
-                <div className="row pointer" onClick={() => setNoticeOpen(true)}>
-                    <span className="dim font-sm">{ownNotice ? t('dates.my_notice') : t('dates.notice')}</span>
-                    <span className="row gap-sm ml-auto">
-                        <span className="dim font-sm">{noticeWords(noticeShown)}</span>
-                        <span className="dim">›</span>
-                    </span>
-                </div>
+                <NoticePicker label={ownNotice ? t('dates.my_notice') : t('dates.notice')}
+                              value={noticeShown} canHide={!!house}
+                              onChange={n => { if (ownNotice) setMine(n); else set({ notice_days: n }); }} />
 
                 {!house && (
                 <label className="row pointer">
@@ -343,11 +338,6 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
                value={endsValue}
                onSelect={pickEnds}
                onClose={() => setEndsOpen(false)} />
-        <Sheet open={noticeOpen} title={ownNotice ? t('dates.my_notice') : t('dates.notice')}
-               options={noticeOptions(t, { canHide: !!house })}
-               value={noticeShown}
-               onSelect={n => { if (ownNotice) setMine(n); else set({ notice_days: n }); setNoticeOpen(false); }}
-               onClose={() => setNoticeOpen(false)} />
         </>
     );
 }

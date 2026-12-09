@@ -102,11 +102,12 @@
 /* Conflict note under a duplicated to-do item (same item edited two ways).
    position:relative lifts it above the absolutely-positioned delete backdrop,
    which otherwise paints over this non-positioned sibling. */
-.itemConflict {
+/* A line under a to-do item — its conflict note, or its due date. The
+   colour is the caller's (text-attention, dim). */
+.itemLine {
     position: relative;
     font-size: var(--font-size-sm);
     line-height: 1.3;
-    color: var(--attention);
     background: var(--surface2);
     padding: 0 var(--space-xs) var(--space-xs) var(--space-3xl);
 }

@@ -25,7 +25,7 @@ import styles              from './cardNote.module.css';
 // like High Priority's: no entry id can take this shape.
 export const COMING_UP_COLLAPSE_KEY = '__coming_up__';
 
-export default function ComingUpCard({ rows, overlaps, now, collapsed, onToggleCollapsed, onOpenDates, onOpenDate }) {
+export default function ComingUpCard({ rows, overlaps, now, collapsed, onToggleCollapsed, onOpenDates, onOpenDate, onToggleDone }) {
     const { t } = useT();
     return (
         <div className={`card ${styles.noteCard}`}>
@@ -46,7 +46,8 @@ export default function ComingUpCard({ rows, overlaps, now, collapsed, onToggleC
             {!collapsed && (
                 <div className="card-body">
                     <DateRowList rows={rows} notes={overlaps}
-                                 renderRow={(R_, inRow) => <DateRow row={R_} now={now} overlaps={inRow} onClick={() => onOpenDate(R_)} />} />
+                                 renderRow={(R_, inRow) => <DateRow row={R_} now={now} overlaps={inRow} onClick={() => onOpenDate(R_)}
+                                                  onToggleDone={onToggleDone ? () => onToggleDone(R_) : undefined} />} />
                 </div>
             )}
         </div>

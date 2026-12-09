@@ -5,7 +5,7 @@ import { CommandError, requireParams, actingUserId } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 import { buildCid, log } from '../../../../shared/Utils.js';
 import { ENTITY } from '../../../../shared/cid.js';
-import { dateProblem, ymdOf, NOTICE_DAYS, DEFAULT_HOUSE_NOTICE_DAYS } from '../../../../shared/DateRules.js';
+import { dateProblem, ymdOf, parseYmd, isClock, NOTICE_DAYS, DEFAULT_HOUSE_NOTICE_DAYS } from '../../../../shared/DateRules.js';
 
 // ============================================================================
 // ORGANIZER HANDLERS — local-first organizer entries (text notes, to-do lists);
@@ -139,7 +139,31 @@ export function organizerHandlers(app) {
 
     function _normItem(it) {
         return { item_id: it.item_id, text: it.text ?? '', done: it.done ? 1 : 0,
-                 high_priority: it.high_priority ? 1 : 0 };
+                 high_priority: it.high_priority ? 1 : 0, ..._dueFields(it) };
+    }
+
+    // An item's due date (migration 5036), as stored: a real day or none; a
+    // time only with a day; a notice only one of those offered. Something
+    // malformed is dropped rather than refused — the item itself still syncs.
+    function _dueFields(it) {
+        const due_date = parseYmd(it.due_date) ? it.due_date : null;
+        return {
+            due_date,
+            due_time:    due_date && isClock(it.due_time) ? it.due_time : null,
+            notice_days: due_date && NOTICE_DAYS.includes(Number(it.notice_days)) ? Number(it.notice_days) : null,
+        };
+    }
+    // Has the due date changed between two copies of an item?
+    function _dueChanged(a, b) {
+        const A_ = _dueFields(a), B_ = _dueFields(b);
+        return A_.due_date !== B_.due_date || A_.due_time !== B_.due_time || A_.notice_days !== B_.notice_days;
+    }
+    // The due date merges on its own: whichever side changed it wins, mine when
+    // both did — a date is not worth a duplicate row. `out` is the copy chosen
+    // for everything else.
+    function _withDue(out, b, m, t) {
+        const src = b && !_dueChanged(b, m) ? t : m;
+        return { ...out, ..._dueFields(src) };
     }
     // Short shared tag linking the two copies of a conflict.
     function _shortId() {
@@ -211,6 +235,7 @@ export function organizerHandlers(app) {
             if (t) {
                 const mChanged = !b || _itemChanged(b, m);
                 const tChanged = !b || _itemChanged(b, t);
+                const mDue     = !b || _dueChanged(b, m);
                 if (t.conflict) {
                     out.push(_keepTheirs(t));                                          // divergence already captured on theirs → keep it, don't mint a new pair
                 } else if (mChanged && tChanged && _itemChanged(m, t)) {
@@ -218,13 +243,15 @@ export function organizerHandlers(app) {
                     out.push({ ..._keepTheirs(t), conflict: 1, conflict_group: cg });
                     out.push({ ..._mineItem(m, mineUser), item_id: buildCid(ENTITY.ITEM), conflict: 1, conflict_group: cg });
                 } else if (mChanged) {
-                    out.push(_mineItem(m, mineUser));                                  // mine changed → mine (clears conflict)
+                    out.push(_withDue(_mineItem(m, mineUser), b, m, t));               // mine changed → mine (clears conflict)
+                } else if (mDue) {
+                    out.push({ ..._keepTheirs(t), ..._dueFields(m) });                 // only my due date changed → theirs with it
                 } else {
                     out.push(_keepTheirs(t));                                          // theirs changed (or neither)
                 }
             } else if (!b) {
                 out.push(_mineItem(m, mineUser));                                      // I added it
-            } else if (_itemChanged(b, m)) {
+            } else if (_itemChanged(b, m) || _dueChanged(b, m)) {
                 out.push(_mineItem(m, mineUser));                                      // they deleted, I edited → keep mine
             }
             // else: they deleted, I didn't touch → drop
@@ -233,7 +260,7 @@ export function organizerHandlers(app) {
             if (seen.has(t.item_id)) continue;
             const b = baseMap.get(t.item_id);
             if (!b) out.push(_keepTheirs(t));                                          // they added concurrently → keep
-            else if (_itemChanged(b, t)) out.push(_keepTheirs(t));                     // I deleted, they edited → keep theirs
+            else if (_itemChanged(b, t) || _dueChanged(b, t)) out.push(_keepTheirs(t)); // I deleted, they edited → keep theirs
             // else: I deleted, they didn't touch → drop
         }
 
@@ -291,7 +318,8 @@ export function organizerHandlers(app) {
             body = r.body; conflict = r.conflict;
         } else if (!c.deleted && c.type === 'todo' && c.base) {
             const theirsItems = await app.Database.all(
-                `SELECT item_id, text, done, high_priority, conflict, edited_by, conflict_group FROM organizer_item WHERE entry_id = ? AND archived = 0 ORDER BY sort`,
+                `SELECT item_id, text, done, high_priority, conflict, edited_by, conflict_group, due_date, due_time, notice_days
+                   FROM organizer_item WHERE entry_id = ? AND archived = 0 ORDER BY sort`,
                 [c.entry_id]);
             const r = _mergeItems(c.base, c.items, theirsItems, user_id, mineNewer);
             items = r.items; conflict = r.conflict;
@@ -324,8 +352,9 @@ export function organizerHandlers(app) {
             const it = items[i];
             if (!it.item_id) continue;
             await app.Database.run(
-                `INSERT INTO organizer_item (item_id, entry_id, text, done, high_priority, sort, updated_at, conflict, edited_by, conflict_group)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                `INSERT INTO organizer_item (item_id, entry_id, text, done, high_priority, sort, updated_at, conflict, edited_by, conflict_group,
+                                             due_date, due_time, notice_days)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                  ON CONFLICT (item_id) DO UPDATE SET
                      entry_id        = EXCLUDED.entry_id,
                      text           = EXCLUDED.text,
@@ -335,9 +364,13 @@ export function organizerHandlers(app) {
                      updated_at     = EXCLUDED.updated_at,
                      conflict       = EXCLUDED.conflict,
                      edited_by      = EXCLUDED.edited_by,
-                     conflict_group = EXCLUDED.conflict_group`,
+                     conflict_group = EXCLUDED.conflict_group,
+                     due_date       = EXCLUDED.due_date,
+                     due_time       = EXCLUDED.due_time,
+                     notice_days    = EXCLUDED.notice_days`,
                 [it.item_id, entry_id, it.text ?? null, it.done ? 1 : 0, it.high_priority ? 1 : 0,
-                 i, updated_at, it.conflict ? 1 : 0, it.edited_by ?? null, it.conflict_group ?? null]
+                 i, updated_at, it.conflict ? 1 : 0, it.edited_by ?? null, it.conflict_group ?? null,
+                 ...(D_ => [D_.due_date, D_.due_time, D_.notice_days])(_dueFields(it))]
             );
         }
         const ids = items.map(it => it.item_id).filter(Boolean);
@@ -401,7 +434,8 @@ export function organizerHandlers(app) {
         if (todoIds.length === 0) return entries;
         const ph   = todoIds.map(() => '?').join(', ');
         const rows = await app.Database.all(
-            `SELECT item_id, entry_id, text, done, high_priority, sort, conflict, edited_by, conflict_group
+            `SELECT item_id, entry_id, text, done, high_priority, sort, conflict, edited_by, conflict_group,
+                    due_date, due_time, notice_days
                FROM organizer_item
               WHERE archived = 0 AND entry_id IN (${ph})
               ORDER BY entry_id, sort`,
@@ -414,7 +448,7 @@ export function organizerHandlers(app) {
         for (const r of rows) {
             const arr  = byEntry.get(r.entry_id) || [];
             const item = { item_id: r.item_id, text: r.text ?? '', done: r.done ? 1 : 0,
-                           high_priority: r.high_priority ? 1 : 0 };
+                           high_priority: r.high_priority ? 1 : 0, ..._dueFields(r) };
             if (r.conflict) {
                 item.conflict       = 1;
                 item.conflict_group = r.conflict_group ?? null;

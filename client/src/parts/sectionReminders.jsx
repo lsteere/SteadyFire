@@ -57,7 +57,8 @@
 //   The choice is still in each reminder's sheet.
 // ★ EVERY row opens its sheet, a holiday's or special date's too, at the day
 //   it is listed under (user, 2026-12-09): the reminder sheet, where its
-//   Details for that year are typed (parts/sheetDate.jsx).
+//   Details for that year are typed (parts/sheetDate.jsx). A due to-do's row
+//   opens its list on the To-Dos tab instead, and its circle checks it off.
 //
 // The rows, and what a tap does, are the page's (pageOrganizer.jsx): it owns
 // the reminder sheet, which a Coming Up line on Home opens too, and the Show on
@@ -76,8 +77,8 @@ import { byOccurrence, daysOf, overlapPairs, overlapNotes, cellTimes, reminderPh
          dayAwayText, repeats, rowsBetween } from '../utils/dates.js';
 import { addDays, weekdayOf } from '../../../shared/DateRules.js';
 import { formatWallMonth, formatWallDate, formatWallWeekday } from '../utils/display.js';
-import { AddIcon, ArchiveIcon, IssueIcon, ReminderIcon, CalendarGridIcon, EveryDayIcon,
-         ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { AddIcon, ArchiveIcon, IssueIcon, ReminderIcon, CalendarGridIcon, EveryDayIcon, CheckIcon,
+         ICON_SIZE_SM, ICON_SIZE_XS } from '../utils/Icons.jsx';
 import styles from './sectionReminders.module.css';
 
 // The three views, and the device key the chosen one is kept under.
@@ -107,9 +108,10 @@ function _addMonths(month, n) {
  * @param {Function} props.onDelete(R_)  your own reminder slid left
  * @param {Function} props.onArchive(R_) your own reminder slid right
  * @param {Function} props.detailsOf(R_)  a row's Details, [{ key, body, who }]
+ * @param {Function} props.onToggleDone(R_) a due to-do's circle tapped
  */
 export default function RemindersSection({ rows, now, user_id, onOpen, onNotice, onArchived, onAdd, onDelete, onArchive,
-                                           detailsOf }) {
+                                           detailsOf, onToggleDone }) {
     const { t } = useT();
     const { settings } = useUser();
     // Which view every month card is drawn in (VIEWS), remembered on this device.
@@ -191,6 +193,7 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
     const line = (R_, day, overlaps, withDetails) => {
         const row = <DateRow row={R_} now={now} day={day} overlaps={overlaps}
                              details={withDetails ? detailsOf(R_) : undefined}
+                             onToggleDone={() => onToggleDone(R_)}
                              onNotice={inList ? () => onNotice(R_) : undefined}
                              onClick={() => onOpen(R_)} />;
         if (R_.kind !== 'own' || R_.entry.owner_user_id !== user_id) return row;
@@ -279,7 +282,11 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
                                     {T_ && <span className={styles.entryTime}>
                                         {T_.start}{T_.end && <span className={styles.entryEnd}>–{T_.end}</span>}
                                     </span>}
-                                    <span className={styles.entryName}>{B_.R_.name || t('dates.untitled')}</span>
+                                    <span className={styles.entryName}>
+                                        {/* A due to-do checked off: faded like an ended reminder, and a check. */}
+                                        {B_.R_.kind === 'todo' && B_.R_.done && <CheckIcon size={ICON_SIZE_XS} aria-hidden="true" />}
+                                        {B_.R_.name || t('dates.untitled')}
+                                    </span>
                                 </span>
                             );
                         })}

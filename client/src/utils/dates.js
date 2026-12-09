@@ -5,8 +5,15 @@
 // dates.js
 // ============================================================================
 // The Organizer's dates as rows to draw (design/Dates_Design.md §4–§5): a
-// person's own dates, dates shared with them, and every house date, each at
-// its current or next occurrence with the notice that applies to THIS person.
+// person's own dates, dates shared with them, every house date, and every
+// to-do item with a due date (user, 2026-12-09), each at its current or next
+// occurrence with the notice that applies to THIS person.
+//
+// ★ A DUE TO-DO behaves like a reminder with three differences: not done
+//   past its time it is OVERDUE — it stays on Coming Up, its row stays red and
+//   says "Overdue", where a reminder would fade; once checked off it leaves
+//   Coming Up and fades on its day; and its time is a deadline, never a span,
+//   so it overlaps nothing.
 // Coming Up on Home and the Reminders tab draw from the same rows, so the two
 // can never disagree about what is coming up.
 //
@@ -26,14 +33,17 @@ import { formatClock, formatClockShort, formatWallDate } from './display.js';
  * @param {object}   args
  * @param {object[]} args.dates    visible date entries (OrganizerContext.dates)
  * @param {{notices:object[], house:object[]}} args.dateNotices
+ * @param {object[]} [args.todos]  visible to-do lists, whose items with a due
+ *                   date are rows of kind 'todo'
  * @param {string}   args.user_id
  * @param {string}   args.today    'YYYY-MM-DD' on the server clock
  * @param {number}   args.houseNotice  a house date's notice for anyone who has
  *                   not chosen one (settings.house_notice_days)
- * @returns {object[]} rows: { key, kind: 'own'|'shared'|'house', subject_cid,
- *          name, entry?, rule?, occ, observed?, notice, hidden, start_time, end_time }
+ * @returns {object[]} rows: { key, kind: 'own'|'shared'|'house'|'todo', subject_cid,
+ *          name, entry?, rule?, item?, list?, done?, occ, observed?, notice, hidden,
+ *          start_time, end_time }
  */
-export function dateRows({ dates, dateNotices, user_id, today, houseNotice }) {
+export function dateRows({ dates, dateNotices, user_id, today, houseNotice, todos }) {
     const mine = new Map((dateNotices?.notices ?? []).map(N_ => [N_.subject_cid, N_]));
     const house = new Set((dateNotices?.house ?? []).map(H_ => H_.special_date_cid));
     const rows = [];
@@ -79,6 +89,26 @@ export function dateRows({ dates, dateNotices, user_id, today, houseNotice }) {
             start_time:  null,
             end_time:    null,
         });
+    }
+    // Every to-do item with a due date, on that day. Its notice is the item's.
+    for (const list of todos ?? []) {
+        for (const item of list.items ?? []) {
+            if (!item.due_date) continue;
+            rows.push({
+                key:         item.item_id,
+                kind:        'todo',
+                subject_cid: item.item_id,
+                name:        item.text || '',
+                item,
+                list,
+                done:        !!item.done,
+                occ:         { start: item.due_date, end: item.due_date },
+                notice:      item.notice_days ?? 0,
+                hidden:      false,
+                start_time:  item.due_time ?? null,
+                end_time:    null,
+            });
+        }
     }
     return rows;
 }
@@ -181,9 +211,14 @@ export function byOccurrence(a, b) {
     return (a.start_time ?? '').localeCompare(b.start_time ?? '') || a.name.localeCompare(b.name);
 }
 
-/** The rows on Coming Up today (D5, D21), soonest first. A hidden one never is. */
+/**
+ * The rows on Coming Up today (D5, D21), soonest first. A hidden one never is;
+ * a due to-do is from its notice day until it is DONE, however overdue.
+ */
 export function comingUpRows(rows, today) {
-    return rows.filter(R_ => !R_.hidden && isComingUp(R_.occ, R_.notice, today)).sort(byOccurrence);
+    return rows.filter(R_ => !R_.hidden && (R_.kind === 'todo'
+        ? !R_.done && today >= addDays(R_.occ.start, -Number(R_.notice || 0))
+        : isComingUp(R_.occ, R_.notice, today))).sort(byOccurrence);
 }
 
 // ── How near a reminder is ──────────────────────────────────────────────────
@@ -247,10 +282,22 @@ function _edges(R_) {
     };
 }
 
+// When a due to-do not done is OVERDUE: at its time, or — all day — once its
+// day is over.
+function _overdueAt(E_) {
+    return E_.startAt ?? E_.endedAt;
+}
+
 /** 'soon' | 'due' | 'ended' | null — how near a row is at `now` ('YYYY-MM-DD HH:MM'). */
 export function reminderPhase(R_, now) {
     const E_ = _edges(R_);
     if (!E_)                return null;
+    // A to-do ends when it is done, not when its time passes.
+    if (R_.kind === 'todo') {
+        if (R_.done)            return 'ended';
+        if (now >= E_.dueAt)    return 'due';
+        return now >= E_.soonAt ? 'soon' : null;
+    }
     if (now >= E_.endedAt)  return 'ended';
     if (now >= E_.dueAt)    return 'due';
     if (now >= E_.soonAt)   return 'soon';
@@ -281,7 +328,8 @@ function _beforeEndOf(x, T_) {
 export function overlapPairs(rows, now) {
     const timed = [];
     for (const R_ of rows) {
-        if (R_.start_time == null) continue;
+        // A due to-do's time is a deadline, not time taken up.
+        if (R_.start_time == null || R_.kind === 'todo') continue;
         const E_ = _edges(R_);
         if (!E_ || now >= E_.endedAt) continue;
         timed.push({ R_, startAt: E_.startAt, endAt: E_.endAt });
@@ -496,18 +544,38 @@ export function dayAwayText(day, today, t) {
  */
 export function awayText(R_, now, t, settings) {
     const E_ = _edges(R_);
-    if (!E_ || now >= E_.endedAt) return '';
+    if (!E_) return '';
+    const todo = R_.kind === 'todo';
+    // A to-do ends when it is done; until then, past its time, it is overdue.
+    if (todo ? R_.done : now >= E_.endedAt) return '';
+    if (todo && now >= _overdueAt(E_)) return t('dates.overdue');
     const today = now.slice(0, 10);
     const start = _startDay(R_);
     if (start > today) return dayAwayText(start, today, t);
     if (E_.startAt && now < E_.startAt) {
-        return now >= E_.dueAt ? t('dates.starts_in', { length: lengthText(minutesBetween(now, E_.startAt), t) })
+        const length = lengthText(minutesBetween(now, E_.startAt), t);
+        return now >= E_.dueAt ? t(todo ? 'dates.due_in' : 'dates.starts_in', { length })
                                : t('dates.today');
     }
     // A moment (no end time) is "now" until it has ended, never "just ended".
     if (E_.endAt > E_.startAt && now >= E_.endAt) return t('dates.just_ended');
     if (R_.occ && R_.occ.end > today) return t('dates.until', { when: formatWallDate(R_.occ.end, today) });
     return E_.startAt ? t('dates.happening') : t('dates.today');
+}
+
+/**
+ * A to-do item's due date in words, for the line under it in its list: "Due
+ * Fri, Dec 12 · 3:00 PM", or "Overdue · …" once it is past and not done —
+ * { text, overdue }, or null when it has none.
+ */
+export function itemDue(item, now, settings, t) {
+    if (!item?.due_date) return null;
+    const today = now.slice(0, 10);
+    const when  = item.due_time
+        ? `${formatWallDate(item.due_date, today)} · ${formatClock(item.due_time, settings)}`
+        : formatWallDate(item.due_date, today);
+    const late  = !item.done && (item.due_time ? now >= `${item.due_date} ${item.due_time}` : today > item.due_date);
+    return { text: t(late ? 'notes.due_overdue' : 'notes.due_on', { when }), overdue: late };
 }
 
 /** A length in words: "45 minutes", "1 hour", "1 hour 30 minutes" (never "1h 30m"). */

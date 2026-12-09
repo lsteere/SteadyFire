@@ -13,6 +13,7 @@
 import { useT }            from '../context/I18nContext.jsx';
 import { CollapseChevron } from '../parts/cardCollapse.jsx';
 import { TodoItem }        from './cardNote.jsx';
+import { toggleDonePatch } from '../utils/organizer.js';
 import { FavoriteButton }  from '../utils/Icons.jsx';
 import styles              from './cardNote.module.css';
 
@@ -62,7 +63,7 @@ export default function HighPriorityCard({ items, onItem, onItemStar, onHome, on
                                 dataAttr="hp-item"
                                 dnd={_NO_DND}
                                 canReorder={false}
-                                onToggle={() => onItem(entry.entry_id, item.item_id, item.done ? { done: 0 } : { done: 1, high_priority: 0 })}
+                                onToggle={() => onItem(entry.entry_id, item.item_id, toggleDonePatch(item))}
                                 onText={text => onItem(entry.entry_id, item.item_id, { text })}
                                 onRemove={null}
                                 onArchive={null}
