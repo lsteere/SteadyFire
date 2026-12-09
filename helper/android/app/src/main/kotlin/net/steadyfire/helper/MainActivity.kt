@@ -178,10 +178,12 @@ class MainActivity : Activity() {
         PairingService.start(this, raw)
     }
 
+    // The whole disclaimer, the same text DISCLAIMER.md, Terms of Use and the
+    // install page show: what a person accepts is never a summary of it.
     private fun askDisclaimer() {
-        say(R.string.disclaimer_title, getString(R.string.disclaimer_text))
+        // Too long to be read out by itself.
+        say(getString(R.string.disclaimer_title), disclaimerText(), View.ACCESSIBILITY_LIVE_REGION_NONE)
         buttons(
-            R.string.disclaimer_full to { fullDisclaimer() },
             R.string.accept to {
                 Disclaimer(this).accept()
                 proceed()
@@ -191,13 +193,6 @@ class MainActivity : Activity() {
                 finishAndRemoveTask()
             },
         )
-        scroll.scrollTo(0, 0)
-    }
-
-    private fun fullDisclaimer() {
-        // Too long to be read out by itself.
-        say(getString(R.string.disclaimer_title), disclaimerText(), View.ACCESSIBILITY_LIVE_REGION_NONE)
-        buttons(R.string.back to { askDisclaimer() })
         scroll.scrollTo(0, 0)
     }
 

@@ -52,35 +52,34 @@ This software is under active development and has not reached a stable, feature-
 
 ## The SteadyFire Helper app for Android
 
-The SteadyFire Helper is different from the rest of SteadyFire. It is not a
-page in a browser, which limits what a page can do to your phone. It is an app
-installed on the phone, and it uses the phone's Bluetooth and network
-directly.
+SteadyFire Helper is an app you install on an Android phone. Unlike a web
+page, it can use the phone's Bluetooth and network directly. Please read these
+points before you use it.
 
-- **It acts on your server's instructions.** While it is helping, the server
-  you agreed to can use the phone's Bluetooth to connect to, read from and
-  write to any Bluetooth Low Energy device in reach, not only the one you are
-  adding. Agree only to a server you run or fully trust.
-- **Its connection may not be encrypted.** On a home network it is normally
-  plain HTTP, and someone on that network could read it, change it, or pose as
-  your server.
-- **It keeps running** while you use another app or lock the phone, until it
-  finishes or you cancel it.
-- **It may affect your phone.** It may interfere with other Bluetooth
-  connections (headphones, a watch, a car, a medical device), use battery, or
-  cause the phone or its apps to slow down, stop responding or restart. Do not
-  use it on a phone you depend on for a medical device or for emergency calls.
-- **It is not from an app store.** No store has reviewed it, and installing it
-  may mean allowing apps from your browser or turning off a protection such as
-  Auto Blocker. That is your choice and your risk: turn it back on afterward.
-  Download the helper only from your own server or the SteadyFire project.
-- **It does not update itself.** You are responsible for installing newer
-  versions, including security fixes.
+- **Your server controls it.** While the helper is running, your server can
+  use the phone's Bluetooth to connect to any nearby Bluetooth device, not just
+  the one you are adding. Only allow a server you run yourself or fully trust.
+- **The connection may not be private.** On a home network, the helper usually
+  talks to your server without encryption. Someone else on that network could
+  see that traffic, change it, or pretend to be your server.
+- **It keeps running in the background.** It continues while you use other
+  apps or lock the phone, until it finishes or you cancel it.
+- **It may affect your phone.** It may disrupt other Bluetooth connections,
+  such as headphones, a watch, a car or a medical device. It uses battery, and
+  it could make the phone or its apps slow down, freeze or restart. Do not use
+  it on a phone you rely on for a medical device or for emergency calls.
+- **It does not come from an app store.** No app store has checked it. To
+  install it, you may have to allow apps from your browser or turn off a
+  protection such as Samsung's Auto Blocker. If you do, turn the protection
+  back on afterward. Download the helper only from your own server or from the
+  SteadyFire project.
+- **It does not update itself.** You need to install new versions yourself,
+  including security fixes.
 
-You install and use it entirely at your own risk. To the maximum extent
-permitted by law, the authors and contributors are not liable for any damage
-to or loss of use of your phone or any other device, loss of data, loss of
-privacy, or cost of repair or replacement arising from it.
+You install and use the helper at your own risk. As far as the law allows, its
+authors and contributors are not responsible for any damage or loss it causes.
+That includes damage to your phone or other devices, not being able to use
+them, lost data, lost privacy, and the cost of repair or replacement.
 
 ## Limitation of liability
 

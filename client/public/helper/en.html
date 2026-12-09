@@ -22,9 +22,17 @@ li { margin-bottom: .75rem; }
 <p>A small Android app that lends this phone's Bluetooth to SteadyFire while you add a device. It lists the devices nearby that are waiting to be added, and shows how far each one has got. It is optional, and it does nothing the rest of the time.</p>
 <p>It needs Android 8 or newer.</p>
 <h2>Before you download it</h2>
-<p>SteadyFire Helper runs directly on the phone, not in a browser. While it helps, your server can use the phone's Bluetooth to reach any Bluetooth device nearby. The connection to your server may not be encrypted. The app may interfere with other Bluetooth devices, including medical ones, or affect how the phone works. No app store has reviewed it.</p>
-<p>It comes with no warranty, and you use it at your own risk. To the maximum extent permitted by law, its authors are not liable for any damage or loss.</p>
-<p>The helper shows this again when it first opens, with the full disclaimer, and does nothing until you accept it.</p>
+<p>SteadyFire Helper is an app you install on an Android phone. Unlike a web page, it can use the phone's Bluetooth and network directly. Please read these points before you use it.</p>
+<ul>
+<li><b>Your server controls it.</b> While the helper is running, your server can use the phone's Bluetooth to connect to any nearby Bluetooth device, not just the one you are adding. Only allow a server you run yourself or fully trust.</li>
+<li><b>The connection may not be private.</b> On a home network, the helper usually talks to your server without encryption. Someone else on that network could see that traffic, change it, or pretend to be your server.</li>
+<li><b>It keeps running in the background.</b> It continues while you use other apps or lock the phone, until it finishes or you cancel it.</li>
+<li><b>It may affect your phone.</b> It may disrupt other Bluetooth connections, such as headphones, a watch, a car or a medical device. It uses battery, and it could make the phone or its apps slow down, freeze or restart. Do not use it on a phone you rely on for a medical device or for emergency calls.</li>
+<li><b>It does not come from an app store.</b> No app store has checked it. To install it, you may have to allow apps from your browser or turn off a protection such as Samsung's Auto Blocker. If you do, turn the protection back on afterward. Download the helper only from your own server or from the SteadyFire project.</li>
+<li><b>It does not update itself.</b> You need to install new versions yourself, including security fixes.</li>
+</ul>
+<p>You install and use the helper at your own risk. As far as the law allows, its authors and contributors are not responsible for any damage or loss it causes. That includes damage to your phone or other devices, not being able to use them, lost data, lost privacy, and the cost of repair or replacement.</p>
+<p>The helper shows this again when it first opens, and does nothing until you accept it.</p>
 <a class="get" href="/helper/steadyfire-helper.apk">Download SteadyFire Helper</a>
 <h2>Installing it</h2>
 <ol>

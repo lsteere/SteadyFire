@@ -10,7 +10,8 @@
 //
 // Props:
 //   keys — i18n key prefixes, in order; each renders `<key>_title` over
-//          `<key>_body`
+//          `<key>_body`. A blank line in a body starts a new paragraph (the
+//          helper section's points), so no body needs markup of its own.
 
 import { useT } from '../context/I18nContext.jsx';
 
@@ -19,7 +20,9 @@ export default function TextSections({ keys }) {
     return keys.map(key => (
         <div key={key} className="my-md mx-0">
             <div className="font-md bright fw-semibold">{t(`${key}_title`)}</div>
-            <div className="font-md dim mt-xs">{t(`${key}_body`)}</div>
+            {t(`${key}_body`).split('\n\n').map((para, i) => (
+                <div key={i} className="font-md dim mt-xs">{para}</div>
+            ))}
         </div>
     ));
 }

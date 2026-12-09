@@ -4,8 +4,6 @@
     <string name="idle_title">Aquí no hay nada que hacer</string>
     <string name="idle_text">SteadyFire abre esta aplicación cuando necesita el Bluetooth de este teléfono. Empieza a agregar un dispositivo en SteadyFire.</string>
     <string name="disclaimer_title">Antes de usar esta aplicación</string>
-    <string name="disclaimer_text">SteadyFire Helper funciona directamente en este teléfono, no en un navegador. Mientras ayuda, tu servidor puede usar el Bluetooth de este teléfono para llegar a cualquier dispositivo Bluetooth cercano. La conexión con tu servidor puede no estar cifrada. La aplicación puede interferir con otros dispositivos Bluetooth, incluidos los médicos, o afectar al funcionamiento de este teléfono. Ninguna tienda de aplicaciones la ha revisado.\n\nNo tiene ninguna garantía y la usas bajo tu propio riesgo. En la máxima medida permitida por la ley, sus autores no son responsables de ningún daño o pérdida.</string>
-    <string name="disclaimer_full">Leer el descargo completo</string>
     <string name="accept">Entiendo y acepto</string>
     <string name="decline">Rechazar</string>
     <string name="approve_title">¿Ayudar a este servidor?</string>

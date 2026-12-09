@@ -25,6 +25,7 @@ class Disclaimer(context: Context) {
         const val KEY = "accepted"
 
         // Goes up only when what it says changes materially: everyone is then asked again.
-        const val VERSION = 1
+        // 2: the full text on the accept screen, in plainer words (it was a summary).
+        const val VERSION = 2
     }
 }
