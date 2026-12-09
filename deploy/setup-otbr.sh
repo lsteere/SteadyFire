@@ -106,7 +106,9 @@ mkdir -p "$STATE_DIR"
 # ----------------------------------------------------------------------------
 # What this run is doing, for the app's Thread card. Replaced whole each time,
 # so a reader never sees half of one; world-readable, as it holds no secret.
-#   started_at   when this run began: the server matches its own request by it
+#   started_at   when this run began
+#   (the server matches its own request by finished_at: a request while a run
+#   is going joins that run)
 #   stage        checking | fetching | tools | building | installing | starting
 #   stage_at     when that stage began (the card's time left is built from it)
 #   step, steps  ninja's own [n/N] while building

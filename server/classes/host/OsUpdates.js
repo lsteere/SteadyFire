@@ -283,12 +283,14 @@ export class OsUpdates {
     }
 
     // Start the unit (unless picking a run back up), then wait for the script's
-    // answer to THIS request: a result file whose run began at or after it.
+    // answer to THIS request: a result file that FINISHED at or after it — not
+    // one that began after it, since a request while a run is going joins that
+    // run (see BorderRouterInstall._answers).
     async _run(requested_at, { resumed }) {
         const Host        = this.App.Host;
         const asked_ms    = Date.parse(requested_at);
-        const isAnswer    = (Res_) => Res_?.finished_at && Res_.started_at
-                                   && Date.parse(Res_.started_at) >= Math.floor(asked_ms / 1000) * 1000;
+        const isAnswer    = (Res_) => !!Res_?.finished_at
+                                   && Date.parse(Res_.finished_at) >= Math.floor(asked_ms / 1000) * 1000;
 
         if (!resumed) await Host.startOsUpdate();
 

@@ -166,11 +166,18 @@ export class BorderRouterInstall {
             });
     }
 
-    // The script's answer to THIS request: a status file whose run began at
-    // or after it (the script writes whole seconds).
+    // The status file, as it bears on THIS request: unfinished, it is the run
+    // in progress; finished, it answers only if it finished at or after the
+    // request (the script writes whole seconds) — an older one is the last run's.
+    // ★ By when it FINISHED, never when it began: a press while a run is going
+    // joins that run (systemd starts a oneshot once), and its answer began
+    // before the press. Matched by its start, it read as nobody's answer, and
+    // the run that installed the border router was recorded as failed (tst,
+    // 2026-12-09, a run the server had stopped following).
     _answers(Res_) {
         if (!Res_?.started_at || !this._requested_at) return false;
-        return Date.parse(Res_.started_at) >= Math.floor(Date.parse(this._requested_at) / 1000) * 1000;
+        if (!Res_.finished_at) return true;
+        return Date.parse(Res_.finished_at) >= Math.floor(Date.parse(this._requested_at) / 1000) * 1000;
     }
 
     // Start the unit (unless picking a run back up), then wait for its answer.
