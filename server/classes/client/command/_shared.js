@@ -15,7 +15,7 @@ import { isProtocolCid, nodeCidOf, parseId, baseCid, splitAttrSuffix, buildId, e
 import { LEVEL, levelOfResponse, comparisonText } from '../../../../shared/Severity.js';
 import { markedAction, answerColumns } from '../../../../shared/RoutineParam.js';
 import { STEP } from '../../../../shared/RoutineBlocks.js';
-import { enabledFlag, isEnabled, endpointIdentity } from '../../../../shared/Utils.js';
+import { enabledFlag, isEnabled, endpointIdentity, personName } from '../../../../shared/Utils.js';
 import { SLUG } from '../../../../shared/Brand.js';
 import { MIN_PASSWORD_LENGTH } from '../../../../shared/Password.js';
 import { CID_REFERENCES } from '../../storage/CidReferences.js';
@@ -92,7 +92,7 @@ export function answerFields(item) {
  */
 export function actingPerson(user) {
     if (!user?.user_id) return null;
-    return { user_id: user.user_id, name: user.display_name || user.email || user.user_id };
+    return { user_id: user.user_id, name: personName(user) };
 }
 
 // Whose organizer entries a command acts on. A person acts only as themselves:

@@ -99,10 +99,11 @@ install_sudoers() {
 #   Host.listWifiNetworks()     — Matter -> Wi-Fi Credentials: scan for networks
 #   Host.unblockBluetooth()     — Server Config -> Bluetooth -> Turn on
 #   Host.startOsUpdate()        — System Settings -> Operating System Updates
+#   BorderRouterInstall.start() — Matter -> Thread -> Install border router
 #   $SLUG-thread-radio          — Matter -> Thread -> Radio (any arguments: it
 #                                 checks its own, and is root-owned)
 # (Bootable backups have their OWN file, written by setup-backup.sh.)
-$user ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/systemctl --no-block start $SLUG-os-update.service, /usr/bin/nmcli device wifi list --rescan yes, /usr/sbin/rfkill unblock bluetooth, $THREAD_RADIO_BIN$wifi
+$user ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/systemctl --no-block start $SLUG-os-update.service, /usr/bin/systemctl --no-block start $SLUG-otbr-install.service, /usr/bin/nmcli device wifi list --rescan yes, /usr/sbin/rfkill unblock bluetooth, $THREAD_RADIO_BIN$wifi
 EOF
 
     if ! visudo -cqf "$tmp" 2>/dev/null; then
@@ -114,7 +115,7 @@ EOF
 
     install -m 0440 -o root -g root "$tmp" "$dest"
     rm -f "$tmp"
-    say "Installed $dest (reboot, poweroff, start OS updates, reconnect, restart and scan WiFi, unblock Bluetooth, choose the Thread radio)."
+    say "Installed $dest (reboot, poweroff, start OS updates, install the border router, reconnect, restart and scan WiFi, unblock Bluetooth, choose the Thread radio)."
 }
 
 # ----------------------------------------------------------------------------
@@ -628,6 +629,77 @@ ensure_thread_radio() {
 }
 
 # ----------------------------------------------------------------------------
+# ensure_otbr_install <release-dir> — what lets the app install the border
+# router (design/Network_Radio_Design.md D19)
+#
+#   /usr/local/lib/$SLUG/otbr-setup/deploy/       root-owned copies of
+#       setup-otbr.sh _lib.sh systemd/otbr-agent.service.template
+#   /etc/systemd/system/$SLUG-otbr-install.service  the oneshot that runs it
+#
+# The server is granted only STARTING that unit (install_sudoers) and reads the
+# status file the script writes; host/BorderRouterInstall.js follows it. Nothing
+# here installs a border router: a person pressing Install does, and until then
+# the machine is as it was. On every machine with systemd, radio or none, since
+# a radio can be plugged in later.
+#
+# ★ The copy keeps the release's deploy/ layout, so the script finds _lib.sh and
+# the unit template where it always does. It has no server source beside it, so
+# it leaves the Thread radio programs to ensure_thread_radio, here.
+# ★ RefuseManualStop=yes: stopped half-way, OTBR's setup can leave a border
+# router half-installed. Only a shutdown or its time limit stops it.
+# ★ Root-owned under /usr/local, never run from the release directory — the
+# backup tools' rule (see install_backup_tools).
+# ⚠ Not under --no-systemd: it belongs to whatever install owns this MACHINE.
+# ----------------------------------------------------------------------------
+OTBR_INSTALL_FILES="setup-otbr.sh _lib.sh systemd/otbr-agent.service.template"
+
+ensure_otbr_install() {
+    local release_dir="$1"
+    [ "${NO_SYSTEMD:-0}" -eq 0 ] || return 0
+    [ "$(id -u)" -eq 0 ] || { say "Not root — installing the border router from the app is not set up."; return 0; }
+    command -v systemctl >/dev/null 2>&1 || return 0
+
+    local f
+    for f in $OTBR_INSTALL_FILES; do
+        [ -f "$release_dir/deploy/$f" ] || { say "WARNING: deploy/$f is missing from this release — the border router cannot be installed from the app."; return 0; }
+    done
+
+    local dir="/usr/local/lib/$SLUG/otbr-setup"
+    local unit="/etc/systemd/system/$SLUG-otbr-install.service"
+    local tmp changed=0
+    install -d -m 0755 -o root -g root "/usr/local/lib/$SLUG" "$dir" "$dir/deploy" "$dir/deploy/systemd"
+    for f in $OTBR_INSTALL_FILES; do
+        if ! cmp -s "$release_dir/deploy/$f" "$dir/deploy/$f"; then
+            install -m 0644 -o root -g root "$release_dir/deploy/$f" "$dir/deploy/$f"; changed=1
+        fi
+    done
+
+    tmp=$(mktemp)
+    printf '%s\n' \
+        "# Installed by $BRAND. Do not edit by hand — reinstalling overwrites it." \
+        "# Started by the $BRAND server (Matter Config -> Thread -> Install border router)." \
+        "[Unit]" \
+        "Description=$BRAND: install the Thread border router" \
+        "After=network-online.target" \
+        "Wants=network-online.target" \
+        "RefuseManualStop=yes" \
+        "" \
+        "[Service]" \
+        "Type=oneshot" \
+        "ExecStart=/bin/bash $dir/deploy/setup-otbr.sh --prefix $PREFIX" \
+        "TimeoutStartSec=3h" > "$tmp"
+    if ! { [ -f "$unit" ] && cmp -s "$tmp" "$unit"; }; then
+        install -m 0644 -o root -g root "$tmp" "$unit"; changed=1
+    fi
+    rm -f "$tmp"
+
+    [ "$changed" -eq 1 ] || return 0
+    systemctl daemon-reload
+    say "Installed $SLUG-otbr-install (the border router can be installed from the app's Thread card)."
+    return 0
+}
+
+# ----------------------------------------------------------------------------
 # ensure_persistent_journal — keep the system journal across a reboot
 #
 # Raspberry Pi OS ships /usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf
@@ -744,6 +816,7 @@ converge_host() {
         ensure_wifi_reconnect "$release_dir"
         ensure_os_updates "$release_dir"
         ensure_thread_radio "$release_dir"
+        ensure_otbr_install "$release_dir"
         ensure_persistent_journal
         remove_matterjs_server
     fi

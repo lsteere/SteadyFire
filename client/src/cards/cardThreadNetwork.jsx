@@ -24,7 +24,10 @@
 //                      setup-otbr.sh leaves it), starts one with a new key.
 //                      Not offered on a radio already on a network. Does not
 //                      choose it: Join this network is the next tap.
-//   Setup command      no border router installed here: the line to run.
+//   Install            no border router installed here: the server installs
+//                      one (App.BorderRouterInstall, ~30 minutes on a Pi 3),
+//                      and the card follows its stages and ninja's count.
+//                      The line to run from a shell stays beside it.
 //   Radio              which radio our own border router drives: USB, or one
 //                      on the network (found, or typed by address), or none —
 //                      this server then uses another border router. Changed
@@ -46,10 +49,12 @@ import { SectionError, CommandFixBox } from '../parts/configComponents.jsx';
 import { copyText } from '../utils/clipboard.js';
 import { useT } from '../context/I18nContext.jsx';
 import { CancelIcon } from '../utils/Icons.jsx';
+import { installProgress, moveAllProgress } from '../utils/jobText.js';
 
-// How often the card asks how a Move all is going. Each device takes about two
-// minutes, so ten seconds is fresh enough to read as live.
-const _MOVE_ALL_POLL_MS = 10_000;
+// How often the card asks how a Move all or an install is going. A device
+// takes about two minutes and a build half an hour, so ten seconds is fresh
+// enough to read as live.
+const _POLL_MS = 10_000;
 
 export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, className = 'card' }) {
     const { t } = useT();
@@ -65,6 +70,7 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
     const [starting, setStarting] = useState(null);    // 'asking' | 'busy' for a new network
     const [newName,  setNewName]  = useState('');
     const [moveAll,  setMoveAll]  = useState(null);    // 'asking' | 'busy' for Move all
+    const [installing, setInstalling] = useState(null); // 'asking' | 'busy' for Install
 
     const Selected = state?.selected ?? null;
     const target   = Selected ? Selected.network ?? Selected.network_id : null;
@@ -89,11 +95,13 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
     // device moved says so here; one that stopped says why under the list.
     const Job     = state?.move_all ?? null;
     const running = !!Job?.running;
+    const Install = state?.install ?? null;
+    const install_running = !!Install?.running;
     useEffect(() => {
-        if (!running) return undefined;
-        const timer = setInterval(load, _MOVE_ALL_POLL_MS);
+        if (!running && !install_running) return undefined;
+        const timer = setInterval(load, _POLL_MS);
         return () => clearInterval(timer);
-    }, [running, load]);
+    }, [running, install_running, load]);
 
     const was_running = useRef(false);
     useEffect(() => {
@@ -102,6 +110,29 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
         }
         was_running.current = running;
     }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // ── Install ──────────────────────────────────────────────────────────
+    // How it ended is said once, here, to whoever watched it; a failure also
+    // stays on the card while there is still no border router.
+    const was_installing = useRef(false);
+    useEffect(() => {
+        if (was_installing.current && !install_running && Install?.last) {
+            showToast?.(Install.last.ok ? t('thread.install_done') : t('thread.install_failed', { message: Install.last.message ?? '' }));
+        }
+        was_installing.current = install_running;
+    }, [install_running]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    async function startInstall() {
+        setInstalling('busy');
+        try {
+            await send(COMMANDS.NETWORK_INSTALL_BORDER_ROUTER, { protocol });
+            await load();
+        } catch (e) {
+            showToast?.(e.message);
+        } finally {
+            setInstalling(null);
+        }
+    }
 
     async function startMoveAll() {
         setMoveAll('busy');
@@ -265,9 +296,29 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
                 </div>
             )}
 
-            {state?.setup_command && (
-                <div className="drawer-item">
-                    <CommandFixBox quiet msg={t('thread.setup_hint')} commands={[state.setup_command]} />
+            {install_running && (
+                <div className="drawer-item drawer-item--stack">
+                    <span className="font-md">{t('thread.install_running')}</span>
+                    <span className="font-sm dim w-full">{installProgress(Install, t)}</span>
+                </div>
+            )}
+
+            {state?.setup_command && !install_running && (
+                <div className="drawer-item drawer-item--stack">
+                    {Install?.can_install && (<>
+                        <span className="font-md">{t('thread.install_note')}</span>
+                        <div className="col items-start">
+                            <button className="btn btn-secondary font-md py-xs px-md"
+                                    disabled={installing === 'busy'} onClick={() => setInstalling('asking')}>
+                                {t('thread.install_button')}
+                            </button>
+                        </div>
+                    </>)}
+                    {Install?.last && !Install.last.ok && (
+                        <span className="font-sm w-full">{t('thread.install_failed', { message: Install.last.message ?? '' })}</span>
+                    )}
+                    <CommandFixBox quiet msg={t(Install?.can_install ? 'thread.setup_hint_shell' : 'thread.setup_hint')}
+                                   commands={[state.setup_command]} />
                 </div>
             )}
 
@@ -314,9 +365,7 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
                     {running && (
                         <div className="row items-center gap-md w-full">
                             <span className="font-md grow">
-                                {Job.stopping
-                                    ? t('thread.move_all_stopping', { name: Job.current_name ?? '' })
-                                    : t('thread.move_all_progress', { current: Job.done + 1, total: Job.total, name: Job.current_name ?? '' })}
+                                {moveAllProgress(Job, t)}
                             </span>
                             <button className="btn btn-secondary font-md py-xs px-md shrink-0"
                                     disabled={Job.stopping} onClick={stopMoveAll}>
@@ -372,6 +421,16 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
                 danger={false}
                 onConfirm={choose}
                 onCancel={() => setChoice(null)}
+            />
+
+            <ModalConfirm
+                open={installing === 'asking'}
+                title={t('thread.install_title')}
+                body={t('thread.install_body')}
+                confirmLabel={t('thread.install_button')}
+                danger={false}
+                onConfirm={startInstall}
+                onCancel={() => setInstalling(null)}
             />
 
             <ModalConfirm

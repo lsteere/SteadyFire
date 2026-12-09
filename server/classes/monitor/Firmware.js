@@ -36,6 +36,7 @@
 
 import { log, nameList, cidName, isEnabled } from '../../../shared/Utils.js';
 import { Periodic }              from '../Periodic.js';
+import { FIRMWARE_RUNNING_STATES } from '../../../shared/Shared.js';
 
 export class Firmware {
     // Slow on purpose. Firmware moves a few times a year per device, so a daily
@@ -52,9 +53,6 @@ export class Firmware {
     // is called stalled. A downloading Matter device reports every few seconds,
     // so minutes of silence is not slowness. `config.firmware.stall_minutes`.
     static STALL_MINUTES_DEFAULT = 5;
-
-    // States in which the device is expected to keep reporting.
-    static _RUNNING = new Set(['checking', 'downloading', 'applying']);
 
     constructor(app) {
         this.App = app;
@@ -80,7 +78,7 @@ export class Firmware {
         // answer "nothing newer", so the map's size is the count Home renders.
         this.UPDATES = new Map();
 
-        // node_cid → version, for updates Matter has ACCEPTED and that
+        // node_cid → { version, at }, for updates Matter has ACCEPTED and that
         // have not installed yet. See progressOf for why the device's own word
         // is not enough. Memory-only: after a restart the device's reports
         // carry it, and a stale entry would hide the Install button for good.
@@ -271,7 +269,7 @@ export class Firmware {
      * @returns {boolean}
      */
     isStalled(Fw_) {
-        if (!Firmware._RUNNING.has(Fw_.state) || !Fw_.reported_at) return false;
+        if (!FIRMWARE_RUNNING_STATES.has(Fw_.state) || !Fw_.reported_at) return false;
         const minutes = Number(this.App.config?.firmware?.stall_minutes);
         const limit_ms = (minutes > 0 ? minutes : Firmware.STALL_MINUTES_DEFAULT) * 60_000;
         return Date.now() - new Date(Fw_.reported_at).getTime() > limit_ms;
@@ -282,7 +280,7 @@ export class Firmware {
      * through the gaps where the device itself reads Idle.
      */
     markStarted(node_cid, version) {
-        this._STARTED.set(node_cid, version);
+        this._STARTED.set(node_cid, { version, at: new Date().toISOString() });
     }
 
     /**
@@ -307,6 +305,23 @@ export class Firmware {
         // as_of lets a client holding two readings (the status poll and its
         // own faster one) keep the newer instead of whichever arrived last.
         return { ...Fw, stalled: this.isStalled(Fw), as_of: new Date().toISOString() };
+    }
+
+    /**
+     * Home's In progress (monitor/Jobs.js): one row per update started here
+     * that is still under way. Only those started here: a device asking for an
+     * update by itself reads 'checking' now and then, and is not a job.
+     */
+    jobs() {
+        const Rows_ = [];
+        for (const [node_cid, Started_] of this._STARTED) {
+            const Node = this.App.DeviceService?.getNode(node_cid);
+            const Live_ = Node ? this.progressOf(Node) : null;
+            if (!FIRMWARE_RUNNING_STATES.has(Live_?.state)) continue;
+            Rows_.push({ kind: 'firmware', cid: node_cid, started_at: Started_.at,
+                         state: Live_.state, progress: Live_.progress ?? null });
+        }
+        return Rows_;
     }
 
     /**

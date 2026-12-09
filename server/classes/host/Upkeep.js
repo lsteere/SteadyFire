@@ -101,6 +101,11 @@ export class Upkeep {
             // Only a backup started by hand can be running here; a scheduled
             // one's end is what started this.
             if (this.App.Backup?.running) await this.App.Backup.whenIdle();
+            // An OS update's restart must not cut a border router's build short.
+            if (this.App.BorderRouterInstall?.running) {
+                log(this.App, 'INFO', 'Upkeep', 'Nightly upkeep waiting for the border router install in progress');
+                await this.App.BorderRouterInstall.whenIdle();
+            }
             try {
                 await this.App.Maintenance?.nightly();
             } catch (err) {

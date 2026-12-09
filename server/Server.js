@@ -97,6 +97,7 @@ import { Firmware }           from './classes/monitor/Firmware.js';
 import { Backup }             from './classes/host/Backup.js';
 import { OsUpdates }          from './classes/host/OsUpdates.js';
 import { Upkeep }             from './classes/host/Upkeep.js';
+import { BorderRouterInstall } from './classes/host/BorderRouterInstall.js';
 import { switchRadioOnAtStart } from './classes/host/BluetoothChoice.js';
 import { TelemetryPoller }    from './classes/log/TelemetryPoller.js';
 import { Discovery }          from './classes/managers/Discovery.js';
@@ -680,6 +681,11 @@ class AutoServer {
             // Started by the nightly upkeep below, never by a timer of its own.
             this.OsUpdates = new OsUpdates(this);
             await this.OsUpdates.start();
+
+            // Installing the Thread border router when a person asks (the
+            // Thread card). Picks up an install a restart interrupted.
+            this.BorderRouterInstall = new BorderRouterInstall(this);
+            await this.BorderRouterInstall.start();
 
             // Start self-maintaining log retention (data-driven purge sweep).
             this.Maintenance = new Maintenance(this);

@@ -532,6 +532,15 @@ export async function answerName(app, value) {
  * segment needs a DB read; every other segment is in-memory. Returns the raw cid
  * when it names nothing in the current indexes.
  */
+/**
+ * A person as others see them named: their display name, else their email,
+ * else their id. Null for no person (a timer, the system).
+ */
+export function personName(user) {
+    if (!user?.user_id) return null;
+    return user.display_name || user.email || user.user_id;
+}
+
 export async function cidName(app, cid) {
     if (!cid || typeof cid !== 'string') return cid;
 

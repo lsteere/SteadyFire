@@ -49,6 +49,7 @@ import { NeedsServer } from '../parts/bannerConnection.jsx';
 import ActiveTimerCard, { buildReminders } from '../cards/cardActiveTimers.jsx';
 import DiscoverySection from '../cards/cardDiscovery.jsx';
 import PairingSection from '../cards/cardPairing.jsx';
+import InProgressSection from '../cards/cardInProgress.jsx';
 import { useRoutineRun } from '../parts/routineValue.jsx';
 import { isEnabled } from '../../../shared/Utils.js';
 import { kitProblemText } from '../utils/kitTypes.js';
@@ -677,6 +678,8 @@ export default function HomePage({
     // chose — moved back on the Thread card, which is where these open. The
     // server sends a protocol only while it has some.
     const networkIssues = systemStatus?.networks ?? [];
+    // Long jobs running now (monitor/Jobs.js): an install, a backup, a Move all.
+    const jobs = systemStatus?.jobs ?? [];
 
     // Running from the backup disk (design/Backup_Design.md §9). First thing
     // under the mode bar on both layouts: it changes how everything below it
@@ -732,7 +735,7 @@ export default function HomePage({
     // No "disconnected" message here — the ConnectionNotice under the header
     // already reports connection status. Cached favourites stay visible.
 
-    if (!hasAny && networkIssues.length === 0) {
+    if (!hasAny && networkIssues.length === 0 && jobs.length === 0) {
         return (
             <main className="card-grid">
                 {modeBar}
@@ -975,6 +978,12 @@ export default function HomePage({
                     />
                 </Gate>
             )}
+
+            {/* ── In progress ──
+                Long jobs the server is running (cardInProgress.jsx), each
+                opening the card that owns it. Directly above Pairing, the
+                other thing the server is busy with. */}
+            <InProgressSection jobs={jobs} onOpenSubsystem={onOpenSubsystem} onOpenCid={onNavigateToCid} />
 
             {/* ── Pairing ──
                 Pairings the server is running, and failures until dismissed

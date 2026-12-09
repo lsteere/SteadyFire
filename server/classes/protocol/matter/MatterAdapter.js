@@ -1491,6 +1491,9 @@ export class MatterAdapter extends ProtocolAdapter {
      *   radio           the radio our own border router drives
      *                   (ThreadBorderRouter.radio), when one is installed here;
      *                   else null
+     *   install         installing one here (BorderRouterInstall.status), when
+     *                   none is installed or one is being installed; else null.
+     *                   `can_install` says whether Install is offered.
      *
      * Border routers are heard fresh (mDNS, ~2 s), not from the last walk: a
      * router just plugged in is what this list is opened to find.
@@ -1550,7 +1553,24 @@ export class MatterAdapter extends ProtocolAdapter {
             setup_command:       Service === null ? ThreadBorderRouter.SETUP_COMMAND : null,
             radio:               Service !== null && this._BorderRouter.is_local ? this._BorderRouter.radio() : null,
             move_all:            this._moveAllState(),
+            install:             await this._installState(Service),
         };
+    }
+
+    async _installState(Service) {
+        const Install = this.app.BorderRouterInstall;
+        if (!Install || (Service !== null && !Install.running)) return null;
+        return { ...await Install.status(), can_install: Service === null && Install.available && !Install.running };
+    }
+
+    // ★ ONLY WHERE NONE IS INSTALLED. Rebuilding a working one (D12) waits
+    // for a newer pinned OTBR commit, and has to compile before OTBR's own
+    // setup stops the running one (spec Q14).
+    async installBorderRouter(actor) {
+        if (await this._otbrService() !== null) {
+            throw new Error('A border router is already installed on this server.');
+        }
+        return this.app.BorderRouterInstall.begin(actor);
     }
 
     async getRadios() {
@@ -1871,9 +1891,11 @@ export class MatterAdapter extends ProtocolAdapter {
         if (Queue_.length === 0 && skipped.length === 0) throw new Error('No device is on another Thread network');
         Queue_.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
 
+        const Target = this.selectedNetwork();
         const Job = {
             total: Queue_.length, done: 0, current: null, failed: null, skipped,
             stopping: false, stopped: false, started_at: new Date().toISOString(), finished_at: null,
+            by, network: Target ? Target.network ?? Target.network_id : null,
         };
         this._Move_All = Job;
         log(this.app, 'INFO', 'Matter', `Moving ${Queue_.length} device(s) to the chosen Thread network` +
@@ -1885,6 +1907,14 @@ export class MatterAdapter extends ProtocolAdapter {
             log(this.app, 'ERROR', 'Matter', `Move all ended unexpectedly: ${err.message}`);
         });
         return this._moveAllState();
+    }
+
+    // Home's In progress: a Move all while it runs.
+    jobs() {
+        const Job = this._Move_All;
+        if (!Job || Job.finished_at) return [];
+        return [{ kind: 'move_all', subsystem: 'border_router', started_at: Job.started_at, by: Job.by,
+                  network: Job.network, done: Job.done, total: Job.total, current: Job.current, stopping: Job.stopping }];
     }
 
     // After the device being moved now; a move under way is never cut short.
@@ -2481,6 +2511,9 @@ export class MatterAdapter extends ProtocolAdapter {
      * the gap's words need ({ radio }).
      */
     async borderRouterHealth() {
+        // Half-installed is neither up nor down: OTBR's own setup starts and
+        // stops it on the way. Said as what it is, and no notice either way.
+        if (this.app.BorderRouterInstall?.running) return { reachable: true, gaps: ['border_router_installing'] };
         const Own = await this._otbrService();
         if (Own?.in_use) {
             // ★ ACTIVE IS NOT RUNNING. otbr-agent exits when its radio stops

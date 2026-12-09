@@ -3,9 +3,10 @@
 
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { CommandError, actingPerson, getLatestRelease, isNewerVersion, requireParams } from './_shared.js';
-import { cidName, log } from '../../../../shared/Utils.js';
+import { cidName, log, personName } from '../../../../shared/Utils.js';
 import { REPO } from '../../../../shared/Brand.js';
 import { inventoryCounts, inventoryList } from '../../monitor/Inventory.js';
+import { runningJobs } from '../../monitor/Jobs.js';
 import { networkMap, deviceConnections } from '../../domain/NetworkMap.js';
 
 // Protocols with a mesh this server can map. DERIVED from the adapters, never a
@@ -271,9 +272,8 @@ export function systemHandlers(app) {
         // each device in turn. Returns at once; the card follows `move_all`.
         [COMMANDS.NETWORK_MOVE_ALL]: async (params, user) => {
             requireParams(params, ['protocol']);
-            const by = user?.email || user?.user_id || 'unknown';
             try {
-                return await nameMoveAll(app, await networkAdapter(app, params.protocol).moveAllToNetwork(by));
+                return await nameMoveAll(app, await networkAdapter(app, params.protocol).moveAllToNetwork(personName(user)));
             } catch (err) {
                 if (err instanceof CommandError) throw err;
                 throw new CommandError(ERRORS.COMMAND_FAILED, err.message);
@@ -285,6 +285,19 @@ export function systemHandlers(app) {
             requireParams(params, ['protocol']);
             log(app, 'INFO', 'System', `${params.protocol} Move all stopped by ${user?.email || user?.user_id || 'unknown'}`);
             return nameMoveAll(app, networkAdapter(app, params.protocol).stopMoveAll());
+        },
+
+        // `{ protocol }`. Installs this server's own border router, where none
+        // is: it changes the machine's networking, so admin's. Returns at once;
+        // the card follows `install` on NETWORK_GET_ALL.
+        [COMMANDS.NETWORK_INSTALL_BORDER_ROUTER]: async (params, user) => {
+            requireParams(params, ['protocol']);
+            try {
+                return await networkAdapter(app, params.protocol).installBorderRouter(user);
+            } catch (err) {
+                if (err instanceof CommandError) throw err;
+                throw new CommandError(ERRORS.INVALID_OPERATION, err.message);
+            }
         },
 
         [COMMANDS.NETWORK_START]: async (params, user) => {
@@ -343,6 +356,10 @@ export function systemHandlers(app) {
 
                 // Our devices left on another radio network. See networkStatus.
                 networks:         networkStatus(app),
+
+                // What is running now that takes minutes — an install, a
+                // backup, a Move all — for Home's In progress. See monitor/Jobs.js.
+                jobs:             await runningJobs(app),
 
                 // Set only while this system is running FROM its backup disk:
                 // { copied_at }. Home shows everyone a banner — anything

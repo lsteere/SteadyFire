@@ -49,6 +49,9 @@ export const COMMANDS = {
     // time; its progress rides on NETWORK_GET_ALL as `move_all`.
     NETWORK_MOVE_ALL:         'network.moveAll',
     NETWORK_STOP_MOVE_ALL:    'network.stopMoveAll',
+    // Install this server's own border router, where none is installed; its
+    // progress rides on NETWORK_GET_ALL as `install`.
+    NETWORK_INSTALL_BORDER_ROUTER: 'network.installBorderRouter',
     // A crash in a client, for the server's log: what a bug report reads.
     // Queued on the device and sent once it is signed in (crashReports.js).
     SYSTEM_CLIENT_ERROR:      'system.clientError',
@@ -521,6 +524,10 @@ export const COMMISSION_TIMEOUT_MS = 15 * 60_000;
 // the server is still finishing.
 export const NETWORK_MOVE_TIMEOUT_MS = 7 * 60_000;
 
+// The firmware states (ProtocolAdapter.getFirmware) in which an update is under
+// way: the Firmware card's progress, the stall check, and Home's In progress.
+export const FIRMWARE_RUNNING_STATES = new Set(['checking', 'downloading', 'applying']);
+
 // The advanced editor features a house can switch off (config.features, System
 // Settings › User Interface › Features), so a new user is not offered what they do not need yet.
 // ★ A switch hides the OFFER only. A record already using the feature still
@@ -788,6 +795,12 @@ export const LOG_EVENT = Object.freeze({
     // of a run (needrestart restarts it) reads to pick the run back up. No
     // target_cid: it is the server's, not a device's.
     OS_UPDATE:        'os_update',
+    // Two rows per border router install (App.BorderRouterInstall): new_value
+    // 'started' when a person asks — metadata { requested_at, by } — and
+    // 'ok' | 'failed' when it ends, metadata { requested_at, started_at,
+    // finished_at, stage, message }. The started row is what a server
+    // restarted in the middle of one reads to pick it back up. No target_cid.
+    BORDER_ROUTER_INSTALL: 'border_router_install',
     // One row per nightly database check (Maintenance.nightly). new_value is
     // the consistency check's verdict, 'ok' | 'problem' | 'unchecked';
     // metadata = { checked_at, dialect, size_bytes, free_bytes, integrity,

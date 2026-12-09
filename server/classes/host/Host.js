@@ -6,7 +6,8 @@
 // ============================================================================
 // Power control for the machine this server runs on (reboot and shutdown),
 // the root half of a bootable backup (deploy/backup-clone.sh), starting an
-// operating-system update run (deploy/os-update.sh), listing the WiFi
+// operating-system update run (deploy/os-update.sh), starting the Thread
+// border router's install (deploy/setup-otbr.sh), listing the WiFi
 // networks it hears, asking NetworkManager to reconnect a WiFi adapter it has
 // given up on, restarting one that has gone deaf while still connected, and
 // switching the Bluetooth radio back on when rfkill has it off.
@@ -94,6 +95,14 @@ const _OS_UPDATE_UNIT   = `${SLUG}-os-update.service`;
 const _OS_UPDATE_START  = `${_SYSTEMCTL} --no-block start ${_OS_UPDATE_UNIT}`;
 const _OS_UPDATE_STATUS = `/var/lib/${SLUG}/os-update.json`;
 
+// Installing the Thread border router (deploy/setup-otbr.sh), from the copy and
+// unit deploy/_lib.sh ensure_otbr_install puts in place on every machine with
+// systemd. The OS update's shape: the server only STARTS the unit and reads
+// the status file the script writes (host/BorderRouterInstall.js follows it).
+const _OTBR_INSTALL_UNIT   = `${SLUG}-otbr-install.service`;
+const _OTBR_INSTALL_START  = `${_SYSTEMCTL} --no-block start ${_OTBR_INSTALL_UNIT}`;
+const _OTBR_INSTALL_STATUS = `/var/lib/${SLUG}/otbr-install.json`;
+
 /**
  * Every privileged command THIS class runs. Exported because the repair
  * instruction the UI shows when sudo says no has to be built from the same list
@@ -129,6 +138,7 @@ export function privilegedCommands() {
         `${_SYSTEMCTL} reboot`,
         `${_SYSTEMCTL} poweroff`,
         _OS_UPDATE_START,
+        _OTBR_INSTALL_START,
         _WIFI_SCAN,
         _BT_UNBLOCK,
         ..._wifiAdapters().flatMap(device => [
@@ -328,6 +338,34 @@ export class Host {
      */
     async startOsUpdate() {
         return this.runPrivileged(_OS_UPDATE_START);
+    }
+
+    /** Is the unit that installs the border router in place? */
+    borderRouterInstallAvailable() {
+        return fs.existsSync(`/etc/systemd/system/${_OTBR_INSTALL_UNIT}`);
+    }
+
+    /** Start installing the border router. Answers once systemd has queued it. */
+    async startBorderRouterInstall() {
+        return this.runPrivileged(_OTBR_INSTALL_START);
+    }
+
+    /** systemd's ActiveState for the install unit ('activating' while it runs), or null. */
+    async borderRouterInstallUnitState() {
+        return (await unitProperty(_OTBR_INSTALL_UNIT, 'ActiveState'))?.trim() || null;
+    }
+
+    /**
+     * What the install script last wrote — its stage and ninja's [n/N] while it
+     * runs, its outcome once it has ended (finished_at) — or null. Unprivileged:
+     * the script writes it world-readable.
+     */
+    async readBorderRouterInstall() {
+        try {
+            return JSON.parse(await fs.promises.readFile(_OTBR_INSTALL_STATUS, 'utf8'));
+        } catch {
+            return null;
+        }
     }
 
     /** systemd's ActiveState for the update unit ('activating' while it runs), or null. */

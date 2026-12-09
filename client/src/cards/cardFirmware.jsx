@@ -21,7 +21,7 @@
 // ============================================================================
 
 import { useState, useEffect, useRef } from 'react';
-import { COMMANDS, canRun } from '../../../shared/Shared.js';
+import { COMMANDS, FIRMWARE_RUNNING_STATES as RUNNING, canRun } from '../../../shared/Shared.js';
 import { useUser } from '../context/UserContext.js';
 import { formatTime } from '../utils/display.js';
 import CollapseCard from '../parts/cardCollapse.jsx';
@@ -33,8 +33,6 @@ import styles from './cardFirmware.module.css';
 // this is about the row not looking frozen — not about catching every percent.
 const POLL_MS = 5000;
 
-// States that mean something is happening, from the ProtocolAdapter contract.
-const RUNNING = new Set(['checking', 'downloading', 'applying']);
 
 export default function FirmwareCard({ firmware, send, onOpenCid, t }) {
     const { user, settings } = useUser();

@@ -70,7 +70,7 @@
 import os                  from 'os';
 import path                from 'path';
 import fs, { promises as fsp } from 'fs';
-import { log }             from '../../../shared/Utils.js';
+import { log, personName } from '../../../shared/Utils.js';
 import { LOG_EVENT, ORIGIN, featureOn, BACKUP_TIME_SPEC_DEFAULT,
          formatDurationWords } from '../../../shared/Shared.js';
 import { isMissedEdge }    from '../../../shared/Day.js';
@@ -284,6 +284,14 @@ export class Backup {
     }
 
     _runScheduled() {
+        // ★ NOR DURING A BORDER ROUTER INSTALL (BorderRouterInstall.js): it
+        // waits, and runs once the install has ended.
+        const Install = this.App.BorderRouterInstall;
+        if (Install?.running) {
+            log(this.App, 'INFO', 'Backup', 'Scheduled backup waiting for the border router install in progress');
+            Install.whenIdle().then(() => this._runScheduled());
+            return;
+        }
         if (this._running) {
             log(this.App, 'WARN', 'Backup', 'Scheduled backup skipped — one is already running');
             // The run in progress stands in for this one, so the upkeep follows it.
@@ -403,6 +411,12 @@ export class Backup {
         return !!this._running;
     }
 
+    /** Home's In progress (monitor/Jobs.js): the backup running, or null. */
+    job() {
+        if (!this._running) return null;
+        return { kind: 'backup', subsystem: 'backup', started_at: this._started_at, by: this._by, stage: this._stage };
+    }
+
     /** Resolves when no backup is running. */
     whenIdle() {
         return this._running ? this._running.then(() => {}, () => {}) : Promise.resolve();
@@ -497,6 +511,7 @@ export class Backup {
         this._kind       = kind;
         this._stage      = 'copying';
         this._started_at = new Date().toISOString();
+        this._by         = personName(actor);
         const started_ms = Date.now();
         const who        = actor?.email || actor?.user_id || 'system';
 
@@ -520,6 +535,7 @@ export class Backup {
             this._kind       = null;
             this._stage      = null;
             this._started_at = null;
+            this._by         = null;
         });
 
         return { started: true, kind };
@@ -697,6 +713,9 @@ export class Backup {
         this._requireIdle();
         if (this.App.OsUpdates?.busy) {
             throw this._error('os_updating', 'The system is installing updates. Try again when they finish.');
+        }
+        if (this.App.BorderRouterInstall?.running) {
+            throw this._error('border_router_installing', 'The border router is being installed. Try again when it finishes.');
         }
         if (!this.enabled) throw this._error('disabled', 'Backups are switched off in System Settings → Features.');
         if (!this.App.Database?.can_snapshot) {

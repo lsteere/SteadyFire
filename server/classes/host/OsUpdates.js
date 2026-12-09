@@ -57,7 +57,7 @@
 // ============================================================================
 
 import os                  from 'os';
-import { log }             from '../../../shared/Utils.js';
+import { log, personName } from '../../../shared/Utils.js';
 import { LOG_EVENT, ORIGIN, UPKEEP_TIME_SPEC_DEFAULT, featureOn } from '../../../shared/Shared.js';
 import { parseSpec }       from '../../../shared/TimeSpec.js';
 
@@ -91,6 +91,7 @@ export class OsUpdates {
         this._running    = null;
         this._trigger    = null;
         this._started_at = null;
+        this._by         = null;
         // Set once the machine has been asked to restart after a run. It stays
         // set: the process is about to stop, and nothing may start meanwhile.
         this._restarting = false;
@@ -140,6 +141,12 @@ export class OsUpdates {
         return !!this._running || this._restarting;
     }
 
+    /** Home's In progress (monitor/Jobs.js): the run in progress, or null. */
+    job() {
+        if (!this._running) return null;
+        return { kind: 'os_update', subsystem: 'os_updates', started_at: this._started_at, by: this._by };
+    }
+
     /** Resolves when no run is in progress (busy may still be true: restarting). */
     whenIdle() {
         return this._running ? this._running.then(() => {}, () => {}) : Promise.resolve();
@@ -166,6 +173,9 @@ export class OsUpdates {
         if (!this.available) throw this._error('unavailable', 'This system cannot install its updates from here.');
         if (this.busy)       throw this._error('busy', 'Updates are already being installed.');
         if (this.App.Backup?.running) throw this._error('backup_running', 'A backup is running. Try again when it finishes.');
+        if (this.App.BorderRouterInstall?.running) {
+            throw this._error('border_router_installing', 'The border router is being installed. Try again when it finishes.');
+        }
         this._begin(TRIGGER.HAND, actor);
         return { started: true };
     }
@@ -256,6 +266,7 @@ export class OsUpdates {
     _follow(trigger, requested_at, { actor = null, resumed = false } = {}) {
         this._trigger    = trigger;
         this._started_at = requested_at;
+        this._by         = personName(actor);
 
         this._running = (async () => {
             let Result_;
@@ -274,6 +285,7 @@ export class OsUpdates {
                 this._running    = null;
                 this._trigger    = null;
                 this._started_at = null;
+                this._by         = null;
             });
     }
 
