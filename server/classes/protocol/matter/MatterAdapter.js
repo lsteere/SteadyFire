@@ -53,7 +53,7 @@ import { advertService, readPhoneAdvert } from './MatterPhoneRadio.js';
 import { matterReadiness }        from './MatterReadiness.js';
 import { ProtocolAdapter }        from '../ProtocolAdapter.js';
 import { installRoot }            from '../../Config.js';
-import { log }                    from '../../../../shared/Utils.js';
+import { cidName, log }           from '../../../../shared/Utils.js';
 import { COMMISSION_TIMEOUT_MS, ERRORS, RELAY_OPS, formatDurationWords } from '../../../../shared/Shared.js';
 import { buildId, parseId }       from '../../../../shared/cid.js';
 import { GLOBAL_ATTRIBUTE }       from '../../../../shared/GlobalAttributes.js';
@@ -311,6 +311,8 @@ export class MatterAdapter extends ProtocolAdapter {
         // The network a device was found on at the end of a move. It outranks the
         // stored value, which a device can change without saying so. Memory only.
         this._MOVED_TO = new Map();
+        // The last Move all, running or ended (moveAllToNetwork). Memory only.
+        this._Move_All = null;
         // The last time another machine's border router was heard, for the
         // network in use: { network_id, at, Routers_ }. See borderRouterHealth.
         this._Heard_Routers = null;
@@ -1547,6 +1549,7 @@ export class MatterAdapter extends ProtocolAdapter {
             can_start_network:   !Own.error && !Own.Network,
             setup_command:       Service === null ? ThreadBorderRouter.SETUP_COMMAND : null,
             radio:               Service !== null && this._BorderRouter.is_local ? this._BorderRouter.radio() : null,
+            move_all:            this._moveAllState(),
         };
     }
 
@@ -1823,6 +1826,107 @@ export class MatterAdapter extends ProtocolAdapter {
         this.app.SyncService.syncNodeById(this, id).catch(err =>
             log(this.app, 'WARN', 'Matter', `Resync after moving ${label} failed: ${err.message}`));
         return { network_id: Target.network_id, network: Target.network };
+    }
+
+    // ========================================================================
+    // MOVE ALL — every device on another network, one at a time (D20)
+    // ========================================================================
+    // ★ END DEVICES FIRST, ROUTERS LAST. An end device reaches the mesh through
+    // a router; a router moved early takes a way in away from the devices still
+    // on the old network. So the ones that lean on routers go first, then the
+    // router-capable end devices, then the routers, when nothing leans on them.
+    // A role not known yet (repeaterRole null) counts as an end device.
+    //
+    // ★ ONE AT A TIME, THROUGH moveNodeNetwork, so every check a single Move
+    // makes is made for each device, and each has landed before the next goes.
+    //
+    // ★ STOPS AT THE FIRST DEVICE THAT DOES NOT MAKE IT. That one goes back to
+    // its old network by itself (the fail-safe); the rest stay where they are,
+    // so whatever made it fail is looked at once, not once per device.
+    //
+    // ★ AN OFFLINE DEVICE IS LEFT OUT AND NAMED. It cannot be reached to be told
+    // anything, and trying would end the job only after its timeouts.
+    //
+    // ★ MEMORY ONLY. A restart ends the job, and nothing picks it up again: the
+    // device being moved either lands or goes back by itself.
+    static _MOVE_ORDER = { active: 2, standby: 1 };
+
+    async moveAllToNetwork(by = null) {
+        if (this._Move_All && !this._Move_All.finished_at) throw new Error('Devices are already being moved');
+
+        const Queue_ = [];
+        const skipped = [];
+        for (const Node of Object.values(this.app.DeviceService.getAllNodes() ?? {})) {
+            if (Node.protocol !== this.protocol) continue;
+            const Network_ = this.networkOf(Node.node_id);
+            if (Network_?.selected !== false || Network_.moving) continue;
+            if (Node.status !== 1) { skipped.push(Node.node_cid); continue; }
+            Queue_.push({
+                node_id:  Node.node_id,
+                node_cid: Node.node_cid,
+                order:    MatterAdapter._MOVE_ORDER[this.repeaterRole(Node.node_cid)] ?? 0,
+                name:     String(await cidName(this.app, Node.node_cid)),
+            });
+        }
+        if (Queue_.length === 0 && skipped.length === 0) throw new Error('No device is on another Thread network');
+        Queue_.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+
+        const Job = {
+            total: Queue_.length, done: 0, current: null, failed: null, skipped,
+            stopping: false, stopped: false, started_at: new Date().toISOString(), finished_at: null,
+        };
+        this._Move_All = Job;
+        log(this.app, 'INFO', 'Matter', `Moving ${Queue_.length} device(s) to the chosen Thread network` +
+            `${by ? ` for ${by}` : ''}, end devices first${skipped.length ? `; ${skipped.length} offline left out` : ''}`);
+        this._runMoveAll(Job, Queue_).catch(err => {
+            Job.failed ??= { node_cid: Job.current, message: err.message };
+            Job.current = null;
+            Job.finished_at ??= new Date().toISOString();
+            log(this.app, 'ERROR', 'Matter', `Move all ended unexpectedly: ${err.message}`);
+        });
+        return this._moveAllState();
+    }
+
+    // After the device being moved now; a move under way is never cut short.
+    stopMoveAll() {
+        if (this._Move_All && !this._Move_All.finished_at) this._Move_All.stopping = true;
+        return this._moveAllState();
+    }
+
+    async _runMoveAll(Job, Queue_) {
+        for (const Item of Queue_) {
+            if (Job.stopping) { Job.stopped = true; break; }
+            // Asked again: a device can have been moved by hand, or gone offline,
+            // while the ones before it moved.
+            const Now = this.networkOf(Item.node_id);
+            if (Now?.selected !== false) { Job.done++; continue; }
+            if (this.app.DeviceService.getNode(Item.node_cid)?.status !== 1) {
+                Job.skipped.push(Item.node_cid);
+                Job.total--;
+                continue;
+            }
+            Job.current = Item.node_cid;
+            try {
+                await this.moveNodeNetwork(Item.node_id);
+                Job.done++;
+            } catch (err) {
+                Job.failed = { node_cid: Item.node_cid, message: err.message };
+                log(this.app, 'WARN', 'Matter', `Move all stopped at node ${Item.node_id}: ${err.message}`);
+                break;
+            }
+        }
+        Job.current = null;
+        Job.finished_at = new Date().toISOString();
+        log(this.app, 'INFO', 'Matter', `Move all ended: ${Job.done} of ${Job.total} moved` +
+            `${Job.failed ? ', stopped by a failure' : Job.stopped ? ', stopped by hand' : ''}`);
+    }
+
+    // { running, total, done, current, failed: { node_cid, message }, skipped:
+    // [node_cid], stopping, stopped, started_at, finished_at }, or null.
+    _moveAllState() {
+        const Job = this._Move_All;
+        if (!Job) return null;
+        return { ...Job, running: !Job.finished_at, skipped: [...Job.skipped], failed: Job.failed && { ...Job.failed } };
     }
 
     // ========================================================================

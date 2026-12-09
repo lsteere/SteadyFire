@@ -26,6 +26,16 @@ function networkAdapter(app, protocol) {
     return adapter;
 }
 
+// A Move all's devices by name, for the card: the one moving now, the one it
+// stopped at, and the offline ones it left out.
+async function nameMoveAll(app, Job) {
+    if (!Job) return Job;
+    if (Job.current) Job.current_name = await cidName(app, Job.current);
+    if (Job.failed)  Job.failed.name  = await cidName(app, Job.failed.node_cid);
+    Job.skipped_names = await Promise.all(Job.skipped.map(cid => cidName(app, cid)));
+    return Job;
+}
+
 // Per protocol that chooses its network, our devices that are not on the
 // chosen one — for Current Issues. A second network in the house is not an
 // issue by itself (the Thread card lists it); only our devices on it are, and
@@ -184,6 +194,7 @@ export function systemHandlers(app) {
             const Networks = await networkAdapter(app, params.protocol).getNetworks();
             for (const Node of Networks.elsewhere) Node.name = await cidName(app, Node.node_cid);
             for (const Node of Networks.needs_border_router) Node.name = await cidName(app, Node.node_cid);
+            await nameMoveAll(app, Networks.move_all);
             return Networks;
         },
 
@@ -253,6 +264,27 @@ export function systemHandlers(app) {
                 `${params.protocol} Thread radio ${Result.ok ? (Result.changed ? 'set' : 'unchanged') : `not set (${Result.reason}: ${Result.detail})`} ` +
                 `by ${user?.email || user?.user_id || 'unknown'}`);
             return Result;
+        },
+
+        // ── Move all (D20) ──────────────────────────────────────────────────
+        // `device.manage`, like a single Move: it is the same move, made for
+        // each device in turn. Returns at once; the card follows `move_all`.
+        [COMMANDS.NETWORK_MOVE_ALL]: async (params, user) => {
+            requireParams(params, ['protocol']);
+            const by = user?.email || user?.user_id || 'unknown';
+            try {
+                return await nameMoveAll(app, await networkAdapter(app, params.protocol).moveAllToNetwork(by));
+            } catch (err) {
+                if (err instanceof CommandError) throw err;
+                throw new CommandError(ERRORS.COMMAND_FAILED, err.message);
+            }
+        },
+
+        // Stops after the device being moved now.
+        [COMMANDS.NETWORK_STOP_MOVE_ALL]: async (params, user) => {
+            requireParams(params, ['protocol']);
+            log(app, 'INFO', 'System', `${params.protocol} Move all stopped by ${user?.email || user?.user_id || 'unknown'}`);
+            return nameMoveAll(app, networkAdapter(app, params.protocol).stopMoveAll());
         },
 
         [COMMANDS.NETWORK_START]: async (params, user) => {

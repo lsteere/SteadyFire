@@ -45,6 +45,10 @@ export const COMMANDS = {
     NETWORK_SET_WIFI:         'network.setWifi',
     NETWORK_GET_RADIOS:       'network.getRadios',
     NETWORK_SET_RADIO:        'network.setRadio',
+    // Every device on another network moved onto the chosen one, one at a
+    // time; its progress rides on NETWORK_GET_ALL as `move_all`.
+    NETWORK_MOVE_ALL:         'network.moveAll',
+    NETWORK_STOP_MOVE_ALL:    'network.stopMoveAll',
     // A crash in a client, for the server's log: what a bug report reads.
     // Queued on the device and sent once it is signed in (crashReports.js).
     SYSTEM_CLIENT_ERROR:      'system.clientError',

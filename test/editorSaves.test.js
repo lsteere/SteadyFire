@@ -67,7 +67,7 @@ const ACTIONS = [
     /^(notification|system\.email)\.test$/,                       // Test
     /^(node\.updateFirmware|system\.firmwareSweep)$/,             // firmware
     /^node\.remap$/,                                              // re-commission
-    /^(network\.(select|switchBorderRouter|start|setRadio)|node\.moveNetwork)$/, // choose or start a network, its radio, move a device or the border router onto it
+    /^(network\.(select|switchBorderRouter|start|setRadio|moveAll|stopMoveAll)|node\.moveNetwork)$/, // choose or start a network, its radio, move a device or the border router onto it
     /^user\.forceReset$/,                                         // force a password reset
     /^system\.setBtAdapter$/,                                     // apply a Bluetooth adapter
     /^system\.remote\.(redeem|connect|disconnect|rotate|acceptName|remove)$/, // remote access

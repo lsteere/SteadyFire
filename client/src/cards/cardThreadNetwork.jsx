@@ -14,6 +14,9 @@
 //                      that border router (Apple, Google and Amazon do not
 //                      share theirs). Only records the choice; nothing moves.
 //   Left behind        our devices on another network, each with Move.
+//   Move all           those devices, one at a time, end devices first, by
+//                      the server; the card follows its progress and can stop
+//                      it after the device moving now.
 //   Switch             our border router, onto the chosen network, last. The
 //                      server refuses while devices still need it.
 //   Copy credentials   our own network's, for another server to join it.
@@ -34,7 +37,7 @@
 // Props: send, protocol, showToast
 // ============================================================================
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import ModalConfirm from '../parts/modalConfirm.jsx';
 import Sheet from '../parts/sheet.jsx';
@@ -43,6 +46,10 @@ import { SectionError, CommandFixBox } from '../parts/configComponents.jsx';
 import { copyText } from '../utils/clipboard.js';
 import { useT } from '../context/I18nContext.jsx';
 import { CancelIcon } from '../utils/Icons.jsx';
+
+// How often the card asks how a Move all is going. Each device takes about two
+// minutes, so ten seconds is fresh enough to read as live.
+const _MOVE_ALL_POLL_MS = 10_000;
 
 export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, className = 'card' }) {
     const { t } = useT();
@@ -57,6 +64,10 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
     const [copied,   setCopied]   = useState(null);    // hex shown when the clipboard refused
     const [starting, setStarting] = useState(null);    // 'asking' | 'busy' for a new network
     const [newName,  setNewName]  = useState('');
+    const [moveAll,  setMoveAll]  = useState(null);    // 'asking' | 'busy' for Move all
+
+    const Selected = state?.selected ?? null;
+    const target   = Selected ? Selected.network ?? Selected.network_id : null;
 
     const load = useCallback(async () => {
         setLoading(true);
@@ -71,6 +82,47 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
     }, [send, protocol]); // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => { load(); }, [load]);
+
+    // ── Move all ─────────────────────────────────────────────────────────
+    // The server moves one device at a time and keeps the job; the card asks
+    // again every _MOVE_ALL_POLL_MS while it runs. A job that ends with every
+    // device moved says so here; one that stopped says why under the list.
+    const Job     = state?.move_all ?? null;
+    const running = !!Job?.running;
+    useEffect(() => {
+        if (!running) return undefined;
+        const timer = setInterval(load, _MOVE_ALL_POLL_MS);
+        return () => clearInterval(timer);
+    }, [running, load]);
+
+    const was_running = useRef(false);
+    useEffect(() => {
+        if (was_running.current && Job && !running && !Job.failed && !Job.stopped && Job.skipped.length === 0) {
+            showToast?.(t('thread.move_all_done', { network: target }));
+        }
+        was_running.current = running;
+    }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    async function startMoveAll() {
+        setMoveAll('busy');
+        try {
+            await send(COMMANDS.NETWORK_MOVE_ALL, { protocol });
+            await load();
+        } catch (e) {
+            showToast?.(e.message);
+        } finally {
+            setMoveAll(null);
+        }
+    }
+
+    async function stopMoveAll() {
+        try {
+            await send(COMMANDS.NETWORK_STOP_MOVE_ALL, { protocol });
+            await load();
+        } catch (e) {
+            showToast?.(e.message);
+        }
+    }
 
     async function choose() {
         const Choice = choice;
@@ -137,8 +189,6 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
         }
     }
 
-    const Selected = state?.selected ?? null;
-    const target   = Selected ? Selected.network ?? Selected.network_id : null;
 
     // Our border router runs something other than what was chosen.
     const Radio = state?.border_router ?? null;
@@ -253,13 +303,45 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
             {state?.elsewhere.length > 0 && (
                 <div className="drawer-item drawer-item--stack">
                     <span className="dim font-sm">{t('thread.elsewhere_title', { count: state.elsewhere.length })}</span>
+                    {state.elsewhere.length > 1 && !running && (
+                        <div className="col items-start">
+                            <button className="btn btn-secondary font-md py-xs px-md"
+                                    disabled={moveAll === 'busy'} onClick={() => setMoveAll('asking')}>
+                                {t('thread.move_all')}
+                            </button>
+                        </div>
+                    )}
+                    {running && (
+                        <div className="row items-center gap-md w-full">
+                            <span className="font-md grow">
+                                {Job.stopping
+                                    ? t('thread.move_all_stopping', { name: Job.current_name ?? '' })
+                                    : t('thread.move_all_progress', { current: Job.done + 1, total: Job.total, name: Job.current_name ?? '' })}
+                            </span>
+                            <button className="btn btn-secondary font-md py-xs px-md shrink-0"
+                                    disabled={Job.stopping} onClick={stopMoveAll}>
+                                {t('thread.move_all_stop')}
+                            </button>
+                        </div>
+                    )}
+                    {Job && !running && Job.failed && (
+                        <span className="font-sm w-full">{t('thread.move_all_failed', { name: Job.failed.name, message: Job.failed.message })}</span>
+                    )}
+                    {Job && !running && Job.stopped && (
+                        <span className="font-sm w-full">{t('thread.move_all_stopped', { done: Job.done, total: Job.total })}</span>
+                    )}
+                    {Job && !running && Job.skipped_names?.length > 0 && (
+                        <span className="font-sm dim w-full">{t('thread.move_all_skipped', { names: Job.skipped_names.join(', ') })}</span>
+                    )}
                     {state.elsewhere.map(D => (
                         <div key={D.node_cid} className="row items-center gap-md w-full">
                             <span className="font-md grow">
                                 {D.name}<span className="dim"> · {D.network ?? D.network_id}</span>
                             </span>
-                            <MoveNetworkButton send={send} node_cid={D.node_cid} name={D.name} target={target}
-                                               moving={D.moving} showToast={showToast} onMoved={load} />
+                            {!running && (
+                                <MoveNetworkButton send={send} node_cid={D.node_cid} name={D.name} target={target}
+                                                   moving={D.moving} showToast={showToast} onMoved={load} />
+                            )}
                         </div>
                     ))}
                 </div>
@@ -290,6 +372,16 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
                 danger={false}
                 onConfirm={choose}
                 onCancel={() => setChoice(null)}
+            />
+
+            <ModalConfirm
+                open={moveAll === 'asking'}
+                title={t('thread.move_all_title', { count: state?.elsewhere.length ?? 0, network: target })}
+                body={t('thread.move_all_body', { minutes: (state?.elsewhere.length ?? 0) * 2 })}
+                confirmLabel={t('thread.move_all')}
+                danger={false}
+                onConfirm={startMoveAll}
+                onCancel={() => setMoveAll(null)}
             />
 
             <ModalConfirm
