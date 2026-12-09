@@ -614,10 +614,30 @@ export default function App() {
     // three fetches that do something else stay spelled out where they are: the
     // first device load raises a toast, favourites fills two pieces of state,
     // the mode list three.
-    function fetchInto(command, key, setter, params) {
-        return send(command, params)
-            .then(result => setter(result[key] || []))
-            .catch(() => {});
+    // ★ ONE REQUEST PER LIST AT A TIME. A burst of changes — 24 YoLink devices
+    // forgotten at once — asked for the whole device list once per change, twice
+    // per page, and the server builds that answer with nothing else running
+    // (~1.5 s on a Pi 3), so a check, a save and any routine queued behind ~40
+    // of them (pi3, 2026-12-08: a 28-second save). A change that arrives while
+    // a list is being fetched marks it stale, and it is fetched ONCE more when
+    // the answer lands, so the last answer is always newer than the last change.
+    const listFetchRef = useRef(new Map());   // command → 'running' | 'again'
+    function fetchLatest(command, apply) {
+        const Runs_ = listFetchRef.current;
+        if (Runs_.has(command)) { Runs_.set(command, 'again'); return; }
+        Runs_.set(command, 'running');
+        send(command)
+            .then(apply)
+            .catch(() => {})
+            .finally(() => {
+                const again = Runs_.get(command) === 'again';
+                Runs_.delete(command);
+                if (again) fetchLatest(command, apply);
+            });
+    }
+
+    function fetchInto(command, key, setter) {
+        fetchLatest(command, result => setter(result[key] || []));
     }
 
     // Both authoring lists, together. A device that stops acting — offline, out
@@ -646,9 +666,7 @@ export default function App() {
     // The removed-records ledger: what a deleted or missing record was called,
     // so a reference left pointing at it is named rather than shown as a cid.
     function refetchRemoved() {
-        send(COMMANDS.REMOVED_GET_ALL)
-            .then(result => setRemoved(result.removed || {}))
-            .catch(() => {});
+        fetchLatest(COMMANDS.REMOVED_GET_ALL, result => setRemoved(result.removed || {}));
     }
 
     // The Range library, behind the same kind of gate.

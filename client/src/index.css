@@ -1662,19 +1662,16 @@ h1 img {
 .toggle-switch input:disabled + .toggle-slider { opacity: 0.5; cursor: not-allowed; }
 
 /* A switch waiting on the server before it may move — switching a protocol off
-   is checked first (useProtocolSwitchOff). It blinks between its two positions
-   so the tap reads as heard rather than ignored: a hard square wave, steps(1),
-   the same reason as .tile-btn.changing below. */
-.toggle-switch.checking .toggle-slider         { animation: toggle-checking 0.5s steps(1, end) infinite; }
-.toggle-switch.checking .toggle-slider::before { animation: toggle-checking-knob 0.5s steps(1, end) infinite; }
-@keyframes toggle-checking      { 0% { background: var(--toggle-on); }  50% { background: var(--toggle-track); } }
-@keyframes toggle-checking-knob { 0% { transform: translateX(16px); }   50% { transform: translateX(0); } }
+   is checked first (useProtocolSwitchOff). It STAYS WHERE IT IS and fades in
+   and out, so the tap reads as heard. ★ Never between its two positions: that
+   was the first version, and on a slow answer it looked exactly like a switch
+   flipping itself on and off (pi3, 2026-12-08). */
+.toggle-switch.checking .toggle-slider { animation: toggle-checking 1s ease-in-out infinite alternate; }
+@keyframes toggle-checking { from { opacity: 1; } to { opacity: 0.35; } }
 
 @media (prefers-reduced-motion: reduce) {
     /* Held still, half-lit, for as long as the check takes. */
-    .toggle-switch.checking .toggle-slider,
-    .toggle-switch.checking .toggle-slider::before { animation: none; }
-    .toggle-switch.checking .toggle-slider         { opacity: 0.5; }
+    .toggle-switch.checking .toggle-slider { animation: none; opacity: 0.5; }
 }
 
 /* ============================================================
