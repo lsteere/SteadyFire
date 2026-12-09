@@ -1172,17 +1172,17 @@ export default function App() {
         window.location.reload();
     }
 
-    function handlePasswordSet(loggedInUser, token) {
-        if (takesOver(loggedInUser, token)) return;
-        setToken(token);
-        setUser(loggedInUser);
+    // Setting a password signs in: the setup screens go, then it is the one
+    // sign-in. ★ It kept its own copy of handleLogin, which never learned the
+    // site settings, so the first screen after claiming a server or accepting
+    // an invite had no feature switches (every one read ON — the Mode bar
+    // showed), the browser's timezone and no server name, until a reload.
+    function handlePasswordSet(loggedInUser, token, siteSettings) {
         setNeedsPasswordSetup(false);
         setSetupUserId(null);
         setInviteToken(null);
         inviteTokenRef.current = null;
-        setTheme(loggedInUser.settings.theme);
-        loadAuthenticatedData(loggedInUser);
-        flushCrashes(send);
+        handleLogin(loggedInUser, token, siteSettings);
     }
 
 

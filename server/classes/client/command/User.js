@@ -470,7 +470,7 @@ export function userHandlers(app) {
             // an old one and the answer would never arrive.
             connection?.authenticated?.(updated_user, token);
             await app.Session.invalidateOthersForUser(updated_user.user_id, token);
-            return { user: app.User.parse(updated_user), token };
+            return { user: app.User.parse(updated_user), token, site: siteSettings(app) };   // see USER_AUTH
         },
 
         // Self-service password change for a logged-in user. Unlike
