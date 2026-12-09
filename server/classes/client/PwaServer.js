@@ -276,12 +276,23 @@ export class PwaServer extends SocketHub {
 
         this._file(filePath).then((data) => {
             // sw.js must never be cached — the browser must always fetch the
-            // latest version so it can detect updates. Everything else uses
-            // no-cache (revalidate on each request) since the service worker
-            // handles offline caching itself.
+            // latest version so it can detect updates.
+            //
+            // /assets/ is the build's content-hashed output: a changed file gets
+            // a new name, so a name is never served with two contents and the
+            // browser may keep it for good. Only these, never index.html, which
+            // is what points at the new names. ★ Without this a plain-HTTP page
+            // (no service worker) downloaded every bundle and every image over
+            // 4 KB again on each refresh — no-cache with no validator to check
+            // against is a full download — so those images drew a beat after
+            // the rest of the page, while the ones Vite had inlined did not.
+            //
+            // Everything else revalidates on each request.
             const cacheControl = path.basename(filePath) === 'sw.js'
                 ? 'no-store'
-                : 'no-cache';
+                : safePath.startsWith(`${path.sep}assets${path.sep}`)
+                    ? 'public, max-age=31536000, immutable'
+                    : 'no-cache';
             res.writeHead(200, {
                 'Content-Type':  mimeType,
                 'Cache-Control': cacheControl,
