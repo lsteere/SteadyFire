@@ -1073,7 +1073,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                     is not offered them (the Organizer and device discovery
                     excepted). An editor feature's switch hides the OFFER only —
                     anything already built with it still shows and still runs;
-                    an activity's switch (backup, OS updates, discovery) stops
+                    an activity's switch (discovery, backup, OS updates) stops
                     it. Its own draft and save section. */}
                 {featuresDraft && (
                 <CollapseCard title={t('serverconfig.features')} persistKey="serverconfig.features">

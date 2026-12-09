@@ -2059,7 +2059,7 @@
   "serverconfig.invite_expiry": "Invite Link Expiry (days)",
   "serverconfig.reset_expiry": "Password-Reset Link Expiry (hours)",
   "serverconfig.features": "Advanced Features",
-  "serverconfig.features_hint": "Switch on a feature only when you need it. For something you build (Groups, Kits, Routine steps…), off only stops it being offered — anything already built with it keeps working and can still be edited. For something the server does (Backups, Operating System Updates, Watch for New Devices), off stops it.",
+  "serverconfig.features_hint": "Switch on a feature only when you need it. For something you build (Groups, Kits, Routine steps…), off only stops it being offered — anything already built with it keeps working and can still be edited. For something the server does (Watch for New Devices, Backups, Operating System Updates), off stops it.",
   "serverconfig.feature_interlocks": "Service: Safety Interlocks",
   "serverconfig.help_feature_interlocks": "Rules on a device's settings that refuse a command while another device is in a given state — for example, never open the valve while the leak sensor is wet.",
   "serverconfig.feature_user_override": "Service: User Override",

@@ -2060,7 +2060,7 @@
   "serverconfig.invite_expiry": "Caducidad del enlace de invitación (días)",
   "serverconfig.reset_expiry": "Caducidad del enlace de restablecimiento (horas)",
   "serverconfig.features": "Funciones avanzadas",
-  "serverconfig.features_hint": "Active una función solo cuando la necesite. En lo que usted crea (Grupos, Kits, pasos de Rutina…), desactivarlo solo hace que deje de ofrecerse — lo que ya esté creado con ello sigue funcionando y se puede seguir editando. En lo que hace el servidor (Copias, Actualizaciones del sistema operativo, Buscar dispositivos nuevos), desactivarlo lo detiene.",
+  "serverconfig.features_hint": "Active una función solo cuando la necesite. En lo que usted crea (Grupos, Kits, pasos de Rutina…), desactivarlo solo hace que deje de ofrecerse — lo que ya esté creado con ello sigue funcionando y se puede seguir editando. En lo que hace el servidor (Buscar dispositivos nuevos, Copias, Actualizaciones del sistema operativo), desactivarlo lo detiene.",
   "serverconfig.feature_interlocks": "Servicio: Enclavamientos de seguridad",
   "serverconfig.help_feature_interlocks": "Reglas en los ajustes de un dispositivo que rechazan una orden mientras otro dispositivo está en un estado determinado — por ejemplo, no abrir nunca la válvula mientras el sensor de fugas esté mojado.",
   "serverconfig.feature_user_override": "Servicio: Anulación del usuario",

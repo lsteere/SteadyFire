@@ -551,21 +551,22 @@ export const FEATURES = [
     // ★ Modes exist before anyone builds one (a fresh install is seeded with
     // three), so off hides them until something USES one — Mode.inUse.
     'modes',
-    // ★ The one switch over an ACTIVITY rather than a kind of record: off
-    // stops scheduled backups, not just the offer to adopt a disk
-    // (design/Backup_Design.md §6, user decision 2026-10-06).
-    'backup',
-    // The second ACTIVITY: the operating system's own updates (App.OsUpdates).
-    // Off stops them and hides their card. ★ It reads ABSENT as OFF
-    // (_ABSENT_OFF below): it changes the whole machine, so it never starts
-    // unasked — not on an install that predates it, not on a fresh one.
-    'os_updates',
-    // The third ACTIVITY: watching for nearby devices waiting to be added
-    // (App.Discovery, New Devices). Off stops the scan. ★ It ships ON on a
-    // fresh install too (user, 2026-11-25): with it off a new user never sees
-    // the devices they came to add. Was `discovery.enabled` until it moved here;
+    // ★ The switches over an ACTIVITY rather than a kind of record: off stops
+    // the activity itself. Discovery first (user, 2026-12-08).
+    // Watching for nearby devices waiting to be added (App.Discovery, New
+    // Devices). Off stops the scan. ★ It ships ON on a fresh install too (user,
+    // 2026-11-25): with it off a new user never sees the devices they came to
+    // add. Was `discovery.enabled` until it moved here;
     // Config.upgradeLegacyKeys carries an old false across once.
     'discovery',
+    // Backups: off stops scheduled backups, not just the offer to adopt a disk
+    // (design/Backup_Design.md §6, user decision 2026-10-06).
+    'backup',
+    // The operating system's own updates (App.OsUpdates). Off stops them and
+    // hides their card. ★ It reads ABSENT as OFF (_ABSENT_OFF below): it
+    // changes the whole machine, so it never starts unasked — not on an
+    // install that predates it, not on a fresh one.
+    'os_updates',
     'groups', 'kits', 'user_override', 'interlocks',
     // ★ Like modes, every install ships with some (migration 3083), so off
     // hides them until something USES one — Range.getAll `in_use`.
