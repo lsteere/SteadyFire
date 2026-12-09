@@ -37,17 +37,9 @@
 
 import { log, personName }    from '../../../shared/Utils.js';
 import { LOG_EVENT, ORIGIN }  from '../../../shared/Shared.js';
+import { followUnitRun }      from './Systemd.js';
 
-// How often a run in progress is looked at.
-const _POLL_MS = 10_000;
 
-// A unit asked to start that has not been seen running by then never started.
-const _START_GRACE_MS = 2 * 60_000;
-
-// The unit's own TimeoutStartSec is 3 hours; past that it has been stopped.
-const _MAX_RUN_MS = 3 * 60 * 60_000 + 10 * 60_000;
-
-const _sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
 export class BorderRouterInstall {
     constructor(app) {
@@ -188,23 +180,16 @@ export class BorderRouterInstall {
 
         if (!resumed) await Host.startBorderRouterInstall();
 
-        let seen_running = resumed;
-        while (Date.now() - asked_ms < _MAX_RUN_MS) {
-            const Res_ = await Host.readBorderRouterInstall();
-            if (this._answers(Res_) && Res_.finished_at) return Res_;
-
-            const state = await Host.borderRouterInstallUnitState();
-            if (state === 'activating' || state === 'active' || state === 'reloading') {
-                seen_running = true;
-            } else if (seen_running || Date.now() - asked_ms > _START_GRACE_MS) {
-                // The unit has stopped (or never started): one last look for its answer.
-                const Last_ = await Host.readBorderRouterInstall();
-                if (this._answers(Last_) && Last_.finished_at) return Last_;
-                return { ok: false, message: 'The install stopped without saying how it went. Its log is in the system journal.' };
-            }
-            await _sleep(_POLL_MS);
-        }
-        return { ok: false, message: 'The install did not finish within three hours.' };
+        const Run_ = await followUnitRun({
+            unitState:  () => Host.borderRouterInstallUnitState(),
+            readAnswer: () => Host.readBorderRouterInstall(),
+            isAnswer:   Res_ => this._answers(Res_) && !!Res_.finished_at,
+            asked_ms, resumed,
+        });
+        if (Run_.answer) return Run_.answer;
+        return Run_.ended === 'timeout'
+            ? { ok: false, message: 'The install did not finish within three hours.' }
+            : { ok: false, message: 'The install stopped without saying how it went. Its log is in the system journal.' };
     }
 
     // ========================================================================

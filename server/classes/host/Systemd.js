@@ -67,3 +67,65 @@ export function parseMainPid(stdout) {
     const pid = parseInt(String(stdout ?? '').trim(), 10);
     return Number.isInteger(pid) && pid > 0 ? pid : null;
 }
+
+// ----------------------------------------------------------------------------
+// A oneshot unit this server started, followed to the answer its script writes
+// ----------------------------------------------------------------------------
+
+// systemd's ActiveState values that mean the unit is not running. Anything
+// else it says means it is.
+const _STOPPED_STATES = new Set(['inactive', 'failed']);
+
+// Each unit's own TimeoutStartSec is 3 hours; past that it has been stopped.
+const _RUN_POLL_MS     = 10_000;
+const _RUN_GRACE_MS    = 2 * 60_000;
+const _RUN_MAX_MS      = 3 * 60 * 60_000 + 10 * 60_000;
+
+const _sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+/**
+ * Wait for a unit's script to answer: OS updates and the border router install.
+ *
+ * Polls the answer, and between answers the unit's ActiveState. Ends with the
+ * answer, or with why there is none: the unit stopped without one, or never
+ * started within the grace, or the run outlasted max_ms.
+ *
+ * ★ AN UNREAD STATE IS NOT A STOPPED ONE. unitState answers null when it cannot
+ * look (a timeout, mostly), and that is asked again next time, never taken as
+ * "stopped". On a Pi 3 one `systemctl show` past its 4 s, while apt was writing
+ * packages, recorded a border router install as failed 8 minutes into a build
+ * that went on to finish (tst, 2026-12-09). Only systemd SAYING the unit is not
+ * running ends the wait; max_ms is the backstop.
+ *
+ * @param {object}   o
+ * @param {() => Promise<string|null>} o.unitState   ActiveState, or null if unread
+ * @param {() => Promise<object|null>} o.readAnswer  what the script last wrote
+ * @param {(Answer_: object|null) => boolean} o.isAnswer  the answer to THIS run
+ * @param {number}   o.asked_ms   when the run was asked for
+ * @param {boolean}  o.resumed    picked back up, so it was already seen running
+ * @param {number}   [o.poll_ms]
+ * @param {number}   [o.grace_ms]  a unit asked to start and never seen running by then never started
+ * @param {number}   [o.max_ms]
+ * @returns {Promise<{ answer: object } | { ended: 'no_result' | 'timeout' }>}
+ */
+export async function followUnitRun({ unitState, readAnswer, isAnswer, asked_ms, resumed,
+                                       poll_ms = _RUN_POLL_MS, grace_ms = _RUN_GRACE_MS,
+                                       max_ms = _RUN_MAX_MS }) {
+    let seen_running = resumed;
+    while (Date.now() - asked_ms < max_ms) {
+        const Answer_ = await readAnswer();
+        if (isAnswer(Answer_)) return { answer: Answer_ };
+
+        const state = await unitState();
+        if (state !== null && !_STOPPED_STATES.has(state)) {
+            seen_running = true;
+        } else if (state !== null && (seen_running || Date.now() - asked_ms > grace_ms)) {
+            // Stopped (or never started): one last look for its answer.
+            const Last_ = await readAnswer();
+            if (isAnswer(Last_)) return { answer: Last_ };
+            return { ended: 'no_result' };
+        }
+        await _sleep(poll_ms);
+    }
+    return { ended: 'timeout' };
+}

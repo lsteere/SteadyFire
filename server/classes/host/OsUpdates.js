@@ -60,18 +60,11 @@ import os                  from 'os';
 import { log, personName } from '../../../shared/Utils.js';
 import { LOG_EVENT, ORIGIN, UPKEEP_TIME_SPEC_DEFAULT, featureOn } from '../../../shared/Shared.js';
 import { parseSpec }       from '../../../shared/TimeSpec.js';
+import { followUnitRun }   from './Systemd.js';
 
 // How many past runs the card lists, and health() reads.
 const _HISTORY_LIMIT = 10;
 
-// How often a run in progress is looked at.
-const _POLL_MS = 10_000;
-
-// A unit asked to start that has not been seen running by then never started.
-const _START_GRACE_MS = 2 * 60_000;
-
-// The unit's own TimeoutStartSec is 3 hours; past that it has been stopped.
-const _MAX_RUN_MS = 3 * 60 * 60_000 + 10 * 60_000;
 
 // Between recording a run that needs a restart and restarting: long enough for
 // the row to be written and a failure's notice to go out.
@@ -299,24 +292,17 @@ export class OsUpdates {
 
         if (!resumed) await Host.startOsUpdate();
 
-        let seen_running = resumed;
-        while (Date.now() - asked_ms < _MAX_RUN_MS) {
-            const Res_ = await Host.readOsUpdateResult();
-            if (isAnswer(Res_)) return Res_;
-
-            const state = await Host.osUpdateUnitState();
-            if (state === 'activating' || state === 'active' || state === 'reloading') {
-                seen_running = true;
-            } else if (seen_running || Date.now() - asked_ms > _START_GRACE_MS) {
-                // The unit has stopped (or never started) — one last look for its answer.
-                const Last_ = await Host.readOsUpdateResult();
-                if (isAnswer(Last_)) return Last_;
-                return { ok: false, code: 'no_result',
-                         message: 'The update stopped without saying how it went. Its log is in the system journal.' };
-            }
-            await _sleep(_POLL_MS);
-        }
-        return { ok: false, code: 'timeout', message: 'The update did not finish within three hours.' };
+        const Run_ = await followUnitRun({
+            unitState:  () => Host.osUpdateUnitState(),
+            readAnswer: () => Host.readOsUpdateResult(),
+            isAnswer,
+            asked_ms, resumed,
+        });
+        if (Run_.answer) return Run_.answer;
+        return Run_.ended === 'timeout'
+            ? { ok: false, code: 'timeout', message: 'The update did not finish within three hours.' }
+            : { ok: false, code: 'no_result',
+                message: 'The update stopped without saying how it went. Its log is in the system journal.' };
     }
 
     // Record the run, say so if it was scheduled, and restart the machine when
