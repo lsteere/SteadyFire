@@ -23,6 +23,12 @@
 //   { value, label, icon? }   — a selectable row (icon is a ReactNode before the label)
 //   { header: true, label }   — a non-selectable category label
 //   { value, label, action: true } — a tappable action row with no checkmark
+//   { note: true, label }     — a grey line that cannot be tapped, saying a
+//                     section is empty ("Nothing plugged in"). Not a header:
+//                     drawn as one, it read as a third heading.
+//   any of the above + detail — a second, grey line under the label (an
+//                     address, who still needs it), so the row's notes do not
+//                     run on after its name.
 //   any of the above + after — a ReactNode drawn right after the label (a
 //                     looping sound's ∞). Not part of the label, which search
 //                     reads as text.
@@ -226,10 +232,10 @@ export default function Sheet({ open, title, help, options = [], value, values, 
     // category headers or action rows like "＋ New…"/"Clear Filters").
     // Never in content mode — `children` is free-form prose, not a picklist.
     const showSearch = !children && (searchable
-        || options.filter(o => !o.header && !o.action).length > _SEARCH_THRESHOLD);
+        || options.filter(o => !o.header && !o.note && !o.action).length > _SEARCH_THRESHOLD);
 
     const matchedOptions = showSearch && search.trim()
-        ? options.filter(o => o.action || (!o.header && optLabel(o).toLowerCase().includes(search.toLowerCase())))
+        ? options.filter(o => o.action || (!o.header && !o.note && optLabel(o).toLowerCase().includes(search.toLowerCase())))
         : options;
 
     // Hoist "atTop" rows (e.g. "＋ New …") to the front so creation is always
@@ -288,6 +294,9 @@ export default function Sheet({ open, title, help, options = [], value, values, 
                         if (opt.header) {
                             return <div key={`header-${opt.label}-${i}`} className="filter-category">{optLabel(opt)}</div>;
                         }
+                        if (opt.note) {
+                            return <div key={`note-${opt.label}-${i}`} className="bottom-sheet-item dim" data-static>{optLabel(opt)}</div>;
+                        }
                         const isActive = multiSelect
                             ? (values || []).includes(opt.value)
                             : value === opt.value;
@@ -296,6 +305,7 @@ export default function Sheet({ open, title, help, options = [], value, values, 
                             onSelect(opt.value);
                             if (!multiSelect && !opt.action) onClose();
                         };
+                        const after = opt.after && <span className="row-inline" style={{ marginLeft: 'var(--space-xs)' }}>{opt.after}</span>;
                         const content = <>
                             {multiSelect && !opt.action && (
                                 <span className="bottom-sheet-check">{isActive ? '✓' : ''}</span>
@@ -305,8 +315,12 @@ export default function Sheet({ open, title, help, options = [], value, values, 
                                     {opt.icon}
                                 </span>
                             )}
-                            {optLabel(opt)}
-                            {opt.after && <span className="row-inline" style={{ marginLeft: 'var(--space-xs)' }}>{opt.after}</span>}
+                            {opt.detail ? (
+                                <span className="col gap-xs">
+                                    <span>{optLabel(opt)}{after}</span>
+                                    <span className="font-sm dim">{opt.detail}</span>
+                                </span>
+                            ) : <>{optLabel(opt)}{after}</>}
                         </>;
                         if (!opt.trailing) {
                             return (

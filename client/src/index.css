@@ -1304,6 +1304,9 @@ h1 img {
 }
 .bottom-sheet-item:last-child { border-bottom: none; }
 .bottom-sheet-item:hover      { background: var(--surface2); }
+/* A note row ("Nothing plugged in") — not a choice, so it does not look tappable. */
+.bottom-sheet-item[data-static]       { cursor: default; }
+.bottom-sheet-item[data-static]:hover { background: none; }
 /* Selected item, and action rows (Clear Filters, "＋ New …"): accent + bold */
 .bottom-sheet-item.active,
 .bottom-sheet-item--action    { color: var(--accent); font-weight: var(--font-weight-semibold); }

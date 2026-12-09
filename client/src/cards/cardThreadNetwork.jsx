@@ -472,7 +472,7 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
 // Shown only where a border router is installed here (the server sends
 // `radio` only then). Change looks for radios first (about 2 seconds: USB
 // serial devices, and the network radios that announce themselves), then
-// offers them in a sheet; one typed by address is the sheet's last row.
+// offers them in a sheet; one typed by address ends the network section.
 //
 // ★ Nothing is connected to until one is picked and confirmed. The chooser then
 // asks the radio (about 30 seconds at most) and changes nothing if it does not
@@ -486,7 +486,6 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
 // it back on.
 // ============================================================================
 
-const _LOOK_AGAIN = '__look_again';
 const _TYPE_ADDRESS = '__type_address';
 const _NONE = '__none';
 
@@ -518,40 +517,46 @@ function RadioRow({ send, protocol, InUse, Needed_By_, Others_, showToast, onCha
     const netInUse = N => InUse.kind === 'network'
         && (InUse.serial ? InUse.serial === N.serial : !!N.mac && (InUse.macs ?? []).includes(N.mac));
 
+    // The radio in use wears the picker's own highlight AND says "in use" in
+    // words (user, 2026-12-09) — a highlight alone is a colour, and colour
+    // never carries a state on its own here. Each section says when it is
+    // empty, in a grey line that is not a choice; "Type an address" belongs to
+    // the network radios, so it ends that section; "Look again" re-reads the
+    // whole list, so it sits in the title bar rather than among the choices.
     const CHOICES = new Map();
     const Options_ = [];
+    let in_use_key = null;
+    const inUseNote = <span className="dim">· {t('thread.in_use')}</span>;
     if (Found) {
         Options_.push({ header: true, label: t('thread.radio_usb_header') });
-        if (Found.usb.length === 0) Options_.push({ header: true, label: t('thread.radio_none_found') });
+        if (Found.usb.length === 0) Options_.push({ note: true, label: t('thread.radio_usb_empty') });
         for (const U of Found.usb) {
             const key = `usb:${U.path}`;
             CHOICES.set(key, { choice: { kind: 'usb', path: U.path }, name: U.name });
-            Options_.push({ value: key, label: U.name,
-                            after: usbInUse(U) && <span className="dim">· {t('thread.in_use')}</span> });
+            if (usbInUse(U)) in_use_key = key;
+            Options_.push({ value: key, label: U.name, after: usbInUse(U) && inUseNote });
         }
         Options_.push({ header: true, label: t('thread.radio_network_header') });
-        if (Found.network.length === 0) Options_.push({ header: true, label: t('thread.radio_none_found') });
+        if (Found.network.length === 0) Options_.push({ note: true, label: t('thread.radio_network_empty') });
         for (const N of Found.network) {
             const key = `net:${N.service}:${N.serial ?? N.address}`;
             const name = radioName(N);
             CHOICES.set(key, { choice: { kind: 'network', service: N.service, serial: N.serial, name: N.name,
                                          address: N.address, port: N.port }, name });
-            const notes = [N.address, netInUse(N) && t('thread.in_use'), !N.serial && t('thread.radio_address_only')];
-            Options_.push({ value: key, label: name,
-                            after: <span className="dim">· {notes.filter(Boolean).join(' · ')}</span> });
+            if (netInUse(N)) in_use_key = key;
+            Options_.push({ value: key, label: name, after: netInUse(N) && inUseNote, detail: N.address });
         }
-        Options_.push({ header: true, label: t('thread.radio_none_header') });
-        const none_note = InUse.kind === 'none' ? t('thread.in_use')
-            : Needed_By_.length > 0 ? t('thread.radio_none_needed', { names: Needed_By_.map(D => D.name).join(', ') })
-            : null;
-        Options_.push({ value: _NONE, label: t('thread.radio_none_choice'),
-                        after: none_note && <span className="dim">· {none_note}</span> });
-        Options_.push({ value: _LOOK_AGAIN, label: t('thread.radio_look_again'), action: true });
         Options_.push({ value: _TYPE_ADDRESS, label: t('thread.radio_type_address'), action: true });
+        Options_.push({ header: true, label: t('thread.radio_none_header') });
+        if (InUse.kind === 'none') in_use_key = _NONE;
+        Options_.push({ value: _NONE, label: t('thread.radio_none_choice'),
+                        after: InUse.kind === 'none' && inUseNote,
+                        detail: Needed_By_.length > 0
+                            ? t('thread.radio_none_needed', { names: Needed_By_.map(D => D.name).join(', ') })
+                            : null });
     }
 
     function pick(value) {
-        if (value === _LOOK_AGAIN) { look(); return; }
         if (value === _TYPE_ADDRESS) { setFound(null); setTyping(true); return; }
         if (value === _NONE) {
             if (InUse.kind === 'none') return;
@@ -659,9 +664,14 @@ function RadioRow({ send, protocol, InUse, Needed_By_, Others_, showToast, onCha
                 open={!!Found}
                 title={t('thread.radio_sheet_title')}
                 options={Options_}
-                value={null}
+                value={in_use_key}
                 onSelect={pick}
                 onClose={() => setFound(null)}
+                headerActions={
+                    <button className="btn btn-secondary font-md py-xs px-md" disabled={looking} onClick={look}>
+                        {t(looking ? 'thread.radio_looking' : 'thread.radio_look_again')}
+                    </button>
+                }
             />
 
             <ModalConfirm
