@@ -146,7 +146,7 @@ stop()   { FINISHED=1; write_status false "$*"; fail "$*"; }
 finish() { FINISHED=1; write_status true "$*"; say "$*"; exit 0; }
 trap '[ "$FINISHED" -eq 1 ] || write_status false "The install stopped unexpectedly. Its log is in the system journal."' EXIT
 write_status
-for tool in systemctl git curl ip; do
+for tool in systemctl curl ip; do
     command -v "$tool" >/dev/null 2>&1 || stop "'$tool' is required but not installed. Install it with the package manager, then try again."
 done
 [[ "$BAUD" =~ ^[0-9]+$ ]] || stop "--baud takes a number, e.g. 460800"
@@ -267,12 +267,20 @@ if [ "$NEED_BUILD" -eq 1 ]; then
     # the rest, as long as there is something to start from.
     avail_mb=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)
     [ "${avail_mb:-0}" -ge 400 ] || stop "Not enough free memory to build the border router: it needs about 400 MB, and there is ${avail_mb:-no} MB. Close some programs, then try again."
-    timeout 30 git ls-remote --exit-code "$OTBR_REPO" HEAD >/dev/null 2>&1 \
-        || stop "GitHub cannot be reached, so the border router's source cannot be fetched. Check this machine's internet connection, then try again."
     if command -v apt-get >/dev/null 2>&1; then
         timeout 180 apt-get update -qq >/dev/null 2>&1 \
             || stop "The package mirror cannot be reached, so the build tools cannot be installed. Check this machine's internet connection, then try again."
     fi
+    # git fetches the source. A fresh Raspberry Pi OS Lite may not have it, and
+    # nothing before this asks for it (the installer installs Node itself).
+    if ! command -v git >/dev/null 2>&1; then
+        command -v apt-get >/dev/null 2>&1 \
+            || stop "'git' is required but not installed. Install it with the package manager, then try again."
+        DEBIAN_FRONTEND=noninteractive timeout 600 apt-get install -y -qq git >/dev/null 2>&1 \
+            || stop "git could not be installed, so the border router's source cannot be fetched."
+    fi
+    timeout 30 git ls-remote --exit-code "$OTBR_REPO" HEAD >/dev/null 2>&1 \
+        || stop "GitHub cannot be reached, so the border router's source cannot be fetched. Check this machine's internet connection, then try again."
 
     # ★ THE BUILD IS WHAT GIVES WAY, never the server (see the top of this
     # file). Everything started from here on inherits it.

@@ -55,6 +55,10 @@ PREFIX="${PREFIX:-/opt/$SLUG}"
 
 [ -d "$PREFIX/releases" ] || fail "No $BRAND install found at $PREFIX (use --prefix)."
 
+# The node this server runs on: this release's own copy where the machine was
+# given one (not on sudo's PATH), else the machine's.
+ensure_node
+
 # The release this script and its converge_host came from, which is what Verify.js
 # is told at the end. Read now, while it is certainly still there.
 UPDATER_VERSION=$(node -p "require('$SCRIPT_DIR/../server/package.json').version" 2>/dev/null || echo "")

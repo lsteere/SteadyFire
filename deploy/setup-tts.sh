@@ -102,6 +102,8 @@ fi
 # this file never becomes a second opinion about the configured voice; requests
 # name their own voice regardless, so being out of date costs one lazy load.
 PRELOAD="$VOICE"
+# This release's own Node, where the machine was given one (ensure_node).
+[ ! -x "$NODE_HOME/bin/node" ] || PATH="$NODE_HOME/bin:$PATH"
 if [ -f "$PREFIX/config.json" ] && command -v node >/dev/null 2>&1; then
     CONFIGURED=$(node -e '
         try {

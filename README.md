@@ -12,7 +12,7 @@ SteadyFire server is designed to run on a Raspberry Pi 4 or 5 — running the **
 |---|---|
 | Hardware | Raspberry Pi 4/5 with 2+ GB of RAM, running headless, 4+ GB of RAM if running a UI. It will run on a Pi 3, but with 1 GB of RAM you will need to run it headless and limit optional features such as TTS. |
 | OS | **Raspberry Pi OS, 64-bit only** — the only OS SteadyFire has been tested on. Other 64-bit Linux will probably work, but hasn't been tested. The installer refuses to run on a 32-bit system. |
-| Node.js | **22+ required, 24.x recommended — install this before installing SteadyFire** |
+| Node.js | Nothing to do: the installer uses a Node.js 22 or newer that is already there, and otherwise installs its own copy (Node.js 24, kept apart from the rest of the system) |
 
 > **⚠️ Raspberry Pi owners, read this one.** A Pi 3, 4, 5 or Zero 2 W is 64-bit *hardware* — but Raspberry Pi Imager will happily write the **32-bit** Raspberry Pi OS onto it, and then `uname -m` prints `armv7l` and SteadyFire won't install. Choose a **64-bit** image (in Raspberry Pi Imager, look under *Raspberry Pi OS (other)* if the 64-bit build isn't offered as the default). There is no way to convert an existing 32-bit install — it needs a fresh card.
 >
@@ -26,20 +26,13 @@ SteadyFire server is designed to run on a Raspberry Pi 4 or 5 — running the **
    uname -m
    ```
 
-2. **Install Node.js 24** if you don't have it (Debian-family):
-
-   ```bash
-   curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
-   sudo apt install -y nodejs git curl
-   ```
-
-3. **Download the install script** from the latest release:
+2. **Download the install script** from the latest release:
 
    ```bash
    curl -fsSL https://github.com/lsteere/SteadyFire/releases/latest/download/install.sh -o install.sh
    ```
 
-4. **Run it:**
+3. **Run it:**
 
    ```bash
    sudo bash install.sh
@@ -47,7 +40,7 @@ SteadyFire server is designed to run on a Raspberry Pi 4 or 5 — running the **
 
    It checks the machine meets the requirements, installs the latest release to `/opt/steadyfire/`, creates the database, and starts the `steadyfire-server` service. Matter and YoLink are both installed and both start switched off: you switch on the ones you use, in the app (below).
 
-5. **Note the setup code** printed at the end of the install. It proves you are the person who installed the server, so nobody else on your network can claim it first. Lost it? Run `sudo cat /opt/steadyfire/setup-code`; the file is deleted once the admin account exists.
+4. **Note the setup code** printed at the end of the install. It proves you are the person who installed the server, so nobody else on your network can claim it first. Lost it? Run `sudo cat /opt/steadyfire/setup-code`; the file is deleted once the admin account exists.
 
 6. **Open `http://<your-server-ip>:8443`** in a browser and create the admin account: enter your email and the setup code, then choose your password. Additional users are added later by invitation from **User Admin**.
 

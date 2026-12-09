@@ -794,6 +794,7 @@ remove_matterjs_server() {
 # ----------------------------------------------------------------------------
 ensure_host() {
     local release_dir="$1"
+    ensure_node
     ensure_thread_routes
     ensure_lan_ipv6
     ensure_wifi_reconnect "$release_dir"
@@ -977,14 +978,91 @@ need() {
 }
 
 # ----------------------------------------------------------------------------
-# check_node — require Node.js >= 22 (node:sqlite), recommend 24.x
+# ensure_node — a Node.js this release can run on, installed when there is none
+# (design/Roadmap.md Step 15)
+#
+# A Node already on the machine at NODE_MIN_MAJOR or newer, with npm, is used as
+# it is and never replaced. Otherwise this release installs its OWN copy, the
+# official nodejs.org build at NODE_PIN_VERSION, checked against the sha256
+# pinned below (so the trust is our release's, not the download's), into
+# NODE_HOME. Nothing else on the machine changes: not the PATH, not a package
+# source. Debian trixie's own nodejs is 20, too old for node:sqlite.
+#
+# ★ NODE_HOME is under /usr/local, root's, never in the prefix: the prefix is
+# writable by the server's group, and the Thread radio chooser runs only a node
+# that root alone can change (_root_trusted).
+# ★ A server given our copy keeps it, and every update moves it to the version
+# that release pins (ensure_host), restarting the server if it changed.
+# ★ To move the pin: the version, and both sums from that release's
+# SHASUMS256.txt — check its signature first (docs/release-process.md).
 # ----------------------------------------------------------------------------
-check_node() {
-    need node "Install Node.js 24.x (https://nodejs.org or your distro's NodeSource repo)."
-    need npm
-    local major
-    major=$(node -p 'process.versions.node.split(".")[0]')
-    [ "$major" -ge 22 ] || fail "Node.js >= 22 required (found $(node -v)). 24.x is recommended."
+NODE_MIN_MAJOR=22
+NODE_PIN_VERSION="24.23.0"
+NODE_PIN_SHA256_ARM64="bf65da170e4379961830989f2ae8e56cc537797ff836568da955ea66a267a7fd"
+NODE_PIN_SHA256_X64="87245483164e626bcc267117435d5642609c53df37a26cc51d9545cc9956b49a"
+NODE_HOME="/usr/local/lib/$SLUG/node"
+
+ensure_node() {
+    # Ours, where this machine was given it: first on PATH for every script
+    # here, since sudo's PATH would not find it.
+    if [ -x "$NODE_HOME/bin/node" ]; then
+        export PATH="$NODE_HOME/bin:$PATH"
+        if [ "$("$NODE_HOME/bin/node" -v 2>/dev/null)" != "v$NODE_PIN_VERSION" ]; then
+            if _install_node; then
+                say "Node.js for $BRAND is now $NODE_PIN_VERSION."
+                systemctl try-restart "$SLUG-server.service" 2>/dev/null || true
+            else
+                say "WARNING: Node.js for $BRAND stays at $("$NODE_HOME/bin/node" -v); $NODE_PIN_VERSION could not be installed."
+            fi
+        fi
+        return 0
+    fi
+
+    local found major
+    found=$(command -v node 2>/dev/null || true)
+    if [ -n "$found" ]; then
+        major=$("$found" -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
+        [ "$major" -ge "$NODE_MIN_MAJOR" ] && command -v npm >/dev/null 2>&1 && return 0
+    fi
+
+    [ "$(id -u)" -eq 0 ] \
+        || fail "Node.js $NODE_MIN_MAJOR or newer is needed${found:+ (found $("$found" -v 2>/dev/null))}. Run with sudo and $BRAND installs its own copy."
+    _install_node || fail "Node.js could not be installed (see above). Install Node.js 24 yourself and run this again."
+    export PATH="$NODE_HOME/bin:$PATH"
+}
+
+# _install_node — NODE_PIN_VERSION into NODE_HOME, checked, swapped in whole.
+_install_node() {
+    local arch sum
+    case "$(uname -m)" in
+        aarch64) arch=arm64; sum="$NODE_PIN_SHA256_ARM64" ;;
+        x86_64)  arch=x64;   sum="$NODE_PIN_SHA256_X64" ;;
+        *) say "No Node.js build is pinned for $(uname -m)."; return 1 ;;
+    esac
+    command -v sha256sum >/dev/null 2>&1 || { say "sha256sum is missing, so Node.js cannot be checked."; return 1; }
+
+    local name="node-v$NODE_PIN_VERSION-linux-$arch"
+    local tmp; tmp=$(mktemp -d)
+    say "Installing Node.js $NODE_PIN_VERSION for $BRAND into $NODE_HOME..."
+    if ! curl -fsSL "https://nodejs.org/dist/v$NODE_PIN_VERSION/$name.tar.gz" -o "$tmp/node.tar.gz"; then
+        rm -rf "$tmp"; say "Could not download Node.js $NODE_PIN_VERSION from nodejs.org."; return 1
+    fi
+    if ! echo "$sum  $tmp/node.tar.gz" | sha256sum -c --status -; then
+        rm -rf "$tmp"; say "The Node.js download does not match its pinned checksum — not installed."; return 1
+    fi
+    mkdir "$tmp/node"
+    tar -xzf "$tmp/node.tar.gz" -C "$tmp/node" --strip-components=1 --no-same-owner \
+        || { rm -rf "$tmp"; say "Could not unpack Node.js."; return 1; }
+    chown -R root:root "$tmp/node"
+    chmod -R u=rwX,go=rX "$tmp/node"
+    "$tmp/node/bin/node" -v >/dev/null 2>&1 || { rm -rf "$tmp"; say "The downloaded Node.js does not run here."; return 1; }
+
+    install -d -m 0755 -o root -g root "/usr/local/lib/$SLUG"
+    rm -rf "$NODE_HOME.new" "$NODE_HOME.old"
+    mv "$tmp/node" "$NODE_HOME.new"
+    [ ! -e "$NODE_HOME" ] || mv "$NODE_HOME" "$NODE_HOME.old"
+    mv "$NODE_HOME.new" "$NODE_HOME"
+    rm -rf "$NODE_HOME.old" "$tmp"
 }
 
 # ----------------------------------------------------------------------------

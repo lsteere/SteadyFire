@@ -79,7 +79,9 @@ fi
 
 need curl "Install it with: sudo apt install curl"
 need tar
-check_node
+# Before anything below: this script itself runs node (GitHub's answer,
+# config.json). Installs this release's own copy when the machine has none.
+ensure_node
 
 # ⚠ Checked HERE, not where it is first used. The service user is not touched
 # until the chown near the end, after the download, the unpack and an npm install.
