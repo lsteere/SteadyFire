@@ -21,7 +21,6 @@
 #   --prefix DIR      install root (default: derived from this script's path,
 #                     falling back to /opt/steadyfire)
 #   --tarball FILE    update from a local tarball instead of GitHub
-#   --repo OWNER/NAME GitHub repo to fetch releases from
 #   --no-restart      flip the symlink but do not restart the service
 #   --no-systemd      touch nothing outside the prefix: no unit re-render, no
 #                     sudoers, no service stop/start
@@ -44,7 +43,6 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --prefix)     PREFIX="$2";  shift 2 ;;
         --tarball)    TARBALL="$2"; shift 2 ;;
-        --repo)       REPO="$2";    shift 2 ;;
         --no-restart) NO_RESTART=1; shift ;;
         --no-systemd) NO_SYSTEMD=1; shift ;;
         *) echo "Unknown option: $1" >&2; exit 1 ;;

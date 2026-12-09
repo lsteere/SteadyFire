@@ -782,6 +782,29 @@ remove_matterjs_server() {
 }
 
 # ----------------------------------------------------------------------------
+# ensure_host <release-dir> — every setting and tool this release puts on the
+# machine outside its own prefix, for install.sh and converge_host alike.
+#
+# ★★ A step goes HERE, never into either caller. install.sh once kept its own
+# copy of this list, and the Thread radio chooser and the border router install
+# were added only to converge_host's: a fresh install could neither choose a
+# radio nor install a border router from the app (found 2026-12-08). install.sh
+# tells Verify.js it has converged, so nothing filled the gap.
+# Each step returns at once under --no-systemd and when not root.
+# ----------------------------------------------------------------------------
+ensure_host() {
+    local release_dir="$1"
+    ensure_thread_routes
+    ensure_lan_ipv6
+    ensure_wifi_reconnect "$release_dir"
+    ensure_os_updates "$release_dir"
+    ensure_thread_radio "$release_dir"
+    ensure_otbr_install "$release_dir"
+    ensure_persistent_journal
+    remove_matterjs_server
+}
+
+# ----------------------------------------------------------------------------
 # converge_host <release-dir> — bring this machine into line with that release:
 # its units (the server's carries its Bluetooth capability), sudoers rule,
 # backup tools and OS update tool. Every step is idempotent, so running it twice changes nothing.
@@ -811,14 +834,7 @@ converge_host() {
             /etc/systemd/system/$SLUG-server.service 2>/dev/null)"
         refresh_backup_tools "$release_dir"
 
-        ensure_thread_routes
-        ensure_lan_ipv6
-        ensure_wifi_reconnect "$release_dir"
-        ensure_os_updates "$release_dir"
-        ensure_thread_radio "$release_dir"
-        ensure_otbr_install "$release_dir"
-        ensure_persistent_journal
-        remove_matterjs_server
+        ensure_host "$release_dir"
     fi
 
     secure_install "$release_dir" || say "WARNING: could not finish making $PREFIX private."

@@ -119,23 +119,12 @@ async function main() {
         say(INFO, 'No Bluetooth adapter on this machine — pairing over Bluetooth is unavailable.');
     }
 
-    // ── Matter's use of it ──────────────────────────────────────────────────
-    if (!matter_on) {
-        say(INFO, 'Matter is disabled — skipping its Bluetooth checks.');
-        return;
-    }
-
+    // ── The server's use of it ──────────────────────────────────────────────
+    // Whether Matter is on or not: the unit grants the capability either way, and
+    // a fresh install starts with Matter off, so this is its only chance to be seen.
     // Asked of the running server, since this script runs as root and can do anything.
     const pid      = parseMainPid(await unitProperty(`${SLUG}-server.service`, 'MainPID'));
     const can_scan = pid === null ? null : await canOpenRawBluetooth(pid);
-    const gaps = matterBleGaps({
-        can_scan,
-        adapter_chosen:  in_use !== null,
-        adapter_present: adapters === null || in_use === null ? null : Adapter_?.hci_id === in_use,
-        // Deliberately NOT probed: the server was started seconds ago and may still
-        // be coming up, so its own answer would be noise here.
-        ble_enabled:     true,
-    });
 
     if (can_scan === false) {
         say(WARN, 'The server cannot open a raw Bluetooth socket, so pairing will find nothing.',
@@ -146,6 +135,21 @@ async function main() {
     } else {
         say(INFO, 'Could not read the server\'s capabilities (it may not be running yet).');
     }
+
+    // ── Matter's use of it ──────────────────────────────────────────────────
+    if (!matter_on) {
+        say(INFO, 'Matter is switched off — switch it on in the app to pair Matter devices.');
+        return;
+    }
+
+    const gaps = matterBleGaps({
+        can_scan,
+        adapter_chosen:  in_use !== null,
+        adapter_present: adapters === null || in_use === null ? null : Adapter_?.hci_id === in_use,
+        // Deliberately NOT probed: the server was started seconds ago and may still
+        // be coming up, so its own answer would be noise here.
+        ble_enabled:     true,
+    });
 
     // Which radio. The server chooses on its first health check when nobody has
     // (BluetoothChoice), so a fresh install that has not got there yet is told

@@ -73,8 +73,9 @@ const _PEER_SETTLE_MS = 10000;
 const _SUPERSEDED = 'PAIRING_SUPERSEDED';
 
 export class MatterAdapter extends ProtocolAdapter {
-    // The switch on the Matter settings page. ON unless switched off — an
-    // install from before the switch existed has no `matter` block at all.
+    // The switch on the Matter settings page. ABSENT reads ON — an install from
+    // before the switch existed has no `matter` block at all. A fresh install
+    // writes it false (config.example.json): Matter waits to be switched on.
     static PROTOCOL       = 'Matter';
     static OBSOLETE_SCENES_CLUSTER = 5;
     static CONFIG_SECTION = 'matter';

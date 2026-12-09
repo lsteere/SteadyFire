@@ -45,7 +45,7 @@ SteadyFire server is designed to run on a Raspberry Pi 4 or 5 — running the **
    sudo bash install.sh
    ```
 
-   It checks the machine meets the requirements, installs the latest release to `/opt/steadyfire/`, creates the database, and starts the `steadyfire-server` service. Matter is included; if you only use YoLink, run `sudo bash install.sh --no-matter` instead.
+   It checks the machine meets the requirements, installs the latest release to `/opt/steadyfire/`, creates the database, and starts the `steadyfire-server` service. Matter and YoLink are both installed and both start switched off: you switch on the ones you use, in the app (below).
 
 5. **Note the setup code** printed at the end of the install. It proves you are the person who installed the server, so nobody else on your network can claim it first. Lost it? Run `sudo cat /opt/steadyfire/setup-code`; the file is deleted once the admin account exists.
 
@@ -93,8 +93,6 @@ A server that has missed several updates may need to pass through an intermediat
 To go back to the previous release, see [Rolling back an update](TROUBLESHOOTING.md#rolling-back-an-update).
 
 ## Matter devices
-
-Matter is on after a normal install. If you installed with `--no-matter`, start at step 1; otherwise start at step 2.
 
 1. **Switch Matter on.** In the app, open **System Settings → Protocol Adapters → Matter**, switch on **Enable Matter**, and press **Save**. The server restarts.
 2. **Wi-Fi devices only: enter your Wi-Fi details.** On the same page, under **Wi-Fi Credentials**, press **Set**, enter your network name and password, and save. A new Wi-Fi device is given these when it is added.

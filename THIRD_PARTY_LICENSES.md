@@ -67,8 +67,8 @@ for text-to-speech at all. SteadyFire invokes it over a loopback HTTP socket as 
 ## @matter/main (Matter) — Apache-2.0, not distributed
 
 Matter devices are reached through the [@matter/main](https://github.com/matter-js/matter.js)
-library and its `@matter/*` packages, which are **Apache-2.0**. `--no-matter` leaves Matter
-off; the packages are installed either way.
+library and its `@matter/*` packages, which are **Apache-2.0**. Matter starts switched
+off and is switched on in the app; the packages are installed either way.
 
 **This project does not redistribute them.** The release tarball carries no `node_modules`;
 `npm install` fetches them from npm on the operator's machine, at the exact versions pinned in

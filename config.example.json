@@ -2,7 +2,7 @@
     "pwaPort": 8443,
 
     "matter": {
-        "enabled": true
+        "enabled": false
     },
 
     "yolink": {

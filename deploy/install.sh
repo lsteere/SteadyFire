@@ -13,16 +13,20 @@
 # + starts the systemd service.
 #
 # Options:
-#   --prefix DIR      install root (default /opt/steadyfire)
 #   --tarball FILE    install from a local tarball instead of GitHub
-#   --repo OWNER/NAME GitHub repo to fetch releases from
 #   --user NAME       user the services run as (default: the invoking user)
-#   --no-matter       skip Matter's setup (also disables the Matter adapter in
-#                     a freshly-created config.json)
-#   --no-systemd      skip unit creation/start (also skips the root check)
-#   --no-start        create units but do not enable/start them
 #   --force           re-install a version that is already unpacked (repairs a
 #                     run that died partway; config/database are never touched)
+#
+# For a scratch test beside a live server only (docs/release-process.md Step 9):
+#   --prefix DIR      install root (default /opt/steadyfire). Moves the app's
+#                     files only: the machine setup belongs to the whole machine,
+#                     so use it with --no-systemd.
+#   --no-systemd      no units, no machine setup, no root check
+#
+# Matter and YoLink are both installed and both start switched OFF
+# (config.example.json): a person switches on the protocols they use, in the
+# app. The installer assumes nothing about which.
 #
 # Layout created:
 #   <prefix>/releases/<version>/   versioned code (from the tarball)
@@ -38,20 +42,15 @@ REPO="lsteere/SteadyFire"
 PREFIX=""        # default /opt/$SLUG, resolved once _lib.sh is loaded
 TARBALL=""
 SERVICE_USER="${SUDO_USER:-$USER}"
-NO_MATTER=0
 NO_SYSTEMD=0
-NO_START=0
 FORCE_REINSTALL=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --prefix)     PREFIX="$2";       shift 2 ;;
         --tarball)    TARBALL="$2";      shift 2 ;;
-        --repo)       REPO="$2";         shift 2 ;;
         --user)       SERVICE_USER="$2"; shift 2 ;;
-        --no-matter)  NO_MATTER=1;       shift ;;
         --no-systemd) NO_SYSTEMD=1;      shift ;;
-        --no-start)   NO_START=1;        shift ;;
         --force)      FORCE_REINSTALL=1; shift ;;
         *) echo "Unknown option: $1" >&2; exit 1 ;;
     esac
@@ -120,7 +119,7 @@ done
 #   bluez        — bluetoothctl/hciconfig. Without it the server cannot SEE the
 #                  radio, and used to report "no Bluetooth adapter" on hosts that
 #                  had one. It now says the tools are missing instead.
-if [ "$NO_MATTER" -eq 0 ]; then
+if [ "$NO_SYSTEMD" -eq 0 ]; then
     command -v bluetoothctl >/dev/null 2>&1 \
         || say "WARNING: bluez not installed — Bluetooth commissioning unavailable. Install it with: sudo apt install bluez"
 fi
@@ -164,17 +163,12 @@ fi
 
 if [ ! -f "$PREFIX/config.json" ]; then
     say "Creating config.json from template (SQLite, data under $PREFIX/data)"
-    if [ "$NO_MATTER" -eq 1 ]; then say "  --no-matter: disabling the Matter adapter (config.matter.enabled = false)"; fi
     node -e '
         const fs   = require("fs");
         const conf = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
         conf.db = { type: "sqlite", path: process.argv[2] + "/data/auto.db" };
-        // Keep the app in step with the install choice: skipping Matter
-        // means Matter should boot disabled ("not configured"), not down. Only
-        // on a fresh config — an existing config is left for the in-app toggle.
-        if (process.argv[4] === "1") conf.matter = { ...(conf.matter || {}), enabled: false };
         fs.writeFileSync(process.argv[3], JSON.stringify(conf, null, 4));
-    ' "$RELEASE_DIR/config.example.json" "$PREFIX" "$PREFIX/config.json" "$NO_MATTER"
+    ' "$RELEASE_DIR/config.example.json" "$PREFIX" "$PREFIX/config.json"
 fi
 
 wire_release "$RELEASE_DIR"
@@ -185,24 +179,13 @@ activate_release "$VERSION"
 prune_releases 3
 
 # ============================================================================
-# THREAD
+# MACHINE SETUP
 # ============================================================================
-if [ "$NO_MATTER" -eq 0 ]; then
-    # Thread devices reached through a border router on the LAN (_lib.sh).
-    ensure_thread_routes
-    # IPv6 survives a Wi-Fi drop on an Imager-built connection (_lib.sh).
-    ensure_lan_ipv6
-fi
-
-# Wi-Fi comes back after NetworkManager gives up on it (_lib.sh).
-ensure_wifi_reconnect "$RELEASE_DIR"
-
-# Automatic operating system updates: the tool and its unit. Switched on and
-# off in System Settings (off until someone switches it on); see ensure_os_updates.
-ensure_os_updates "$RELEASE_DIR"
-
-# The journal survives a reboot, so a fault can be read after one (_lib.sh).
-ensure_persistent_journal
+# Everything this release sets up on the machine outside its prefix: Thread
+# routes, LAN IPv6, Wi-Fi reconnect, OS updates, the Thread radio chooser, the
+# border router install, the persistent journal. The SAME list an update runs
+# (ensure_host in _lib.sh) — never list a step here.
+ensure_host "$RELEASE_DIR"
 
 # ============================================================================
 # OWNERSHIP + SYSTEMD
@@ -231,14 +214,10 @@ if [ "$NO_SYSTEMD" -eq 0 ]; then
     # first start and survives any upgrade of the node binary. The radio is
     # switched on before the services start, so the server starts on a radio
     # that is already on. See enable_bluetooth.
-    if [ "$NO_MATTER" -eq 0 ]; then enable_bluetooth; fi
+    enable_bluetooth
 
-    if [ "$NO_START" -eq 0 ]; then
-        systemctl enable --now $SLUG-server.service
-        say "Services started."
-    else
-        say "Units created (not started; --no-start)."
-    fi
+    systemctl enable --now $SLUG-server.service
+    say "Services started."
 fi
 
 # ============================================================================
@@ -255,7 +234,7 @@ say "Open http://${IP:-<this-machine>}:8443 in a browser."
 # the box is still unclaimed from an earlier run; a fresh database means the
 # server is booting now and will write one shortly. Neither: already claimed.
 SETUP_CODE_FILE="$PREFIX/setup-code"
-if [ "$FRESH_DB" -eq 1 ] && [ "$NO_SYSTEMD" -eq 0 ] && [ "$NO_START" -eq 0 ]; then
+if [ "$FRESH_DB" -eq 1 ] && [ "$NO_SYSTEMD" -eq 0 ]; then
     for _ in $(seq 1 60); do
         [ -s "$SETUP_CODE_FILE" ] && break
         sleep 1

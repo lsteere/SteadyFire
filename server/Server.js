@@ -530,8 +530,8 @@ class AutoServer {
             // Future: this.Zigbee = new Zigbee(this, { ... }); await this.Zigbee.connect();
             //
             // Opt-out via config.matter.enabled === false — same adapter contract as
-            // YoLink. Leaving it absent keeps Matter ON (default), so existing installs
-            // are unaffected. A disabled Matter also skips the
+            // YoLink. Absent reads ON, so installs from before the switch are
+            // unaffected; a fresh install writes false and waits to be switched on. A disabled Matter also skips the
             // border-router stack: HealthMonitor reports it as not_configured, not down.
             if (MatterAdapter.isSwitchedOn(this.config)) {
                 this.Matter = new MatterAdapter(this, {

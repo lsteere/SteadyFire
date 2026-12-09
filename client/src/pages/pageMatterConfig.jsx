@@ -50,7 +50,7 @@ export default function MatterConfigPage({ open, send, onClose, focus = null, na
         wifi_ssid:              null,
     });
 
-    // Adapter enable/disable (config.matter.enabled, default ON). RESTART_KEY.
+    // Adapter enable/disable (config.matter.enabled; absent reads ON, a fresh install writes false). RESTART_KEY.
     const [enabledDraft,     setEnabledDraft]     = useState(true);
     // Switching off forgets every Matter device; this is the answer to
     // "unpair them too?", given when the switch was turned off.
