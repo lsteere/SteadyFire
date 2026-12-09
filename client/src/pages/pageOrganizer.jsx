@@ -9,16 +9,18 @@
 // utils/organizer.js). The entries and every change to them come from
 // OrganizerContext, which Home shares; this page owns only its own UI —
 // filters, the share and move sheets, the reminder sheet and the Show on
-// Coming Up picker. Two tabs, Notes (here) and Reminders
-// (parts/sectionReminders.jsx), each with one toolbar line under the tabs:
+// Coming Up picker. Three tabs (user, 2026-12-09): To-Dos and Notes (here, one
+// kind of card each) and Calendar (parts/sectionReminders.jsx — the reminders,
+// holidays and special dates), each with one toolbar line under the tabs:
 // "Archived ›" on the left (pageOrganizerArchived.jsx, for that tab's kind),
 // the tab's own controls on the right — the filter, or the three views.
+// ＋ adds the tab's own kind; there is no "which kind?" chooser.
 //
 // ★ The Organizer switch (features.organizer, user 2026-11-23) covers notes and
 //   reminders alike. Off, nothing can be ADDED; what this person already has
 //   stays listed and editable (OrganizerContext `create` / `shown`).
 //
-//   • Add a text note (opens its editor, pageNoteEdit.jsx) or a to-do checklist
+//   • Add a to-do checklist, or a text note (opens its editor, pageNoteEdit.jsx)
 //   • Tap a text note's text to open its editor
 //   • Card ⋮ → Rename, Favorite, Share (owner only)
 //   • To-do items: tap the box to check, Edit to change, swipe left to remove
@@ -26,8 +28,8 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useDragReorder }   from '../hooks/useDragReorder.js';
 import { useFilterFlash }     from '../hooks/useFilterFlash.js';
-import { filterEntries, NOTE_FILTERS, ORGANIZER_FILTERS_KEY,
-         shareOptionsFor } from '../utils/organizer.js';
+import { filterEntries, filtersFor, NOTE_FILTERS, ORGANIZER_FILTERS_KEY,
+         shareOptionsFor, userName } from '../utils/organizer.js';
 import { loadFilters, saveFilters } from '../utils/localPrefs.js';
 import Page          from '../parts/page.jsx';
 import Sheet, { CLEAR_FILTERS_VALUE, clearFiltersOption, newItemOption } from '../parts/sheet.jsx';
@@ -39,11 +41,12 @@ import { useUser }   from '../context/UserContext.js';
 import NoteCard      from '../cards/cardNote.jsx';
 import SheetNoteShare from '../parts/sheetNoteShare.jsx';
 import HighPriorityCard, { HP_COLLAPSE_KEY } from '../cards/cardHighPriority.jsx';
-import { AddIcon, NotesIcon, TodoListIcon } from '../utils/Icons.jsx';
+import { AddIcon } from '../utils/Icons.jsx';
 import ArchivedButton    from '../parts/buttonArchived.jsx';
 import RemindersSection  from '../parts/sectionReminders.jsx';
 import DateSheet         from '../parts/sheetDate.jsx';
-import { dateRows, nextReminderEdge, noticeOptions, rowNoticeValue, NOTICE_HIDDEN } from '../utils/dates.js';
+import { dateRows, nextReminderEdge, noticeOptions, rowNoticeValue, houseNotes, rowDetails,
+         NOTICE_HIDDEN } from '../utils/dates.js';
 import { houseNow }      from '../utils/display.js';
 import { useWakeAt }     from '../hooks/useWakeAt.js';
 import styles        from './pageOrganizer.module.css';
@@ -55,6 +58,10 @@ import { useT }      from '../context/I18nContext.jsx';
 // the item into it (routed in handleMoveSelect, distinct from a real entry_id).
 const MOVE_TO_NEW_LIST = '__new_list__';
 
+// The tabs, in order, and the kind of card each of the first two draws.
+const TABS = ['todos', 'notes', 'dates'];
+const TAB_TYPE = { todos: 'todo', notes: 'text' };
+
 export default function OrganizerPage({ open, connected, user, onClose, showToast, favorites, onToggleFavorite,
                                        initialView, openDate, onOpenArchived, onOpenNote }) {
     const { t, tError } = useT();
@@ -64,7 +71,9 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
             patchEntry, patchItem, patchItems, toggleItemField } = organizer;
     const { settings, updateSetting } = useUser();
     const users = organizer.users;
-    const [view, setView] = useState(initialView === 'dates' ? 'dates' : 'current');   // 'current' | 'dates'
+    const [view, setView] = useState(TABS.includes(initialView) ? initialView : 'todos');
+    // The kind of card this tab draws ('todo' | 'text'); none on Calendar.
+    const type = TAB_TYPE[view] ?? null;
     // May anything be added? (the Organizer switch — OrganizerContext)
     const canAdd = organizer.create;
     // Local-only UI preference: active header filters (persisted, see localPrefs).
@@ -73,10 +82,14 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
     const [filters, setFilters] = useState(() => loadFilters(ORGANIZER_FILTERS_KEY)
         .filter(v => NOTE_FILTERS.some(o => o.value === v)));
 
-    // Flash the filter icon on open when persisted filters are already active.
-    const filterFlashing = useFilterFlash(open, filters.length > 0);
+    // The filters this tab offers, and those of them in force. One stored list
+    // serves both tabs; Shared only applies on each.
+    const offered    = type ? filtersFor(type) : [];
+    const tabFilters = filters.filter(v => offered.some(o => o.value === v));
 
-    const [typeSheetOpen,   setTypeSheetOpen]   = useState(false);
+    // Flash the filter icon on open when persisted filters are already active.
+    const filterFlashing = useFilterFlash(open, tabFilters.length > 0);
+
     const [filterSheetOpen, setFilterSheetOpen] = useState(false);
     // The card whose sharing is being chosen (SheetNoteShare), or null.
     const [shareCardId,    setShareCardId]    = useState(null);
@@ -101,12 +114,29 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
     useWakeAt(nextReminderEdge(dateList, now), now);
     const showDatesTab = canAdd || dateList.length > 0;
     // The date being added ({ entry: null }, with `day` when a day's ＋ was
-    // tapped) or changed ({ entry }), or null.
+    // tapped) or changed ({ entry }), or a holiday or special date opened at
+    // one of its days ({ house: its row at that day }), or null.
     const [dateSheet,  setDateSheet]  = useState(null);
+    // A holiday's sheet edits YOUR note on that day, and shows those shared
+    // with you (utils/dates.js houseNotes).
+    const houseSheet = dateSheet?.house ?? null;
+    const notesHere  = houseSheet
+        ? houseNotes(organizer.dates, houseSheet.subject_cid, houseSheet.occ.start, user_id)
+        : null;
+    const sheetEntry = houseSheet ? notesHere.mine : (dateSheet?.entry ?? null);
+
+    // A row's Details as the Month view draws them: whose they are only when
+    // they are someone else's on a holiday (a shared reminder's are its own).
+    const detailsOf = R_ => rowDetails(R_, organizer.dates, user_id).map(E_ => ({
+        key:  E_.entry_id,
+        body: E_.body,
+        who:  R_.kind === 'house' && E_.owner_user_id !== user_id
+            ? (userName(users, E_.owner_user_id) || t('dates.someone')) : null,
+    }));
 
     // The date whose Coming Up choice is being made, or null — opened from the
-    // "Show on Coming Up" line every row in List view carries (user, 2026-11-24),
-    // and from a house date's row in that view. Your own
+    // "Show on Coming Up" line every row in List view carries (user, 2026-11-24).
+    // A holiday's sheet offers the same choice (user, 2026-12-09). Your own
     // reminder's notice is the reminder's, kept as you go like any change to it;
     // a shared reminder's is yours alone and a house date's is yours too, both
     // kept on the server, so they follow you to every phone and need a
@@ -116,11 +146,10 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
         if (R_.kind !== 'own' && !connected) { showToast?.(t('dates.notice_offline')); return; }
         setNoticeRow(R_);
     }
-    // A house date has no sheet of its own: its row opens its Coming Up choice
-    // (List view only — the other views pass no tap for it).
+    // Every row opens its sheet; a holiday or special date's opens at the day
+    // tapped (user, 2026-12-09 — until then a holiday opened nothing).
     function openDateRow(R_) {
-        if (R_.kind === 'house') openNotice(R_);
-        else setDateSheet({ entry: R_.entry });
+        setDateSheet(R_.kind === 'house' ? { house: R_ } : { entry: R_.entry });
     }
     async function chooseNotice(value) {
         const R_ = noticeRow;
@@ -134,21 +163,23 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
         }
     }
 
-    // Opened from a Coming Up line: that date's sheet — once. A house date has
-    // no sheet, so its line opens the Reminders tab and nothing on it: its
-    // Coming Up choice is the List view's (user, 2026-11-24).
+    // Opened from a Coming Up line: that date's sheet — once. A holiday's
+    // opens at the day Coming Up shows it for, its next (user, 2026-12-09).
     const [openedDate, setOpenedDate] = useState(null);
     useEffect(() => {
         if (!open || !openDate || openedDate === openDate) return;
         const R_ = dateList.find(r => r.subject_cid === openDate);
-        if (!R_) return;
+        if (!R_ || (R_.kind === 'house' && !R_.occ)) return;
         setOpenedDate(openDate);
-        if (R_.kind !== 'house') setDateSheet({ entry: R_.entry });
+        openDateRow(R_);
     }, [open, openDate, dateList]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Whole-card drag-reorder across the 2D card grid. Reorders the visible list
     // and renumbers `sort` (the field visibleEntries orders by, which syncs).
-    const cardDnd = useDragReorder('note-card', (from, to) => organizer.reorderEntries(visible, from, to));
+    // One tab's cards are renumbered among themselves: the other tab's never
+    // share its list.
+    const cardDnd = useDragReorder('note-card', (from, to) =>
+        organizer.reorderEntries(visible.filter(c => c.type === type), from, to));
 
     // Sync fresh on open / reconnect (the provider also syncs on its own), and
     // re-read the house dates: a holiday set switched on or off elsewhere
@@ -190,10 +221,11 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
         });
     }
 
-    // Clear all active header filters (shown as an action row when any are set).
+    // Clear this tab's active filters (shown as an action row when any are set).
     function clearFilters() {
-        setFilters([]);
-        saveFilters(ORGANIZER_FILTERS_KEY, []);
+        const next = filters.filter(v => !tabFilters.includes(v));
+        setFilters(next);
+        saveFilters(ORGANIZER_FILTERS_KEY, next);
         setFilterSheetOpen(false);
     }
 
@@ -202,7 +234,9 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
 
     // ── Render ────────────────────────────────────────────────────────────────
 
-    const shown = filterEntries(entries, user_id, filters);
+    const shown   = type ? filterEntries(entries, user_id, tabFilters, type) : [];
+    // This tab's cards before any filter, which drag-reorder renumbers.
+    const ofType  = visible.filter(c => c.type === type);
     // Eligible move targets: every visible to-do list except the item's own card
     // (owned or shared — recipients can already edit shared to-do lists' items).
     const moveTargets = moveTarget
@@ -210,7 +244,7 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
         : [];
     // Drag-reorder maps rendered indices onto the stored arrays, which only holds
     // when the rendered list mirrors the unfiltered order — so disable it filtered.
-    const filtersActive = filters.length > 0;
+    const filtersActive = tabFilters.length > 0;
 
     return (
         <Page
@@ -218,7 +252,7 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
             title={t('nav.organizer')}
             onClose={onClose}
             onAdd={!canAdd ? undefined
-                 : view === 'current' ? () => setTypeSheetOpen(true)
+                 : type ? () => addEntry(type)
                  : () => setDateSheet({ entry: null })}
             actions={
                 // Notes are plain text in the database and its backups — say
@@ -229,7 +263,7 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
             }
         >
             <BarTabs active={view} onChange={setView}
-                     tabs={['current', ...(showDatesTab ? ['dates'] : [])].map(k => ({
+                     tabs={TABS.filter(k => k !== 'dates' || showDatesTab).map(k => ({
                 key: k, label: t(`notes.tab_${k}`),
             }))} />
 
@@ -239,7 +273,8 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
                     onArchived={() => onOpenArchived?.('dates')}
                     onAdd={canAdd ? day => setDateSheet({ entry: null, day }) : null}
                     onDelete={R_ => organizer.deleteEntry(R_.entry.entry_id)}
-                    onArchive={R_ => organizer.archiveEntryById(R_.entry.entry_id)} />
+                    onArchive={R_ => organizer.archiveEntryById(R_.entry.entry_id)}
+                    detailsOf={detailsOf} />
             ) : (<>
             {filtersActive && (
                 <div className={styles.filterNotice}>{t('notes.sort_disabled')}</div>
@@ -247,17 +282,17 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
 
             <main className="card-grid">
                 <div className="grid-toolbar">
-                    <ArchivedButton onClick={() => onOpenArchived?.('notes')} />
+                    <ArchivedButton onClick={() => onOpenArchived?.(type)} />
                     <div className="row-actions ml-auto">
                         <FilterButton
-                            count={filters.length}
+                            count={tabFilters.length}
                             flashing={filterFlashing}
                             title={t('notes.filter')}
                             onClick={() => setFilterSheetOpen(true)}
                         />
                     </div>
                 </div>
-                {highPriority.length > 0 && (
+                {type === 'todo' && highPriority.length > 0 && (
                     <HighPriorityCard
                         items={highPriority}
                         onItem={patchItem}
@@ -272,10 +307,10 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
                 )}
                 {shown.length === 0 ? (
                     <div className="empty-state">
-                        <h2>{visible.length === 0 ? t('notes.no_notes') : t('notes.no_matches')}</h2>
+                        <h2>{ofType.length === 0 ? t(`notes.none_${type}`) : t('notes.no_matches')}</h2>
                         {/* No "tap ＋" hint while nothing can be added. */}
-                        {(visible.length > 0 || canAdd) && <p>{visible.length === 0
-                            ? <>{t('notes.empty_hint_1')}<AddIcon />{t('notes.empty_hint_2')}</>
+                        {(ofType.length > 0 || canAdd) && <p>{ofType.length === 0
+                            ? <>{t('notes.empty_hint_1')}<AddIcon />{t(`notes.empty_hint_${type}`)}</>
                             : t('notes.no_match_filters')}</p>}
                     </div>
                 ) : shown.map((card, index) => (
@@ -322,17 +357,25 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
             {/* Add or change one date */}
             <DateSheet
                 open={dateSheet != null}
-                entry={dateSheet?.entry ?? null}
+                entry={sheetEntry}
+                house={houseSheet}
+                others={notesHere?.others}
                 startDate={dateSheet?.day}
-                isOwner={!dateSheet?.entry || dateSheet.entry.owner_user_id === user_id}
-                myNotice={dateSheet?.entry
-                    ? organizer.dateNotices.notices.find(N_ => N_.subject_cid === dateSheet.entry.entry_id)?.notice_days
+                isOwner={!sheetEntry || sheetEntry.owner_user_id === user_id}
+                myNotice={sheetEntry
+                    ? organizer.dateNotices.notices.find(N_ => N_.subject_cid === sheetEntry.entry_id)?.notice_days
                     : undefined}
                 defaultNotice={settings?.default_notice_days}
                 today={today}
                 onCreate={fields => organizer.addEntry('date', fields)}
-                onChange={fields => patchEntry(dateSheet.entry.entry_id, fields)}
-                onMyNotice={n => organizer.setDateNotice(dateSheet.entry.entry_id, { notice_days: n })}
+                onChange={fields => patchEntry(sheetEntry.entry_id, fields)}
+                onDelete={() => organizer.deleteEntry(sheetEntry.entry_id)}
+                onMyNotice={houseSheet
+                    ? v => (connected
+                        ? organizer.setDateNotice(houseSheet.subject_cid,
+                            v === NOTICE_HIDDEN ? { hidden: true } : { notice_days: v })
+                        : Promise.reject(new Error(t('dates.notice_offline'))))
+                    : n => organizer.setDateNotice(sheetEntry.entry_id, { notice_days: n })}
                 shareOptions={shareOptions}
                 users={users}
                 onClose={() => setDateSheet(null)}
@@ -348,18 +391,6 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
                 onClose={() => setNoticeRow(null)}
             />
 
-            {/* New-note type chooser */}
-            <Sheet
-                open={typeSheetOpen}
-                title={t('fab.new_note')}
-                options={[
-                    { value: 'text', label: t('notes.type_text'), icon: <NotesIcon />,    action: true },
-                    { value: 'todo', label: t('notes.type_todo'), icon: <TodoListIcon />, action: true },
-                ]}
-                onSelect={type => { addEntry(type); setTypeSheetOpen(false); }}
-                onClose={() => setTypeSheetOpen(false)}
-            />
-
             {/* Header filter pick-list (persisted, multi-select) */}
             <Sheet
                 open={filterSheetOpen}
@@ -367,10 +398,10 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
                 multiSelect
                 showCancel={false}
                 options={[
-                    ...clearFiltersOption(filters.length),
-                    ...NOTE_FILTERS,
+                    ...clearFiltersOption(tabFilters.length),
+                    ...offered,
                 ]}
-                values={filters}
+                values={tabFilters}
                 onSelect={v => v === CLEAR_FILTERS_VALUE ? clearFilters() : toggleFilter(v)}
                 onClose={() => setFilterSheetOpen(false)}
             />

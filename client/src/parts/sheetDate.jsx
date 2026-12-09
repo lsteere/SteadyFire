@@ -16,15 +16,25 @@
 //   what this sheet refuses, so a date it accepts always syncs.
 // ★ On a date shared WITH you, Notice is yours alone (D10): it is written to
 //   your own notice row, not to the date. Sharing stays the owner's.
+// ★ A HOLIDAY OR SPECIAL DATE opens this same sheet (`house`, user
+//   2026-12-09), working as much as possible like a reminder's: its name, day
+//   and kind are the server's and only shown; Details, Share and Show on my
+//   Coming Up are yours. What is typed in Details is kept for THAT YEAR as
+//   your own reminder tied to the date (migration 5035) — created by the first
+//   Save with something typed, removed by a Save with Details emptied, and
+//   never a row of its own (utils/dates.js dateRows). Details others shared
+//   with you on the same day are shown under yours, read only.
 // ============================================================================
 
 import { useState, useEffect } from 'react';
 import { useT } from '../context/I18nContext.jsx';
 import {
-    dateProblem, endDateForTime, addMinutesToClock, addDays, daysBetween,
+    dateProblem, endDateForTime, addMinutesToClock, addDays, daysBetween, DEFAULT_HOUSE_NOTICE_DAYS,
 } from '../../../shared/DateRules.js';
-import { noticeText, noticeOptions, lengthText } from '../utils/dates.js';
-import { shareValuesOf, toggleShareValue, sharedWithOf, shareText } from '../utils/organizer.js';
+import { noticeText, noticeOptions, lengthText, whenParts, rowNoticeValue, NOTICE_HIDDEN } from '../utils/dates.js';
+import { formatWallDate } from '../utils/display.js';
+import { useUser } from '../context/UserContext.js';
+import { shareValuesOf, toggleShareValue, sharedWithOf, shareText, userName } from '../utils/organizer.js';
 import Sheet from './sheet.jsx';
 import { CancelIcon, SaveIcon } from '../utils/Icons.jsx';
 import AutoTextarea from './inputTextarea.jsx';
@@ -79,6 +89,18 @@ function _fields(D_) {
     };
 }
 
+// A note on a holiday or special date, as the stored fields: an all-day,
+// one-time reminder on the day the date fell, under its name. Its own notice
+// only matters if the date goes and it stands alone: then it is on the day.
+function _houseFields(D_, house) {
+    return {
+        title: house.name, body: D_.body, shared_with: D_.shared_with,
+        start_date: house.occ.start, start_time: null, end_date: null, end_time: null,
+        notice_days: DEFAULT_HOUSE_NOTICE_DAYS, repeats_yearly: 0,
+        special_date_cid: house.subject_cid,
+    };
+}
+
 /**
  * @param {object}   props
  * @param {boolean}  props.open
@@ -93,14 +115,24 @@ function _fields(D_) {
  * @param {Function} [props.onMyNotice(n)]  a recipient's own notice (async)
  * @param {object[]} props.shareOptions     the share picker's rows (shareOptionsFor)
  * @param {object[]} props.users            for naming who it is shared with
+ * @param {object}   [props.house]          a holiday or special date's row, at the
+ *                                          occurrence opened (`entry` is then your
+ *                                          note on it, if any; `myNotice` unused)
+ * @param {object[]} [props.others]         notes on that day shared with you
+ * @param {Function} [props.onDelete]       remove your note (Details emptied)
  * @param {Function} props.onClose
  */
 export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotice, today, startDate,
-                                    onCreate, onChange, onMyNotice, shareOptions, users, onClose }) {
+                                    onCreate, onChange, onMyNotice, shareOptions, users, onClose,
+                                    house, others, onDelete }) {
     const { t } = useT();
+    const { settings } = useUser();
+    // Your Show on Coming Up as the sheet opens: a recipient's own notice, or a
+    // holiday's choice (which can be Don't show).
+    const firstMine = () => (house ? rowNoticeValue(house) : (myNotice ?? null));
     const [D_, setD]          = useState(() => _draftOf(entry, startDate || today, defaultNotice));
     const [endsOpen,  setEndsOpen]  = useState(false);
-    const [mine, setMine]     = useState(myNotice ?? null);
+    const [mine, setMine]     = useState(firstMine);
     const [noticeOpen, setNoticeOpen] = useState(false);
     // Sharing is part of the draft like every other field: kept on Save, undone
     // by ✕. `shareValues` is the picker's working list while it is open.
@@ -113,9 +145,9 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
     useEffect(() => {
         if (!open) return;
         const fresh = _draftOf(entry, startDate || today, defaultNotice);
-        setStart({ D_: fresh, mine: myNotice ?? null });
-        setD(fresh); setMine(myNotice ?? null); setError(null);
-    }, [open, entry?.entry_id]); // eslint-disable-line react-hooks/exhaustive-deps
+        setStart({ D_: fresh, mine: firstMine() });
+        setD(fresh); setMine(firstMine()); setError(null);
+    }, [open, entry?.entry_id, house?.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // ✕ or a tap outside simply closes: nothing is kept until Save, and nothing
     // asks first (user, 2026-11-13).
@@ -124,8 +156,9 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
     const set = patch => setD(prev => ({ ...prev, ...patch }));
     const recipient = !!entry && !isOwner;
 
-    const fields  = _fields(D_);
-    const problem = !D_.all_day && !D_.start_time ? 'dates.problem.no_time' : dateProblem(fields);
+    const fields  = house ? _houseFields(D_, house) : _fields(D_);
+    const problem = house ? null
+                  : !D_.all_day && !D_.start_time ? 'dates.problem.no_time' : dateProblem(fields);
 
     // The end time is edited directly, like Time; the pick list on the right
     // only fills it in from a length, and says the length whatever set it.
@@ -147,6 +180,17 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
     async function finish() {
         if (problem) { setError(t(problem)); return; }
         try {
+            if (house) {
+                // The choice first: it needs the server, and a refusal leaves
+                // the sheet open with nothing kept, so a second Save is safe.
+                if (mine !== start.mine) await onMyNotice?.(mine);
+                const typed = D_.body.trim() !== '';
+                if (!entry)      { if (typed) onCreate(fields); }
+                else if (!typed) onDelete?.();
+                else             onChange({ body: fields.body, shared_with: fields.shared_with });
+                onClose();
+                return;
+            }
             if (!entry) onCreate(fields);
             else {
                 const { shared_with, ...rest } = fields;
@@ -160,24 +204,46 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
     }
 
     // A recipient's Notice row shows their own notice, falling back to the
-    // creator's (which is what applies until they choose).
-    const noticeShown = recipient ? (mine ?? entry?.notice_days) : D_.notice_days;
+    // creator's (which is what applies until they choose); a holiday's is yours.
+    const noticeShown = house ? mine : recipient ? (mine ?? entry?.notice_days) : D_.notice_days;
+    const ownNotice   = recipient || !!house;
+    const noticeWords = v => (v === NOTICE_HIDDEN ? t('dates.dont_show') : noticeText(v, t));
+    // A holiday's day and kind, as its row says them.
+    const W_ = house ? whenParts(house, today, settings, t) : null;
 
     return (
         <>
-        <Sheet open={open} title={entry ? t('dates.edit_title') : t('dates.new_title')} onClose={onClose}
+        <Sheet open={open} title={house ? (house.name || t('dates.untitled')) : entry ? t('dates.edit_title') : t('dates.new_title')}
+               onClose={onClose}
                showCancel={false}
                headerActions={<>
                    <button className="btn btn-icon" title={t('common.cancel')} onClick={onClose}><CancelIcon /></button>
                    <button className="btn btn-icon" title={t('common.save')} onClick={finish}
-                           disabled={!!problem || (!!entry && !isDirty)}><SaveIcon /></button>
+                           disabled={!!problem || ((!!entry || !!house) && !isDirty)}><SaveIcon /></button>
                </>}>
             <div className="col gap-md pt-sm px-lg pb-md">
-                <input type="text" value={D_.title} placeholder={t('dates.name_placeholder')}
-                       autoFocus={!entry} onChange={e => set({ title: e.target.value })} />
+                {house ? (
+                    <div className="row items-start dim font-sm">
+                        <span className="flex-1 min-w-0">{W_.date}</span>
+                        <span className="col gap-xs shrink-0 text-right">
+                            <span>{`${W_.frame} · ${t(house.rule?.set_code ? 'dates.kind_holiday' : 'dates.kind_special')}`}</span>
+                            {house.observed && <span>{t('dates.observed', { when: formatWallDate(house.observed, today) })}</span>}
+                        </span>
+                    </div>
+                ) : (
+                    <input type="text" value={D_.title} placeholder={t('dates.name_placeholder')}
+                           autoFocus={!entry} onChange={e => set({ title: e.target.value })} />
+                )}
                 <AutoTextarea value={D_.body} placeholder={t('dates.details_placeholder')}
                               onChange={e => set({ body: e.target.value })} />
+                {house && (others ?? []).map(O_ => (
+                    <div key={O_.entry_id} className="col gap-xs">
+                        <span className="dim font-sm">{t('dates.details_from', { name: userName(users, O_.owner_user_id) || t('dates.someone') })}</span>
+                        <AutoTextarea value={O_.body} readOnly minRows={1} />
+                    </div>
+                ))}
 
+                {!house && (<>
                 <div className="field">
                     <span className="dim font-sm">{t('dates.day')}</span>
                     {/* The day, with All day beside it at the right. */}
@@ -225,14 +291,17 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
                     </>
                 )}
 
+                </>)}
+
                 <div className="row pointer" onClick={() => setNoticeOpen(true)}>
-                    <span className="dim font-sm">{recipient ? t('dates.my_notice') : t('dates.notice')}</span>
+                    <span className="dim font-sm">{ownNotice ? t('dates.my_notice') : t('dates.notice')}</span>
                     <span className="row gap-sm ml-auto">
-                        <span className="dim font-sm">{noticeText(noticeShown, t)}</span>
+                        <span className="dim font-sm">{noticeWords(noticeShown)}</span>
                         <span className="dim">›</span>
                     </span>
                 </div>
 
+                {!house && (
                 <label className="row pointer">
                     <span className="dim font-sm">{t('dates.repeats_yearly')}</span>
                     <span className="toggle-switch ml-auto">
@@ -241,6 +310,7 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
                         <span className="toggle-slider" />
                     </span>
                 </label>
+                )}
 
                 {/* Sharing is the owner's (a new date's creator is its owner). */}
                 {isOwner && (
@@ -273,10 +343,10 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
                value={endsValue}
                onSelect={pickEnds}
                onClose={() => setEndsOpen(false)} />
-        <Sheet open={noticeOpen} title={recipient ? t('dates.my_notice') : t('dates.notice')}
-               options={noticeOptions(t)}
+        <Sheet open={noticeOpen} title={ownNotice ? t('dates.my_notice') : t('dates.notice')}
+               options={noticeOptions(t, { canHide: !!house })}
                value={noticeShown}
-               onSelect={n => { if (recipient) setMine(n); else set({ notice_days: n }); setNoticeOpen(false); }}
+               onSelect={n => { if (ownNotice) setMine(n); else set({ notice_days: n }); setNoticeOpen(false); }}
                onClose={() => setNoticeOpen(false)} />
         </>
     );

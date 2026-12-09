@@ -13,8 +13,11 @@
 // of several days is under each of them (rowDate.jsx says "Day 2 of 3").
 // The date line says the date and how far off it is; the rows under it never
 // repeat either (user, 2026-11-23).
-// Each date is at its current or next occurrence — or, for a one-time date that
-// has ended, its own days (D11: kept until someone archives it).
+// A one-time date is on its own days, kept after it ends until someone
+// archives it (D11). A date that comes round again — a holiday, a special
+// date, a yearly reminder — is on EVERY day it falls in the months shown, a
+// passed one faded (user, 2026-12-09): it never leaves its month for next
+// year's. Only a one-time reminder can keep an earlier month on the page.
 // ★ A reminder NEVER moves off its month card (user, 2026-11-16): how near it
 //   is borders its row instead (rowDate.jsx). There is no Now or Past card, so
 //   a month that is over stays above this one until its reminders are archived.
@@ -23,11 +26,17 @@
 //   days with reminders, every day as a list, or the month as a calendar. The
 //   buttons are plain icon buttons like the Notes tab's filter; the chosen one
 //   is FILLED, as the nav bar marks its page — never a colour change alone.
-// ★ The calendar is a grid from Sunday, as wide as the page. Every reminder is
+//   The tab is "Calendar" and its grid view "Month" (user, 2026-12-09); in
+//   code the grid view keeps its key, 'calendar'.
+// ★ The Month view is a grid from Sunday, as wide as the page. Every reminder is
 //   a bar — start time, end time where there is room, the name cut at the
 //   bar's end — one unbroken bar across the days it spans, and a week grows to
 //   fit its bars (utils/dates.js calendarWeeks). Tapping a day shows that day
-//   under the grid, the way the lists draw it.
+//   under the grid, the way the lists draw it — with each row's Details
+//   written out under it, the one view that shows them (user, 2026-12-09).
+//   A bar whose reminder or holiday has Details starts with a small dot, in
+//   the bar's own colour like today's dot under its number: where it sits,
+//   not its colour, tells the two apart.
 // ★ The ＋ beside a day's date adds a reminder on that day, while the
 //   Organizer switch is on (D15: the switch removes adding). The ＋ is the tap
 //   target, not the whole date line (user, 2026-11-24).
@@ -45,8 +54,10 @@
 //   "Show on Coming Up" line; the List view is the one that keeps it. No
 //   view's rows say "today" (the date line says it) or "ended" (the faded row
 //   says it).
-//   The choice is still in each reminder's sheet; a house date has no sheet,
-//   so its row opens the choice in the List view and nothing in the other two.
+//   The choice is still in each reminder's sheet.
+// ★ EVERY row opens its sheet, a holiday's or special date's too, at the day
+//   it is listed under (user, 2026-12-09): the reminder sheet, where its
+//   Details for that year are typed (parts/sheetDate.jsx).
 //
 // The rows, and what a tap does, are the page's (pageOrganizer.jsx): it owns
 // the reminder sheet, which a Coming Up line on Home opens too, and the Show on
@@ -62,7 +73,7 @@ import DateRow      from './rowDate.jsx';
 import DateRowList, { OverlapMark } from './listDateRows.jsx';
 import ArchivedButton from './buttonArchived.jsx';
 import { byOccurrence, daysOf, overlapPairs, overlapNotes, cellTimes, reminderPhase, calendarWeeks,
-         dayAwayText } from '../utils/dates.js';
+         dayAwayText, repeats, rowsBetween } from '../utils/dates.js';
 import { addDays, weekdayOf } from '../../../shared/DateRules.js';
 import { formatWallMonth, formatWallDate, formatWallWeekday } from '../utils/display.js';
 import { AddIcon, ArchiveIcon, IssueIcon, ReminderIcon, CalendarGridIcon, EveryDayIcon,
@@ -89,14 +100,16 @@ function _addMonths(month, n) {
  * @param {object[]} props.rows        every date row (utils/dates.js dateRows)
  * @param {string}   props.now         'YYYY-MM-DD HH:MM', house clock
  * @param {string}   props.user_id
- * @param {Function} props.onOpen(R_)    a row tapped: its sheet, or a house date's choice (List view)
+ * @param {Function} props.onOpen(R_)    a row tapped: its sheet (a holiday's, at that row's day)
  * @param {Function} props.onNotice(R_)  its "Show on Coming Up" line tapped (List view)
  * @param {Function} props.onArchived    "Archived ›"
  * @param {Function} [props.onAdd(day)]  a day's ＋ tapped — absent while nothing can be added
  * @param {Function} props.onDelete(R_)  your own reminder slid left
  * @param {Function} props.onArchive(R_) your own reminder slid right
+ * @param {Function} props.detailsOf(R_)  a row's Details, [{ key, body, who }]
  */
-export default function RemindersSection({ rows, now, user_id, onOpen, onNotice, onArchived, onAdd, onDelete, onArchive }) {
+export default function RemindersSection({ rows, now, user_id, onOpen, onNotice, onArchived, onAdd, onDelete, onArchive,
+                                           detailsOf }) {
     const { t } = useT();
     const { settings } = useUser();
     // Which view every month card is drawn in (VIEWS), remembered on this device.
@@ -144,7 +157,22 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
     }
 
     // A hidden house date is in List view only (see above).
-    const listed = rows.filter(R_ => (R_.occ || R_.kind !== 'house') && (!R_.hidden || mode === 'list'))
+    const shownRows = rows.filter(R_ => !R_.hidden || mode === 'list');
+    // The months: this one through MONTHS_AHEAD, widened only by a date that
+    // happens once — an earlier month stays while a reminder in it is not
+    // archived yet. A date that comes round again never widens it (it has a
+    // time in any window, and a holiday cannot be archived).
+    const onceDays   = shownRows.filter(R_ => !repeats(R_)).flatMap(daysOf).sort();
+    const thisMonth  = today.slice(0, 7);
+    const ahead      = _addMonths(thisMonth, MONTHS_AHEAD);
+    const firstOnce  = onceDays.length ? onceDays[0].slice(0, 7) : thisMonth;
+    const lastOnce   = onceDays.length ? onceDays[onceDays.length - 1].slice(0, 7) : thisMonth;
+    const first = firstOnce < thisMonth ? firstOnce : thisMonth;
+    const last  = lastOnce > ahead ? lastOnce : ahead;
+    const months = [];
+    for (let m = first; m <= last; m = _addMonths(m, 1)) months.push(m);
+    // Every time each date falls in those months, passed ones included.
+    const listed = rowsBetween(shownRows, `${first}-01`, addDays(`${_addMonths(last, 1)}-01`, -1))
                        .sort(byOccurrence);
     const pairs  = overlapPairs(rows, now);
     const notes  = overlapNotes(pairs, listed);
@@ -156,24 +184,15 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
         }
     }
     const overlapDays = new Set(pairs.flatMap(P_ => P_.days));
-    const listedDays = [...byDay.keys()].sort();
-    const thisMonth  = today.slice(0, 7);
-    const first = listedDays.length && listedDays[0].slice(0, 7) < thisMonth ? listedDays[0].slice(0, 7) : thisMonth;
-    const ahead = _addMonths(thisMonth, MONTHS_AHEAD);
-    const lastListed = listedDays.length ? listedDays[listedDays.length - 1].slice(0, 7) : thisMonth;
-    const last  = lastListed > ahead ? lastListed : ahead;
-    const months = [];
-    for (let m = first; m <= last; m = _addMonths(m, 1)) months.push(m);
 
     // One reminder under one day (DateRowList keys and wraps it). Its Coming Up
-    // line is the List view's, and so is a house date's tap, which opens only
-    // that choice (see above).
+    // line is the List view's (see above).
     const inList = mode === 'list';
-    const line = (R_, day, overlaps) => {
-        const opens = inList || R_.kind !== 'house';
+    const line = (R_, day, overlaps, withDetails) => {
         const row = <DateRow row={R_} now={now} day={day} overlaps={overlaps}
+                             details={withDetails ? detailsOf(R_) : undefined}
                              onNotice={inList ? () => onNotice(R_) : undefined}
-                             onClick={opens ? () => onOpen(R_) : undefined} />;
+                             onClick={() => onOpen(R_)} />;
         if (R_.kind !== 'own' || R_.entry.owner_user_id !== user_id) return row;
         return (
             <SwipeRow onDelete={() => onDelete(R_)}
@@ -184,8 +203,8 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
     };
 
     // A day's date line, dim only once the day is past, with its ＋ beside the
-    // date (see above).
-    const dayBlock = day => (
+    // date (see above); its rows with their Details under the Month grid.
+    const dayBlock = (day, withDetails = false) => (
         <div key={day}>
             <div className={`row items-center gap-sm py-xs font-md${day < today ? ' dim' : ''}`}>
                 <span className="row items-center gap-sm flex-1 min-w-0">
@@ -202,7 +221,7 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
             </div>
             {byDay.has(day)
                 ? <DateRowList rows={byDay.get(day)} notes={notes} day={day} className="pl-lg"
-                               renderRow={(R_, overlaps) => line(R_, day, overlaps)} />
+                               renderRow={(R_, overlaps) => line(R_, day, overlaps, withDetails)} />
                 : <div className="pl-lg dim font-sm">{t('dates.day_none')}</div>}
         </div>
     );
@@ -254,6 +273,7 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
                                 <span key={B_.R_.key} className={styles.dayEntry} aria-hidden="true"
                                       style={{ gridColumn: `${B_.c1 + 1} / ${B_.c2 + 2}`, gridRow: B_.lane + 2 }}
                                       data-phase={reminderPhase(B_.R_, now) ?? undefined}
+                                      data-details={detailsOf(B_.R_).length > 0 || undefined}
                                       data-cont-start={B_.contStart || undefined}
                                       data-cont-end={B_.contEnd || undefined}>
                                     {T_ && <span className={styles.entryTime}>
@@ -272,7 +292,7 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
                     </div>
                 ))}
             </div>
-            {sel && dayBlock(sel)}
+            {sel && dayBlock(sel, true)}
         </>);
     };
 

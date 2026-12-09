@@ -5,11 +5,12 @@
 // pageOrganizerArchived.jsx
 // ============================================================================
 // The Organizer's archive, as a page of its own (user, 2026-11-23) — it was a
-// third tab beside Notes and Reminders, but it is somewhere you go now and
-// then, not a peer of the two. Each tab opens it from "Archived ›" on its
-// toolbar line, for its own kind:
-//   kind 'notes' — archived notes and to-do lists, and archived to-do items
-//   kind 'dates' — archived reminders
+// tab beside the others, but it is somewhere you go now and then, not a peer
+// of them. Each tab opens it from "Archived ›" on its toolbar line, for its
+// own kind (To-Dos and Notes are two tabs since 2026-12-09):
+//   kind 'todo'  — archived to-do lists, and archived to-do items
+//   kind 'text'  — archived notes
+//   kind 'dates' — archived reminders (the Calendar tab)
 // A page rather than a view, so the phone's Back returns to the tab it was
 // opened from instead of closing the Organizer.
 //
@@ -58,11 +59,18 @@ function _sorted(cards, items, sortBy) {
         : dateOf(b) - dateOf(a));
 }
 
+// Each kind's page title and empty-page hint.
+const _WORDS = {
+    todo:  { title: 'notes.archived_todos_title', hint: 'notes.nothing_archived_hint' },
+    text:  { title: 'notes.archived_title',       hint: 'notes.nothing_archived_hint_text' },
+    dates: { title: 'dates.archived_title',       hint: 'dates.nothing_archived_hint' },
+};
+
 export default function OrganizerArchivedPage({ open, send, connected, user, kind, onClose, showToast }) {
     const { t, tError } = useT();
     const user_id   = user?.user_id;
     const organizer = useOrganizer();
-    const dates     = kind === 'dates';
+    const words     = _WORDS[kind] ?? _WORDS.todo;
 
     const [cards,   setCards]   = useState([]);
     const [items,   setItems]   = useState([]);
@@ -94,14 +102,14 @@ export default function OrganizerArchivedPage({ open, send, connected, user, kin
 
     // One page of each source from `offset`, noting whether a further page may
     // follow. The server picks the kind, so a page is this person's newest of
-    // it. Archived to-do items are always notes'.
+    // it. Archived to-do items are the To-Dos tab's alone.
     async function _cardsFrom(offset) {
         const page = await fetchArchived(send, user_id, { kind, limit: _CARDS_PAGE, offset });
         setCardsMore(page.length === _CARDS_PAGE);
         return page;
     }
     async function _itemsFrom(offset) {
-        if (dates) { setItemsMore(false); return []; }
+        if (kind !== 'todo') { setItemsMore(false); return []; }
         const r = await send(COMMANDS.ORGANIZER_GET_ARCHIVED_ITEMS, { user_id, limit: _ITEMS_PAGE, offset });
         const page = r?.items || [];
         setItemsMore(page.length === _ITEMS_PAGE);
@@ -164,7 +172,7 @@ export default function OrganizerArchivedPage({ open, send, connected, user, kin
     }
 
     return (
-        <Page open={open} title={t(dates ? 'dates.archived_title' : 'notes.archived_title')} onClose={onClose}>
+        <Page open={open} title={t(words.title)} onClose={onClose}>
             <main className="card-grid">
                 {loading ? (
                     <div className="empty-state"><p>{t('notes.loading_archive')}</p></div>
@@ -176,7 +184,7 @@ export default function OrganizerArchivedPage({ open, send, connected, user, kin
                 ) : (cards.length === 0 && items.length === 0) ? (
                     <div className="empty-state">
                         <h2>{t('notes.nothing_archived')}</h2>
-                        <p>{t(dates ? 'dates.nothing_archived_hint' : 'notes.nothing_archived_hint')}</p>
+                        <p>{t(words.hint)}</p>
                     </div>
                 ) : (<>
                     <div className="grid-toolbar">

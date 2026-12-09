@@ -568,6 +568,15 @@ export const CID_REFERENCES = Object.freeze([
       used_by: false,
       note: 'date notice for a date that is gone' },
 
+    // A reminder that is a note on one year of a holiday or special date
+    // (migration 5035). KEPT: the note is the person's own words, so a date
+    // deleted, or its set switched off, leaves it standing as a one-time
+    // reminder on its day under the date's name (user, 2026-12-09).
+    { table: 'organizer_entry', column: 'special_date_cid', keys: ['entry_id'],
+      policy: 'keep',     accepts: ['special_date'],
+      used_by: false,     // one person's note — it neither drives nor reads anything
+      note: 'note on a special date that was removed — it stands alone on its day' },
+
     { table: 'user_favorites', column: 'cid', keys: ['user_id', 'cid'],
       policy: 'delete',   accepts: ['endpoint', 'group', 'kit', 'routine', 'organizer_entry'],
       // No decision, one tap to restore, and its absence is visible on Home.

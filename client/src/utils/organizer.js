@@ -278,6 +278,7 @@ export function makeEntry(type, owner_user_id, sort) {
         ...(type === 'date' ? {
             start_date: null, start_time: null, end_date: null, end_time: null,
             notice_days: null, repeats_yearly: 0,
+            special_date_cid: null,             // set: a note on that holiday or special date, that year
         } : {}),
         body:          '',
         items:         [],
@@ -335,10 +336,16 @@ export function sharedWithOf(values) {
 }
 
 /** Who an entry is shared with, in words: "Everyone", "Alex, Sam", "Not shared". */
+/** A person's name as the Organizer shows it, or null when they are not in `users`. */
+export function userName(users, id) {
+    const U_ = (users ?? []).find(u => u.user_id === id);
+    return U_ ? (U_.display_name || U_.email) : null;
+}
+
 export function shareText(shared_with, users, t) {
     if (shared_with === 'all') return t('notes.everyone');
     const names = (Array.isArray(shared_with) ? shared_with : [])
-        .map(id => { const U_ = users.find(u => u.user_id === id); return U_ ? (U_.display_name || U_.email) : null; })
+        .map(id => userName(users, id))
         .filter(Boolean);
     return names.length ? names.join(', ') : t('notes.not_shared');
 }
@@ -405,29 +412,31 @@ export function highPriorityItems(visible) {
 // ── Filtering ─────────────────────────────────────────────────────────────────
 // Header filter pick-list options. Multi-select; an empty selection shows
 // everything. Item-level filters (hideDone, showDoneOnly) prune the items inside a
-// to-do entry; an entry whose list empties out drops away.
+// to-do entry; an entry whose list empties out drops away. To-Dos and Notes are
+// two tabs (user, 2026-12-09), so there is no Type filter: each tab offers the
+// filters that apply to it (`types`), from one stored list.
 
 // labelKey is resolved by Sheet via t() at render.
 export const NOTE_FILTERS = [
-    { value: 'hideDone',     labelKey: 'notefilter.hide_done' },
-    { value: 'showDoneOnly', labelKey: 'notefilter.show_done' },
-    { value: 'sharedOnly',   labelKey: 'notefilter.shared' },
-    { header: true, labelKey: 'notefilter.type_header' },
-    { value: 'typeTodo',     labelKey: 'notefilter.type_todo' },
-    { value: 'typeText',     labelKey: 'notefilter.type_text' },
+    { value: 'hideDone',     labelKey: 'notefilter.hide_done', types: ['todo'] },
+    { value: 'showDoneOnly', labelKey: 'notefilter.show_done', types: ['todo'] },
+    { value: 'sharedOnly',   labelKey: 'notefilter.shared',    types: ['todo', 'text'] },
 ];
 
-// Apply the active header filters on top of visibleEntries. Returns a new entry list
-// (to-do entries may be returned with a pruned `items` array — originals untouched).
-export function filterEntries(entries, user_id, filters = []) {
+/** The filters one tab offers ('todo' | 'text'). */
+export function filtersFor(type) {
+    return NOTE_FILTERS.filter(F_ => F_.types.includes(type));
+}
+
+// Apply the active header filters on top of visibleEntries, for one type of entry.
+// Returns a new entry list (to-do entries may be returned with a pruned `items`
+// array — originals untouched).
+export function filterEntries(entries, user_id, filters = [], type) {
     const f     = new Set(filters);
-    const types = [];
-    if (f.has('typeTodo')) types.push('todo');
-    if (f.has('typeText')) types.push('text');
     const itemFilterActive = f.has('hideDone') || f.has('showDoneOnly');
 
     return visibleEntries(entries, user_id).reduce((out, entry) => {
-        if (types.length && !types.includes(entry.type))      return out;
+        if (entry.type !== type)                              return out;
         if (f.has('sharedOnly') && entry.shared_with == null) return out;
 
         if (entry.type === 'todo') {

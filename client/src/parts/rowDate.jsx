@@ -38,6 +38,12 @@
 // date line says. An ended reminder says nothing, here or on Coming Up: the
 // fade says it (user, 2026-11-24).
 //
+// `details` ([{ key, body, who }]) are drawn under the name, written out in
+// full — only where the caller asks: the Month view's day list (user,
+// 2026-12-09). Everywhere else Details are read in the sheet. `who` names
+// someone else's Details on a holiday ("Details from Larry"). The Details are
+// italic, a dash in front of their first line (user, same day).
+//
 // A reminder whose time crosses another's says so with the warning glyph AND
 // the other's name. Which of the two carries it, and on which day, is the
 // caller's (utils/dates.js overlapNotes); this only draws `overlaps`. The words
@@ -51,7 +57,7 @@ import { ShareIcon, IssueIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { whenParts, awayText, reminderPhase, rowNoticeText } from '../utils/dates.js';
 import { formatWallDate } from '../utils/display.js';
 
-export default function DateRow({ row, now, day, overlaps, onNotice, onClick }) {
+export default function DateRow({ row, now, day, overlaps, details, onNotice, onClick }) {
     const { t } = useT();
     const { settings } = useUser();
     const today = now.slice(0, 10);
@@ -82,6 +88,15 @@ export default function DateRow({ row, now, day, overlaps, onNotice, onClick }) 
                         {row.observed && <span>{t('dates.observed', { when: formatWallDate(row.observed, today) })}</span>}
                     </span>
                 </span>
+                {details?.map(D_ => (
+                    <span key={D_.key} className="col min-w-0 font-sm">
+                        {D_.who && <span className="dim">{t('dates.details_from', { name: D_.who })}</span>}
+                        {/* One line per typed line, so a blank line stays. */}
+                        {D_.body.split('\n').map((text, i) => (
+                            <em key={i}>{i === 0 ? `– ${text}` : (text || '\u00a0')}</em>
+                        ))}
+                    </span>
+                ))}
                 {(choice || state) && (
                     <span className="row items-start dim font-sm">
                         <span className="flex-1 min-w-0">

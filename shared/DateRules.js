@@ -274,9 +274,8 @@ export function endDateForTime(start_date, start_time, end_time) {
 export function entryOccurrence(E_, today) {
     const first = parseYmd(E_.start_date);
     if (!first) return null;
-    const length = E_.end_date ? Math.max(0, daysBetween(E_.start_date, E_.end_date)) : 0;
     if (!E_.repeats_yearly) {
-        const end = addDays(E_.start_date, length);
+        const end = addDays(E_.start_date, _entryLength(E_));
         return end >= today ? { start: E_.start_date, end } : null;
     }
     // A span that crosses New Year (Dec 28 – Jan 3) may be under way from LAST
@@ -284,9 +283,8 @@ export function entryOccurrence(E_, today) {
     // own first occurrence.
     const from = Math.max(first.year, Number(today.slice(0, 4)) - 1);
     for (let year = from; year <= from + 2; year++) {
-        const start = ymd(year, first.month, dayInYear(year, first.month, first.day));
-        const end   = addDays(start, length);
-        if (end >= today) return { start, end };
+        const O_ = _entryYear(E_, first, year);
+        if (O_.end >= today) return O_;
     }
     return null;
 }
@@ -301,6 +299,56 @@ export function houseOccurrence(row, today) {
         if (day >= today) return { start: day, end: day };
     }
     return null;
+}
+
+// The two above answer "when is the NEXT one" (Coming Up, "in 8 days"). The
+// two below answer "which days is it on" — every time a date falls in a
+// stretch of days, passed ones included, so a holiday that is over stays on
+// its month (user, 2026-12-09) instead of jumping to next year's.
+
+/**
+ * Every occurrence of an organizer entry whose days touch `from`..`to`
+ * ('YYYY-MM-DD', inclusive), earliest first: a yearly one each year, never
+ * before its own first; a one-time one once, if it touches the stretch.
+ */
+export function entryOccurrencesBetween(E_, from, to) {
+    const first = parseYmd(E_.start_date);
+    if (!first) return [];
+    const length = _entryLength(E_);
+    if (!E_.repeats_yearly) {
+        const end = addDays(E_.start_date, length);
+        return E_.start_date <= to && end >= from ? [{ start: E_.start_date, end }] : [];
+    }
+    const out = [];
+    // The year before `from` too: a span across New Year can reach into it.
+    for (let year = Math.max(first.year, Number(from.slice(0, 4)) - 1); year <= Number(to.slice(0, 4)); year++) {
+        const O_ = _entryYear(E_, first, year);
+        if (O_.start <= to && O_.end >= from) out.push(O_);
+    }
+    return out;
+}
+
+/** Every day a special date falls on from `from` to `to`, as { start, end }, earliest first. */
+export function houseOccurrencesBetween(row, from, to) {
+    const out = [];
+    for (let year = Number(from.slice(0, 4)); year <= Number(to.slice(0, 4)); year++) {
+        const d = dateFor(row, year);
+        if (!d) continue;
+        const day = ymdOf(d);
+        if (day >= from && day <= to) out.push({ start: day, end: day });
+    }
+    return out;
+}
+
+// How many days after its first an entry's last day is (0 for one day).
+function _entryLength(E_) {
+    return E_.end_date ? Math.max(0, daysBetween(E_.start_date, E_.end_date)) : 0;
+}
+
+// A yearly entry's occurrence in `year` (Feb 29 → Feb 28 in a common year).
+function _entryYear(E_, first, year) {
+    const start = ymd(year, first.month, dayInYear(year, first.month, first.day));
+    return { start, end: addDays(start, _entryLength(E_)) };
 }
 
 /** Is an occurrence on Coming Up today: from `notice` days before it through its last day (D21)? */

@@ -97,6 +97,18 @@
 .dayEntry[data-phase]:not([data-phase="ended"]) {
     background: linear-gradient(var(--phase-tint), var(--phase-tint)), var(--card-bg);
 }
+/* A reminder or holiday with Details: a small dot at the start of its bar
+   (user, 2026-12-09), in the bar's own colour like today's dot — it is told
+   from that one by where it sits, never by colour. */
+.dayEntry[data-details]::before {
+    content: '';
+    flex: none;
+    align-self: center;
+    width: var(--space-xs);
+    height: var(--space-xs);
+    border-radius: var(--radius-round);
+    background: currentColor;
+}
 .dayEntry[data-cont-start] { border-start-start-radius: 0; border-end-start-radius: 0; }
 .dayEntry[data-cont-end]   { border-start-end-radius: 0;   border-end-end-radius: 0; }
 .entryTime { white-space: nowrap; font-weight: bold; }

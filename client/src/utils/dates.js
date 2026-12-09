@@ -15,8 +15,8 @@
 // ============================================================================
 
 import {
-    entryOccurrence, houseOccurrence, isComingUp, daysBetween, addDays, addMinutesToClock, weekdayOf,
-    NOTICE_DAYS, houseNoticeDays,
+    entryOccurrence, houseOccurrence, entryOccurrencesBetween, houseOccurrencesBetween,
+    isComingUp, daysBetween, addDays, addMinutesToClock, weekdayOf, NOTICE_DAYS, houseNoticeDays,
 } from '../../../shared/DateRules.js';
 import { formatClock, formatClockShort, formatWallDate } from './display.js';
 
@@ -35,8 +35,13 @@ import { formatClock, formatClockShort, formatWallDate } from './display.js';
  */
 export function dateRows({ dates, dateNotices, user_id, today, houseNotice }) {
     const mine = new Map((dateNotices?.notices ?? []).map(N_ => [N_.subject_cid, N_]));
+    const house = new Set((dateNotices?.house ?? []).map(H_ => H_.special_date_cid));
     const rows = [];
     for (const entry of dates ?? []) {
+        // A note on a holiday or special date is that date's Details, read in
+        // its sheet (houseNotes), never a row of its own — unless its date is
+        // no longer offered, when it stands alone on its day (user, 2026-12-09).
+        if (house.has(entry.special_date_cid)) continue;
         const own = entry.owner_user_id === user_id;
         rows.push({
             key:         entry.entry_id,
@@ -78,6 +83,33 @@ export function dateRows({ dates, dateNotices, user_id, today, houseNotice }) {
     return rows;
 }
 
+/**
+ * The notes on ONE day of a holiday or special date this person can see
+ * (`dates`, OrganizerContext.dates): `mine`, the one its sheet edits (null
+ * until something is typed), and `others`, those shared with them, oldest
+ * first. A note is an ordinary reminder tied to the date (migration 5035).
+ */
+export function houseNotes(dates, special_date_cid, day, user_id) {
+    const here = (dates ?? []).filter(E_ => E_.special_date_cid === special_date_cid && E_.start_date === day)
+                              .sort((a, b) => Number(a.updated_at) - Number(b.updated_at));
+    return {
+        mine:   here.find(E_ => E_.owner_user_id === user_id) ?? null,
+        others: here.filter(E_ => E_.owner_user_id !== user_id),
+    };
+}
+
+/**
+ * A row's Details, as the entries that hold them, each with something typed:
+ * a reminder's own; a holiday's or special date's, yours on that day first,
+ * then those shared with you (houseNotes).
+ */
+export function rowDetails(R_, dates, user_id) {
+    const held = R_.kind !== 'house' ? [R_.entry]
+        : R_.occ ? (N_ => [N_.mine, ...N_.others])(houseNotes(dates, R_.subject_cid, R_.occ.start, user_id))
+        : [];
+    return held.filter(E_ => E_?.body?.trim());
+}
+
 // The day a row is listed under: its current or next occurrence, or — for a
 // one-time date that has ended — its own first day.
 function _startDay(R_) {
@@ -100,6 +132,45 @@ export function daysOf(R_) {
     const days = [];
     for (let d = start; d <= end; d = addDays(d, 1)) days.push(d);
     return days;
+}
+
+/**
+ * Does a row come round again — a yearly reminder, or a house date that is
+ * not for one year only? Such a row never keeps a month on the Reminders tab
+ * by itself: it has a time in every month window, and cannot be archived.
+ */
+export function repeats(R_) {
+    return R_.kind === 'house' ? R_.rule.year == null : !!R_.entry?.repeats_yearly;
+}
+
+/**
+ * The rows as a stretch of days lists them, `from`..`to` ('YYYY-MM-DD'): a
+ * house date or a yearly reminder once for EVERY time it falls there, each
+ * with that time's own `occ`, so a passed one stays on its month, faded
+ * (user, 2026-12-09) — `occ` on the row itself is only the NEXT time, which
+ * is what Coming Up and "in 8 days" need. The time that is the next one keeps
+ * the row's key, which an overlap names; any other is `key@start`.
+ * Every other row is listed as it is.
+ */
+export function rowsBetween(rows, from, to) {
+    const out = [];
+    for (const R_ of rows) {
+        const times = R_.kind === 'house'    ? houseOccurrencesBetween(R_.rule, from, to)
+                    : R_.entry?.repeats_yearly ? entryOccurrencesBetween(R_.entry, from, to)
+                    : null;
+        if (!times) { out.push(R_); continue; }
+        for (const occ of times) {
+            const next = occ.start === R_.occ?.start;
+            out.push({
+                ...R_,
+                key: next ? R_.key : `${R_.key}@${occ.start}`,
+                occ,
+                ...(R_.kind === 'house'
+                    ? { observed: R_.rule.observed_on?.[occ.start.slice(0, 4)] || null } : {}),
+            });
+        }
+    }
+    return out;
 }
 
 // Soonest first; on one day, all-day dates first, then by time.

@@ -5,7 +5,7 @@ import { CommandError, requireParams, actingUserId } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 import { buildCid, log } from '../../../../shared/Utils.js';
 import { ENTITY } from '../../../../shared/cid.js';
-import { dateProblem, NOTICE_DAYS, DEFAULT_HOUSE_NOTICE_DAYS } from '../../../../shared/DateRules.js';
+import { dateProblem, ymdOf, NOTICE_DAYS, DEFAULT_HOUSE_NOTICE_DAYS } from '../../../../shared/DateRules.js';
 
 // ============================================================================
 // ORGANIZER HANDLERS — local-first organizer entries (text notes, to-do lists);
@@ -46,6 +46,8 @@ export function organizerHandlers(app) {
             end_time:       text(src.end_time),
             notice_days:    src.notice_days != null ? Number(src.notice_days) : null,
             repeats_yearly: src.repeats_yearly ? 1 : 0,
+            // A note on one year of a holiday or special date (migration 5035).
+            special_date_cid: text(src.special_date_cid),
         };
     }
 
@@ -79,6 +81,16 @@ export function organizerHandlers(app) {
         };
     }
 
+    // Is a new note's day one its special date falls on? A one-day, one-time
+    // reminder on a date the server has (any date, a set switched off
+    // included — Calendar.dateOf), on a day it falls in that year.
+    function _fallsOn(c) {
+        if (c.repeats_yearly || c.end_date || c.start_time) return false;
+        const year = Number(String(c.start_date ?? '').slice(0, 4));
+        const day  = year ? app.Calendar.dateOf(c.special_date_cid, year) : null;
+        return !!day && ymdOf(day) === c.start_date;
+    }
+
     function _canSee(entry, user_id) {
         if (entry.owner_user_id === user_id)   return true;
         if (entry.shared_with === 'all')       return true;
@@ -108,8 +120,13 @@ export function organizerHandlers(app) {
         };
     }
 
-    // An archive read's kind: 'dates' is reminders, 'notes' everything else.
-    const _KIND_WHERE = { dates: `AND e.type = 'date'`, notes: `AND e.type <> 'date'` };
+    // An archive read's kind: 'dates' is reminders, 'notes' everything else;
+    // 'todo' and 'text' are one tab's each (the To-Dos and Notes tabs, user
+    // 2026-12-09).
+    const _KIND_WHERE = {
+        dates: `AND e.type = 'date'`, notes: `AND e.type <> 'date'`,
+        todo:  `AND e.type = 'todo'`, text:  `AND e.type = 'text'`,
+    };
 
     // ── Phase 2 conflict-preserving 3-way merge ──────────────────────────────
     // base = what the pushing client last synced (ancestor); mine = the incoming
@@ -459,6 +476,15 @@ export function organizerHandlers(app) {
                 archived_by: existing.archived_by ?? null,
             };
         }
+        // A note on a holiday or special date is tied to it when it is made,
+        // and stays tied: a later push cannot move it to another date.
+        if (c.type === 'date') {
+            c = { ...c, special_date_cid: existing ? (existing.special_date_cid ?? null) : (c.special_date_cid || null) };
+            if (!existing && c.special_date_cid && !_fallsOn(c)) {
+                log(app, 'WARN', 'Organizer', `Refused note ${c.entry_id} for ${user_id}: ${c.special_date_cid} does not fall on ${c.start_date}`);
+                return null;
+            }
+        }
         // A date the editor would refuse never syncs in (the editor asks the same
         // dateProblem). Skipped like the refusals above; the client keeps it.
         if (c.type === 'date' && !c.deleted) {
@@ -472,8 +498,9 @@ export function organizerHandlers(app) {
 
         await app.Database.run(
             `INSERT INTO organizer_entry (entry_id, owner_user_id, type, title, body, shared_with, sort, updated_at, deleted, archived, archived_at, archived_by, edited_by, conflict,
-                                          start_date, start_time, end_date, end_time, notice_days, repeats_yearly)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                          start_date, start_time, end_date, end_time, notice_days, repeats_yearly,
+                                          special_date_cid)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT (entry_id) DO UPDATE SET
                  type        = EXCLUDED.type,
                  title       = EXCLUDED.title,
@@ -492,13 +519,15 @@ export function organizerHandlers(app) {
                  end_date       = EXCLUDED.end_date,
                  end_time       = EXCLUDED.end_time,
                  notice_days    = EXCLUDED.notice_days,
-                 repeats_yearly = EXCLUDED.repeats_yearly`,
+                 repeats_yearly = EXCLUDED.repeats_yearly,
+                 special_date_cid = EXCLUDED.special_date_cid`,
             [
                 c.entry_id, user_id, m.type, m.title,
                 m.body, m.shared_with_ser, m.sort,
                 m.updated_at, m.deleted,
                 m.archived, m.archived_at, m.archived_by, m.edited_by, m.conflict,
                 m.start_date, m.start_time, m.end_date, m.end_time, m.notice_days, m.repeats_yearly,
+                m.special_date_cid,
             ]
         );
 
@@ -683,7 +712,7 @@ export function organizerHandlers(app) {
                 effect: 'read',
                 params: {
                     user_id: { type: 'string', required: true, description: 'Owner/visibility user id' },
-                    kind:    { type: 'string', enum: ['notes', 'dates'], description: 'Only notes and to-dos, or only reminders (default both)' },
+                    kind:    { type: 'string', enum: ['notes', 'dates', 'todo', 'text'], description: 'Only notes and to-dos, only reminders, only to-do lists or only text notes (default all)' },
                     limit:   { type: 'integer', min: 1, max: 200, description: 'Page size (default 50)' },
                     offset:  { type: 'integer', min: 0, description: 'Rows to skip (default 0)' },
                 },
