@@ -939,7 +939,13 @@ export default function App() {
         refetchFavorites(authed_user.user_id);
         send(COMMANDS.DEVICE_GET_ALL)
             .then(result => setDevices(result.devices || []))
-            .catch(() => showToast(t('app.load_devices_failed')));
+            .catch(err => {
+                // Lost with the connection: the reconnect loads it again, and
+                // the status already says the connection dropped. A timeout on
+                // an open socket is not followed by a reload, so it is said.
+                if (err?.code === 'CONNECTION_CLOSED' || err?.code === 'CLIENT_UNREACHABLE') return;
+                showToast(t('app.load_devices_failed'));
+            });
         fetchInto(COMMANDS.GROUP_GET_ALL, 'groups', setGroups);
         refetchModes();
         fetchInto(COMMANDS.LOCATION_GET_ALL, 'locations', setLocations);
