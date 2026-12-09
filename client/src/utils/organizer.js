@@ -362,7 +362,7 @@ export function shareText(shared_with, users, t) {
 /**
  * The share picker's rows: Everyone, then each other person in the house. One
  * builder for every sheet that shares an entry (the Organizer page, the
- * quick-capture button's reminder).
+ * Quick Note button's reminder).
  */
 export function shareOptionsFor(users, user_id, t) {
     return [
@@ -386,7 +386,7 @@ export function canSee(entry, user_id) {
 
 // ★★ A date is an entry but never a card (D1). This is the ONE rule that keeps
 // it out of everything drawn from the cards — the Organizer grid, Home's note
-// cards, the filters, High Priority, quick capture, the move-item picker all
+// cards, the filters, High Priority, the Quick Note button, the move-item picker all
 // read visibleEntries — and puts it in visibleDates instead.
 export function isDate(entry) {
     return entry?.type === 'date';

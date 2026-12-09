@@ -425,7 +425,6 @@
     --video-bg:         var(--palette-black);
     --modal-overlay:    var(--palette-overlay);
     --sheet-overlay:    var(--palette-overlay-light);
-    --fab-shadow:       var(--palette-shadow);
     --panel-shadow:     0 4px 16px var(--palette-shadow-mid);
     --svg-icon-filter:  invert(1);
     --card-shadow:      0 2px 5px rgba(0,0,0,0.4), inset 0 2px 0 rgba(255,255,255,0.05);
@@ -507,10 +506,8 @@
     --z-dropdown:    100;    /* .drawer-panel (hamburger, filter menus)   */
     --z-page:        200;    /* .drawer-container--fullscreen (nav pages) */
     --z-nav-bar:     250;    /* bottom nav bar — over the panes it switches
-                                between, under the FAB so a bar that happens to
-                                be on cannot bury a draggable button           */
-    --z-fab:         300;    /* quick-capture floating button             */
-    --z-card-menu:   400;    /* card kebab menu — sits above the FAB      */
+                                between                                       */
+    --z-card-menu:   400;    /* card kebab menu                           */
     --z-modal:       1000;
     --z-sheet:       1100;   /* bottom sheet — can open from a modal      */
     --z-conn-notice: 1150;   /* connection banner — over any page or modal */
@@ -849,6 +846,7 @@ h1 img {
     flex: 1;
     display: flex;
     align-items: center;
+    gap: var(--space-sm);    /* the title and the Quick Note button after it */
     margin-left: 0;
 }
 
@@ -3321,8 +3319,6 @@ textarea:focus { border-color: var(--accent); }
     top: 0;
     z-index: var(--z-header);
 }
-
-.page-header h2 { flex: 1; }
 
 /* Page hero — the specific thing's name at the top of the body (the Header
    above names the page *type*). See pageHero.jsx. */

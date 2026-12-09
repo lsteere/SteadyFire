@@ -88,6 +88,11 @@ function commandsSent(f) {
         .matchAll(/COMMANDS\.([A-Z_]+)/g)].map(m => m[1]);
 }
 
+// The Quick Note button rides on every header, editors' too. It writes a note
+// to the Organizer from its own sheet with its own Save — never the editor's
+// record — so, like another page, it is not the editor's.
+const QUICK_NOTE = path.join(SRC, 'parts', 'buttonQuickNote.jsx');
+
 const files   = sourceFiles();
 const editors = files.filter(f => f !== SAVE_BUTTON && localImports(f).includes(SAVE_BUTTON));
 
@@ -103,7 +108,7 @@ test('no editor reaches a module that saves on its own', () => {
         const stack = localImports(ed);
         while (stack.length) {
             const f = stack.pop();
-            if (seen.has(f) || f.includes(`${path.sep}pages${path.sep}`)) continue;
+            if (seen.has(f) || f === QUICK_NOTE || f.includes(`${path.sep}pages${path.sep}`)) continue;
             seen.add(f);
             stack.push(...localImports(f));
         }

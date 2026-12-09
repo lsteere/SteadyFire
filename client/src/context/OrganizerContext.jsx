@@ -52,7 +52,7 @@ export function OrganizerProvider({ send, connected, children }) {
     // §3.2). Server-held, cached on the phone for offline Coming Up.
     const [dateNotices, setDateNotices] = useState(() => loadDateNotices(user_id));
     // The people an entry can be shared with — read by the Organizer page and
-    // the quick-capture button alike, so neither keeps its own copy. Fetched
+    // the Quick Note button alike, so neither keeps its own copy. Fetched
     // whenever the connection or the person changes; empty while offline.
     const [users, setUsers] = useState([]);
     useEffect(() => {
@@ -167,7 +167,7 @@ export function OrganizerProvider({ send, connected, children }) {
     }
 
     // A new entry goes after every other. `fields` overrides the factory's
-    // defaults (quick capture's typed title and body). Returns the entry so the
+    // defaults (the Quick Note button's typed title and body). Returns the entry so the
     // caller can focus it.
     function _nextSort() {
         return loadEntries().reduce((m, c) => Math.max(m, c.sort ?? 0), 0) + 1;

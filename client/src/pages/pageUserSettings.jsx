@@ -116,13 +116,13 @@ export default function UserSettingsPage({ open, send, connected, helperState = 
                         </span>
                     </div>
 
-                    {/* The quick-note button adds notes, so it goes with the
+                    {/* The Quick Note button (on every page's header) adds notes, so it goes with the
                         Organizer switch (OrganizerContext `create`). */}
                     {organizer.create && <>
                     <div className="drawer-divider" />
 
                     <label className="drawer-item drawer-item--spread">
-                        <span>{t('settings.quick_note_fab')}</span>
+                        <span>{t('settings.quick_note_button')}</span>
                         <span className="toggle-switch">
                             <input
                                 type="checkbox"

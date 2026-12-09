@@ -300,7 +300,7 @@
   "settings.subsystem_monitor": "Monitor del sistema en Inicio",
   "settings.monitor_when_needed": "Solo cuando haga falta",
   "settings.monitor_never": "Nunca",
-  "settings.quick_note_fab": "Botón de nota rápida",
+  "settings.quick_note_button": "Botón de nota rápida",
   "settings.helper_install": "Cómo instalar {brand} Helper",
   "settings.nav_bar": "Barra de navegación inferior",
   "settings.temperature": "Temperatura",

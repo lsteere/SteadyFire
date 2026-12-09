@@ -299,7 +299,7 @@
   "settings.subsystem_monitor": "System Monitor on Home",
   "settings.monitor_when_needed": "Only When Needed",
   "settings.monitor_never": "Never",
-  "settings.quick_note_fab": "Quick Note Fab",
+  "settings.quick_note_button": "Quick Note Button",
   "settings.helper_install": "How to install the {brand} Helper",
   "settings.nav_bar": "Bottom Nav Bar",
   "settings.temperature": "Temperature",

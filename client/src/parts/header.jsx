@@ -7,11 +7,15 @@
 // Home header:    <Header connected onAdd modes activeModeCid onModeActivate onModeDeactivate />
 // Sub-screen:     <Header title onClose onAdd={optional} actions={optional} titleIcon={optional} menu={optional} />
 //
+// Both carry the Quick Note button right after the title (buttonQuickNote.jsx;
+// it draws nothing unless My Settings switches it on).
+//
 // `menu` false leaves the app's hamburger off a sub-screen (the note editor:
 // a page for writing, whose own ⋮ is the only menu it shows).
 
 import { useRef, useLayoutEffect } from 'react';
 import MenuHamburger from './menuHamburger.jsx';
+import QuickNoteButton from './buttonQuickNote.jsx';
 import { ConnectionPill } from './bannerConnection.jsx';
 import { AddIcon, BackIcon }  from '../utils/Icons.jsx';
 import { useNav } from '../context/NavContext.js';
@@ -55,7 +59,12 @@ export default function Header({ title, titleIcon, onClose, actions, onAdd, menu
                     it says it beside the page's own name rather than beside the
                     record's name field — one glyph, at the top, where the title
                     already answers "what am I looking at". */}
-                <h2 className="font-lg row">{titleIcon}{title}</h2>
+                {/* The Quick Note button sits right after the title, so the
+                    title and it share the bar's free width, not the title alone. */}
+                <div className="row flex-1 min-w-0">
+                    <h2 className="font-lg row">{titleIcon}{title}</h2>
+                    <QuickNoteButton />
+                </div>
                 <div className="row-actions">
                     <ConnectionPill />
                     {actions}
@@ -72,6 +81,7 @@ export default function Header({ title, titleIcon, onClose, actions, onAdd, menu
                 {/* The app icon's flame beside the name. Decorative (alt=""):
                     the name beside it already says what it is. */}
                 <h1 className="font-xl row"><img src="/icons/flame.svg" alt="" />{named ? `${BRAND} - ${named}` : BRAND}</h1>
+                <QuickNoteButton />
             </div>
             {/* Notes is NOT here. It is a top-level destination like the other
                 five (navDestinations.js), so it is reached from the bottom nav

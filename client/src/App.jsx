@@ -45,7 +45,6 @@ import Header                    from './parts/header.jsx';
 import ConnectionNotice, { useConnectionNotice } from './parts/bannerConnection.jsx';
 import { ConnectionContext }    from './context/ConnectionContext.js';
 import Toast                     from './parts/toast.jsx';
-import QuickCaptureFab           from './parts/quickCaptureFab.jsx';
 import SheetHelper               from './parts/sheetHelper.jsx';
 import ModalConfirm             from './parts/modalConfirm.jsx';
 import NavViewport              from './parts/navViewport.jsx';
@@ -185,8 +184,6 @@ export default function App() {
             body.setProperty('--wifi-bar-active',  '#888888');
             root.setProperty('--toggle-track',     '#888888');
             body.setProperty('--toggle-track',     '#888888');
-            root.setProperty('--fab-shadow',       'rgba(0,0,0,0.12)');
-            body.setProperty('--fab-shadow',       'rgba(0,0,0,0.12)');
             root.setProperty('--svg-icon-filter',  'none');
             body.setProperty('--svg-icon-filter',  'none');
             root.setProperty('--card-shadow',      '0 1px 3px rgba(0,0,0,0.08), 0 1px 1px rgba(0,0,0,0.05)');
@@ -196,7 +193,7 @@ export default function App() {
             const props = ['--bg','--surface','--surface2','--border','--text','--text-bright',
                 '--text-muted','--online-badge-bg','--card-online','--offline-badge-bg',
                 '--card-offline','--endpoint-border','--table-divider','--primary-value',
-                '--wifi-bar-active','--toggle-track','--fab-shadow','--card-shadow','--svg-icon-filter'];
+                '--wifi-bar-active','--toggle-track','--card-shadow','--svg-icon-filter'];
             for (const p of props) { root.removeProperty(p); body.removeProperty(p); }
             // Drop the light override so the CSS `:root { color-scheme: dark }` default resumes.
             root.removeProperty('color-scheme');
@@ -2276,8 +2273,6 @@ export default function App() {
                 <NavBar currentPage={pageStack[pageStack.length - 1]?.page} />
 
                 <Toast message={toastMsg} visible={toastVisible} sticky={toastSticky} action={toastAction} onDismiss={hideToast} />
-
-                <QuickCaptureFab />
 
                 <SheetHelper
                     ask={helperAsk}

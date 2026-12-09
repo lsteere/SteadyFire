@@ -21,7 +21,8 @@
 //   date_format          "MDY"
 //   temperature          "C"
 //   developer_mode       0
-//   show_quick_note_fab  0
+//   show_quick_note_fab  0   (the Quick Note button on every page header; the
+//                             key keeps its old floating-button name)
 //   show_nav_bar         1   (the bottom nav bar; the client reads ABSENT as 1
 //                             too, so accounts predating the setting get it)
 //   home_high_priority   0   (the Organizer page's High Priority card on Home, while
