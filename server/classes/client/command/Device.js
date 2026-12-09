@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, eventSubjectWhere, tidyEventWhere } from './_shared.js';
+import { CommandError, requireParams, eventSubjectWhere, tidyEventWhere, warmEventFieldChoices } from './_shared.js';
 // Beside buildServicePojo, which is the shape these columns exist to feed.
 import { SERVICE_POJO_COLUMNS } from '../../managers/DeviceProjection.js';
 import { referencesTo } from '../../storage/CidReferences.js';
@@ -595,21 +595,12 @@ export function deviceHandlers(app) {
 
             const attrDict = app.Dictionaries?.ATTRIBUTE_DICT;
 
-            // ★ WARM THE NAMES ONCE, NOT PER ROW. A cluster event carrying a
-            // credential index needs slot → name to say who; the adapter caches
-            // that and the lock invalidates it on every change, so this costs a
-            // device read only on the first timeline opened after a restart or a
-            // code change. Failure is not fatal — the rows then name the METHOD
+            // Who opened the door: slot names read once for the page, not per
+            // row (warmEventFieldChoices). Without them a row names the METHOD
             // ("Keypad") instead of the person, which is the useful half.
-            const eventClusters = new Set(
+            await warmEventFieldChoices(app,
                 events.filter(ev => ev.event_type === LOG_EVENT.CLUSTER_EVENT && ev.target_cid)
-                      .map(ev => ev.target_cid)
-            );
-            for (const cluster_cid of eventClusters) {
-                const { protocol } = parseId(cluster_cid);
-                try { await app.adapterFor(protocol)?.credentialNames?.(cluster_cid); }
-                catch { /* named by method instead of by person */ }
-            }
+                      .map(ev => ev.target_cid));
 
             // Enrich each event with attribute metadata. node_status rows take
             // a fixed shape so the generic event renderer can display them

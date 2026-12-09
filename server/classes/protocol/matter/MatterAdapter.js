@@ -488,9 +488,16 @@ export class MatterAdapter extends ProtocolAdapter {
      * from 1 on a momentary switch (0 is at rest, never pressed) and from 0 on a
      * latching one. A plain button has one pressed position, so this answers a
      * list of one and the editor leaves the field out.
+     *
+     * WHO. A lock event's UserIndex is the slot whose code was used; offered
+     * as the people in those slots (MatterCredentials.whoChoices).
      */
     eventFieldChoices(cluster_cid, event_id, field_name) {
-        if (Number(parseId(cluster_cid).cluster_id) !== MatterAdapter.CLUSTER.SWITCH) return null;
+        const cluster_id = Number(parseId(cluster_cid).cluster_id);
+        if (cluster_id === MatterAdapter.CLUSTER.DOOR_LOCK) {
+            return field_name === 'UserIndex' ? this._Credentials.whoChoices(cluster_cid) : null;
+        }
+        if (cluster_id !== MatterAdapter.CLUSTER.SWITCH) return null;
         const Cluster = this.app.DeviceService?.getCluster(cluster_cid);
         if (!Cluster) return null;
         const A = MatterAdapter.ATTRIBUTE.SWITCH;

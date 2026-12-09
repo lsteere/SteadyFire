@@ -756,6 +756,28 @@ export function watchEventField(app, cluster_cid, event_id, field_id) {
     return { ...base, values, numeric, choices: null };
 }
 
+/**
+ * Read beforehand what an adapter's eventFieldChoices answers from a cache —
+ * today a lock's slot names, so a UserIndex can be offered as "Who" and a
+ * timeline row can say who opened the door. Once per cluster, never per row;
+ * the adapter caches and the lock invalidates on every change, so this costs a
+ * device read only after a restart or a code change.
+ *
+ * A device that is not answering is not asked (it would only time out), and a
+ * read that fails is not fatal: the describer then answers without names.
+ *
+ * @param {AutoServer} app
+ * @param {string[]}   cluster_cids
+ */
+export async function warmEventFieldChoices(app, cluster_cids) {
+    for (const cluster_cid of new Set(cluster_cids)) {
+        const { protocol, node_cid } = parseId(cluster_cid);
+        if (!app.DeviceService.getNode(node_cid)?.isAvailable()) continue;
+        try { await app.adapterFor(protocol)?.credentialNames?.(cluster_cid); }
+        catch { /* described without names */ }
+    }
+}
+
 export function _buildWatchEvents(app, endpoint_cid, protocol, epClusters) {
     const Dict = app.Dictionaries;
     const events = [];
@@ -777,8 +799,13 @@ export function _buildWatchEvents(app, endpoint_cid, protocol, epClusters) {
                 .sort((a, b) => a - b)
                 .map(field_id => watchEventField(app, cluster_cid, event_id, field_id))
                 // A device-supplied list of ONE is a field with nothing to
-                // choose (a plain button's only pressed position): left out.
-                .filter(f => f && (f.choices ? f.choices.length > 1 : (f.values.length > 0 || f.numeric)));
+                // choose (a plain button's only pressed position): left out —
+                // unless the field may arrive EMPTY, when that one still tells
+                // events apart (the lock's only named code, against a manual
+                // turn that names nobody).
+                .filter(f => f && (f.choices
+                    ? f.choices.length > (fieldDict[event_id]?.[f.field_id]?.is_nullable ? 0 : 1)
+                    : (f.values.length > 0 || f.numeric)));
 
             events.push({
                 event_cid:    eventTargetCid(cluster_cid, Number(event_id)),

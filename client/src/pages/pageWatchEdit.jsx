@@ -59,11 +59,11 @@
 // ============================================================================
 
 import { useState, useRef, useEffect, useMemo } from 'react';
-import { COMMANDS, formatPascalCase, formatDurationHMS } from '../../../shared/Shared.js';
+import { COMMANDS, formatDurationHMS } from '../../../shared/Shared.js';
 import { parseId, splitAttrSuffix, subjectCidOf, subjectsOf, ENTITY } from '../../../shared/cid.js';
 import { watchFireMode, sourceGroupCid, routinesControlEndpoint, findAtomicCommandRoutine,
          quickCommandRows } from '../utils/behavior.js';
-import { qualifyLabel, serviceRows, comparisonWords, eventFieldValueLabel, eventFieldValuesText, brokenRefsText } from '../utils/labels.js';
+import { qualifyLabel, serviceRows, comparisonWords, eventFieldLabel, isWhoField, eventFieldValueLabel, eventFieldValuesText, brokenRefsText } from '../utils/labels.js';
 import { isRangeOperator, comparisonText } from '../../../shared/Severity.js';
 import { nodeCidOf, newKey, kitOfMember } from '../utils/helpers.js';
 import { brokenCauseCids } from '../../../shared/Broken.js';
@@ -1062,7 +1062,7 @@ export default function WatchEditPage({
         // names itself.
         const fieldText = (source.fields ?? [])
             .map(f => f.numeric
-                ? `${formatPascalCase(f.name ?? '')} ${comparisonText(f.comparison_operator ?? 'eq', f.values?.[0], f.threshold_value, comparisonWords(t))}`.trim()
+                ? `${eventFieldLabel(f, t)} ${comparisonText(f.comparison_operator ?? 'eq', f.values?.[0], f.threshold_value, comparisonWords(t))}`.trim()
                 : eventFieldValuesText(f, f.values, t))
             .filter(Boolean).join(' · ');
         const shown = source.target_type === 'band'
@@ -1520,15 +1520,20 @@ export default function WatchEditPage({
     }
 
     // ── Unsaved-changes guard ─────────────────────────────────────────────────
-    const currentSig = sigOf({
+    const watchNow = {
         name: nameValue, description: descriptionValue, mode: editorMode, sources: editSources, sourceLogic,
         modes: selectedModes, scheduleAllows: selectedScheduleAllows,
         scheduleDoRows,
-    });
-    // Also dirty when a source form is open with committable content — on the
+    };
+    // An open When form counts by what its ✓ WOULD do: the watch with the form
+    // applied, against the watch as loaded. Opening a When changes nothing until
+    // something in it is changed; a form adding a When always changes it — on the
     // device page a new watch auto-opens a seeded form that saveEditor commits,
-    // so Save must enable before the user taps the inner ✓.
-    const isDirty = open && loaded && (currentSig !== loadedSig.current || (!!sourceForm && canSaveSource));
+    // so Save must enable before the user taps the inner ✓. A form not yet
+    // complete would not be applied, so the watch as it stands is what counts.
+    const currentSig = sigOf(sourceForm && canSaveSource
+        ? { ...watchNow, sources: applySourceForm(editSources) } : watchNow);
+    const isDirty = open && loaded && currentSig !== loadedSig.current;
 
     // When the guard blocks an attempted navigation it stashes how to complete it
     // here, so confirming discard performs the SAME move the user made — a plain
@@ -1630,20 +1635,24 @@ export default function WatchEditPage({
                         </span>
                     )}
                     {selectedEvent && selectedEvent.fields.map(f => f.numeric ? (
-                        <NumericCondition key={f.field_id} label={formatPascalCase(f.name)}
+                        <NumericCondition key={f.field_id} label={eventFieldLabel(f, t)}
                             op={pickerNumFields[f.field_id]?.op ?? ''}
                             lo={pickerNumFields[f.field_id]?.lo ?? ''}
                             hi={pickerNumFields[f.field_id]?.hi ?? ''}
                             onChange={c => setPickerNumFields(prev => ({ ...prev, [f.field_id]: c }))} />
                     ) : (
                         <div className="field" key={f.field_id}>
-                            <label className="dim">{formatPascalCase(f.name)}</label>
+                            <label className="dim">{eventFieldLabel(f, t)}</label>
                             <button className="sheet-trigger" onClick={() => setFieldSheetId(f.field_id)}>
                                 {(pickerFields[f.field_id] ?? []).length > 0
                                     ? <span>{eventFieldValuesText(f, pickerFields[f.field_id], t)}</span>
                                     : <span className="sheet-trigger-placeholder">{t('watchedit.any_value')}</span>}
                                 <span className="sheet-trigger-arrow">▾</span>
                             </button>
+                            {/* A person is named only when the device says whose
+                                code it was; some ways in name nobody, and a When
+                                on a person never fires on those. */}
+                            {isWhoField(f) && <span className="font-sm dim">{t('watchedit.hint_who')}</span>}
                         </div>
                     ))}
 
@@ -2117,7 +2126,7 @@ export default function WatchEditPage({
             <Sheet open={fieldSheetId !== null}
                 // Several picks are alternatives — the title says so.
                 title={t('watchedit.field_any_of', {
-                    field: formatPascalCase(selectedEvent?.fields.find(f => f.field_id === fieldSheetId)?.name ?? ''),
+                    field: eventFieldLabel(selectedEvent?.fields.find(f => f.field_id === fieldSheetId), t),
                 })}
                 options={(() => {
                     const F_ = selectedEvent?.fields.find(f => f.field_id === fieldSheetId);

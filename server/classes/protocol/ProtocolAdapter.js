@@ -1556,9 +1556,14 @@ export class ProtocolAdapter {
      * misses the 0), so exact choices are the only honest control.
      *
      * Each choice is { value, presses } | { value, more_than_presses } |
-     * { value, position } — a protocol-neutral vocabulary the client words.
-     * `value` is what the payload carries, compared exactly. A list of ONE is
-     * a field with nothing to choose, and the editor leaves it out.
+     * { value, position } | { value, person, slot } — a protocol-neutral
+     * vocabulary the client words. `person` is who a credential slot belongs
+     * to (null when the slot has no name), and a field offering people is a
+     * "Who". `value` is what the payload carries, compared exactly. A list of
+     * ONE is a field with nothing to choose — unless the field may arrive
+     * EMPTY, when that one still tells events apart — and the editor leaves it
+     * out. Synchronous: anything read from the device is read beforehand
+     * (warmEventFieldChoices).
      *
      * @param {string} cluster_cid
      * @param {number} event_id

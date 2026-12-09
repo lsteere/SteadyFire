@@ -304,9 +304,9 @@ export function comparisonWords(t) {
  *
  * A field whose device says exactly what it can send (a button's press count)
  * carries `choices` in a protocol-neutral vocabulary — { presses },
- * { more_than_presses }, { position } — worded here, so "0" reads as "More
- * than 2 presses" and never as a bare zero. Any other value is a catalog name
- * and is prettied as one.
+ * { more_than_presses }, { position }, { person, slot } — worded here, so "0"
+ * reads as "More than 2 presses" and a lock's "2" as "Cynthia", never as a
+ * bare number. Any other value is a catalog name and is prettied as one.
  *
  * @param {object}   field - an event field ({ choices?, ... })
  * @param {string}   value
@@ -318,7 +318,31 @@ export function eventFieldValueLabel(field, value, t) {
     if (C_?.presses != null)           return t('watchedit.choice_presses', { count: C_.presses });
     if (C_?.more_than_presses != null) return t('watchedit.choice_presses_more', { count: C_.more_than_presses });
     if (C_?.position != null)          return t('watchedit.choice_position', { position: C_.position });
+    if (C_?.slot != null)              return C_.person || t('accesscodes.unnamed', { index: C_.slot });
     return formatPascalCase(String(value ?? ''));
+}
+
+/**
+ * Whether an event field names WHO did it — its choices are people (a lock's
+ * code slots) rather than values of the event.
+ *
+ * @param {object} field - an event field ({ name, choices?, ... })
+ * @returns {boolean}
+ */
+export function isWhoField(field) {
+    return (field?.choices ?? []).some(c => c.slot != null);
+}
+
+/**
+ * An event field's own name, in the app's words: "Who" for a field of people,
+ * else its catalog name prettied ("Operation Source").
+ *
+ * @param {object}   field - an event field ({ name, choices?, ... })
+ * @param {Function} t
+ * @returns {string}
+ */
+export function eventFieldLabel(field, t) {
+    return isWhoField(field) ? t('watchedit.field_who') : formatPascalCase(field?.name ?? '');
 }
 
 /**

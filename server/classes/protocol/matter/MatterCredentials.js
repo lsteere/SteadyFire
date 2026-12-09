@@ -173,6 +173,29 @@ export class MatterCredentials {
     }
 
     /**
+     * The people a lock event's UserIndex can name, for a watch to pick from
+     * ("Who: Cynthia") instead of comparing a slot number nobody knows.
+     *
+     * Read from the cache only — the caller warms it first (credentialNames),
+     * the way the timeline does, because this answers inside a synchronous
+     * describer.
+     *   · a lock that keeps no users: [] — the index is always empty, so there
+     *     is nobody to choose and the field is left out;
+     *   · names not read (the lock did not answer): null — the field falls back
+     *     to the plain number it is, so a stored condition still loads whole
+     *     rather than being dropped by a form that cannot show it;
+     *   · otherwise one choice per occupied slot, `person` its name or null.
+     */
+    whoChoices(cluster_cid) {
+        if (!this.supports(cluster_cid)) return [];
+        const names = this._credentialNames.get(cluster_cid);
+        if (!names) return null;
+        return [...names.entries()]
+            .sort(([a], [b]) => a - b)
+            .map(([index, name]) => ({ value: String(index), person: name || null, slot: index }));
+    }
+
+    /**
      * Turn a lock event into the two strings a timeline row is made of.
      *
      * ★ WHO, NOT JUST HOW. A `UserIndex` on the event is the slot whose code was

@@ -1336,6 +1336,8 @@
   "watchedit.choice_presses_plural": "{count} presses",
   "watchedit.choice_presses_more": "More than {count} presses",
   "watchedit.choice_position": "Position {position}",
+  "watchedit.field_who": "Who",
+  "watchedit.hint_who": "Only a code added in this app names a person. A fingerprint, a key, a turn by hand or a code from the lock maker's app may name nobody, and a When on a person never fires on those.",
   "watchedit.hint_every_press": "Fires on every press, including each press of a double. To tell single from double presses, use {event}.",
   "watchedit.from": "From",
   "watchedit.to": "To",

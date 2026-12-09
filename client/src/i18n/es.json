@@ -1337,6 +1337,8 @@
   "watchedit.choice_presses_plural": "{count} pulsaciones",
   "watchedit.choice_presses_more": "Más de {count} pulsaciones",
   "watchedit.choice_position": "Posición {position}",
+  "watchedit.field_who": "Quién",
+  "watchedit.hint_who": "Solo un código añadido en esta app nombra a una persona. Una huella, una llave, un giro a mano o un código de la app del fabricante pueden no nombrar a nadie, y una condición Cuando sobre una persona nunca se activa con ellos.",
   "watchedit.hint_every_press": "Se activa con cada pulsación, incluida cada pulsación de una doble. Para distinguir una pulsación simple de una doble, usa {event}.",
   "watchedit.from": "Desde",
   "watchedit.to": "Hasta",

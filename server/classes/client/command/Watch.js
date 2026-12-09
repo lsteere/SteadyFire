@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 import { CommandError, requireParams, answerFields, _resolveEndpointAttrRows, clusterSupport, _buildWatchAttrs, watchEventField, kitMemberName,
-         unavailableCids, buildUnavailableContext, resolveSourceDisplayValue, _buildWatchEvents,
+         unavailableCids, buildUnavailableContext, resolveSourceDisplayValue, _buildWatchEvents, warmEventFieldChoices,
          replaceMods,
          WATCH_ROUTINE_COUNTS_SQL,
 } from './_shared.js';
@@ -91,6 +91,8 @@ export function watchHandlers(app) {
             // watchEventField the event list uses, so a stored "2" reads back as
             // "2 presses" and a number names the field it compares.
             const eventCidOf = new Map(sourceRows.map(s => [s.source_cid, s.target_cid]));
+            await warmEventFieldChoices(app, [...conditionsOf.keys()]
+                .map(source_cid => splitAttrSuffix(eventCidOf.get(source_cid) ?? '').cid));
             const describe = (source_cid, field_id) => {
                 const { cid, attribute_id: event_id } = splitAttrSuffix(eventCidOf.get(source_cid) ?? '');
                 return watchEventField(app, cid, event_id, field_id);
@@ -622,6 +624,7 @@ export function watchHandlers(app) {
         // other half of one question — "what about this service can be
         // watched" — and a second command would mean a second load path in
         // the editor for the same picker.
+        await warmEventFieldChoices(app, epClusters.map(C => C.cluster_cid));
         return { attrs: rated, events: _buildWatchEvents(app, endpoint_cid, protocol, epClusters) };
     }
 
