@@ -34,9 +34,14 @@ export default function RunPreview({ run, routines, onOpenItem, onExpand, emptyL
     const routineByCid = useMemo(
         () => new Map((routines || []).map(r => [r.routine_cid, r])), [routines]);
 
+    // A tap here is this line's own, never also the row's: the row it hangs
+    // under may open on a tap anywhere (a watch's When), and a routine name
+    // that opened the routine AND the row's drawer would do two things at once.
+    const own = (fn) => fn ? (e) => { e.stopPropagation(); fn(e); } : undefined;
+
     if (!run?.length) {
         return (
-            <div className="row-inline pl-md pointer" onClick={onExpand}>
+            <div className="row-inline pl-md pointer" onClick={own(onExpand)}>
                 <CornerDownRightIcon size={ICON_SIZE_SM} className="shrink-0" />
                 <span className="font-md dim">{emptyLabel}</span>
             </div>
@@ -48,7 +53,7 @@ export default function RunPreview({ run, routines, onOpenItem, onExpand, emptyL
         // already open in front of the user. Without an opener it falls back to
         // expanding the row.
         <div key={a._key ?? `run-${i}`}
-            className="row-inline pl-md pointer" onClick={onOpenItem ? () => onOpenItem(a) : onExpand}>
+            className="row-inline pl-md pointer" onClick={own(onOpenItem ? () => onOpenItem(a) : onExpand)}>
             <CornerDownRightIcon size={ICON_SIZE_SM} className="shrink-0" />
             <ActionIcon size={ICON_SIZE_SM} className="shrink-0" />
             {/* A parked run is dimmed: the collapsed row is the only place it

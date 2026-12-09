@@ -139,13 +139,13 @@ export default function ScheduleDoGrid({
                 const open = expandedKey === row._key;
                 return (
                     <div key={row._key}>
-                        <SwipeRow className="item-row item-row--compact" onDelete={() => deleteRow(row._key)}
+                        <SwipeRow className="item-row item-row--compact pointer" onDelete={() => deleteRow(row._key)}
                             onDisable={isEnabled(row.enabled) ? () => setRowEnabled(row._key, false) : undefined}
                             onEnable={!isEnabled(row.enabled) ? () => setRowEnabled(row._key, true)  : undefined}
-                            open={!isEnabled(row.enabled)}>
+                            open={!isEnabled(row.enabled)}
+                            onClick={() => setExpandedKey(open ? null : row._key)}>
                             <div className="item-header">
-                                <span className="font-md flex-1 pointer"
-                                    onClick={() => setExpandedKey(open ? null : row._key)}>
+                                <span className="font-md flex-1">
                                     <span className="fw-semibold text-accent">{timeSummary(row)}</span>
                                     {daysSummary(row) && <span className="font-sm dim"> · {daysSummary(row)}</span>}
                                 </span>

@@ -1919,21 +1919,25 @@ export default function WatchEditPage({
                             return (
                                 <div key={source._key ?? index}>
                                     <div data-source-row={index} style={{ ...getSourceRowStyle(index), ...(srcBroken ? { background: 'var(--attention-wash)', borderRadius: 'var(--radius-sm)' } : {}) }}>
-                                        <SwipeRow className="item-row"
+                                        {/* The whole row opens the When, not just its
+                                            title. The drag handle and the Run lines
+                                            beneath stop their own clicks. */}
+                                        <SwipeRow className="item-row pointer"
                                             disabled={!!sourceForm}
                                             onDelete={() => deleteSource(source._key)}
                                             onDisable={isEnabled(source.enabled) ? () => setSourceEnabled(index, false) : undefined}
                                             onEnable={!isEnabled(source.enabled) ? () => setSourceEnabled(index, true)  : undefined}
-                                            open={!isEnabled(source.enabled)}>
+                                            open={!isEnabled(source.enabled)}
+                                            onClick={() => {
+                                                if (isEditing) { cancelSourceForm(); }
+                                                else if (!sourceForm) { setClosingSourceIndex(null); openEditSourceForm(index); }
+                                            }}>
                                             <div className="item-header">
-                                                <span className="font-md row-inline gap-sm flex-1 pointer"
-                                                    onClick={() => {
-                                                        if (isEditing) { cancelSourceForm(); }
-                                                        else if (!sourceForm) { setClosingSourceIndex(null); openEditSourceForm(index); }
-                                                    }}>{index + 1}: {sourceIcon(source)}{sourceSummary(source)}{source.target_type === 'band' && source.recurring_interval_minutes ? ` ${t('watchedit.reminds_badge', { min: source.recurring_interval_minutes })}` : ''}</span>
+                                                <span className="font-md row-inline gap-sm flex-1">{index + 1}: {sourceIcon(source)}{sourceSummary(source)}{source.target_type === 'band' && source.recurring_interval_minutes ? ` ${t('watchedit.reminds_badge', { min: source.recurring_interval_minutes })}` : ''}</span>
                                                 <div className="row-actions">
                                                     {editSources.length > 1 && !sourceForm && (
                                                         <span className="btn btn-icon drag-handle" title={t('common.drag_reorder')}
+                                                            onClick={e => e.stopPropagation()}
                                                             onPointerDown={e => onSourceDragDown(e, index)}
                                                             onPointerMove={onSourceDragMove}
                                                             onPointerUp={onSourceDragUp}

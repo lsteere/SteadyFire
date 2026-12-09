@@ -2071,13 +2071,14 @@ export default function RoutineEditPage({
                 <div className="pl-md">
                     {conditions.length === 0 && <p className="detail-empty">{t('routineedit.if_no_tests')}</p>}
                     {conditions.map((c, i) => (
-                        <SwipeRow key={`test-${i}`} className="item-row item-row--compact" undo={false}
-                                  onDelete={() => updateDraft('conditions', conditions.filter((_, j) => j !== i))}>
+                        // Tap anywhere on the row to change it: the walk for this
+                        // test's own kind, its choices marked. A different kind is
+                        // a new test.
+                        <SwipeRow key={`test-${i}`} className="item-row item-row--compact pointer" undo={false}
+                                  onDelete={() => updateDraft('conditions', conditions.filter((_, j) => j !== i))}
+                                  onClick={() => { setEditingTest({ index: i, test: c }); setTestDraft(c); setTestSheet(c.test_kind); }}>
                             <div className="item-header">
-                                {/* Tap to change: the walk for this test's own kind,
-                                    its choices marked. A different kind is a new test. */}
-                                <span className="font-md flex-1 pointer"
-                                      onClick={() => { setEditingTest({ index: i, test: c }); setTestDraft(c); setTestSheet(c.test_kind); }}>
+                                <span className="font-md flex-1">
                                     {conditionSentence(c, { groups, modes, labelFor: fromCid, devices }, t)}
                                 </span>
                             </div>
@@ -2748,8 +2749,16 @@ export default function RoutineEditPage({
                                                 {/* --compact: the list's own gap already separates
                                                     steps, and the full row padding on top of it left
                                                     a lake between them. */}
-                                                <SwipeRow className={`item-row item-row--compact${action.is_dangling ? ` ${styles.actionBroken}` : ''}`}
+                                                {/* The whole row opens the step, not just its
+                                                    title — the summary beneath is what people
+                                                    read and reach for. The controls in it stop
+                                                    their own clicks. */}
+                                                <SwipeRow className={`item-row item-row--compact${isShape ? '' : ' pointer'}${action.is_dangling ? ` ${styles.actionBroken}` : ''}`}
                                                     disabled={!!actionForm}
+                                                    onClick={isShape ? undefined : () => {
+                                                        if (isEditing) { setClosingActionIndex(index); }
+                                                        else if (!actionForm) { setClosingActionIndex(null); openEditActionForm(index); }
+                                                    }}
                                                     onDelete={Slide.canDelete ? () => deleteAction(target._key) : undefined}
                                                     onDisable={!Slide.open ? () => setActionEnabled(Slide.target, false) : undefined}
                                                     onEnable={Slide.open ? () => setActionEnabled(Slide.target, true) : undefined}
@@ -2757,12 +2766,7 @@ export default function RoutineEditPage({
                                                     onSlide={st => reportSlide(target._key, action._key, st)}
                                                     follow={blockFollow(editActions, slides, slideGroups, index)}>
                                                     <div className="item-header">
-                                                        <span className={`font-md flex-1${isShape ? '' : ' pointer'}`}
-                                                            onClick={() => {
-                                                                if (isShape) return;
-                                                                if (isEditing) { setClosingActionIndex(index); }
-                                                                else if (!actionForm) { setClosingActionIndex(null); openEditActionForm(index); }
-                                                            }}>
+                                                        <span className="font-md flex-1">
                                                             {action.execution_order}: {(ACTION_TYPE_LABEL_KEYS[action.action_type] ? t(ACTION_TYPE_LABEL_KEYS[action.action_type]) : action.action_type).toUpperCase()}
                                                         </span>
                                                         <div className="row-actions">
@@ -2770,14 +2774,15 @@ export default function RoutineEditPage({
                                                                 just above the Else or the End. */}
                                                             {!actionForm && (opensBlock(action) || action.action_type === BLOCK.ELSE) && (
                                                                 <button className="btn btn-icon btn-icon--small" title={t('routineedit.add_in_block')}
-                                                                        onClick={() => {
+                                                                        onClick={e => {
+                                                                            e.stopPropagation();
                                                                             const Jump = blockJumps.get(index);
                                                                             openAddActionForm(action.action_type === BLOCK.IF ? (Jump?.else_at ?? Jump?.end_at) : Jump?.end_at);
                                                                         }}>
                                                                     <AddIcon />
                                                                 </button>
                                                             )}
-                                                            {editActions.length > 1 && !actionForm && <span className="btn btn-icon drag-handle" title={t('common.drag_reorder')} onPointerDown={e => onActionDragDown(e, index)} onPointerMove={onActionDragMove} onPointerUp={onActionDragUp} onPointerCancel={onActionDragCancel}><DragIcon /></span>}
+                                                            {editActions.length > 1 && !actionForm && <span className="btn btn-icon drag-handle" title={t('common.drag_reorder')} onClick={e => e.stopPropagation()} onPointerDown={e => onActionDragDown(e, index)} onPointerMove={onActionDragMove} onPointerUp={onActionDragUp} onPointerCancel={onActionDragCancel}><DragIcon /></span>}
                                                         </div>
                                                     </div>
                                                     <div className="pl-xs">

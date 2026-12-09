@@ -188,11 +188,11 @@ export default function SpecialDatesSection({ sets, enabled, onEnabledChange, cu
                     const isEditing = form?.mode === 'edit' && form.key === key;
                     return (
                         <div key={key}>
-                            <SwipeRow className="item-row item-row--compact" disabled={!!form}
-                                onDelete={() => removeCustom(key)}>
+                            <SwipeRow className="item-row item-row--compact pointer" disabled={!!form}
+                                onDelete={() => removeCustom(key)}
+                                onClick={() => isEditing ? cancelForm() : openEdit(c)}>
                                 <div className="item-header">
-                                    <span className="font-md flex-1 pointer"
-                                        onClick={() => isEditing ? cancelForm() : openEdit(c)}>
+                                    <span className="font-md flex-1">
                                         {c.name} <span className="dim">— {dateLabel(c)}</span>
                                     </span>
                                 </div>

@@ -433,14 +433,14 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
                             const isOpen = openGroup === i;
                             return (
                                 <div key={g._key}>
-                                    <SwipeRow className="item-row item-row--compact" disabled={isOpen}
+                                    <SwipeRow className="item-row item-row--compact pointer" disabled={isOpen}
                                         onDelete={() => { setGroupsBackup(null); setOpenGroup(null); setGroups(prev => prev.filter(x => x._key !== g._key)); }}
                                         onDisable={isEnabled(g.enabled) ? () => setGroup(i, { enabled: 0 }) : undefined}
                                         onEnable={!isEnabled(g.enabled) ? () => setGroup(i, { enabled: 1 }) : undefined}
-                                        open={!isEnabled(g.enabled)}>
+                                        open={!isEnabled(g.enabled)}
+                                        onClick={() => isOpen ? closeGroup(true) : openGroupEditor(i)}>
                                         <div className="item-header">
-                                            <span className="font-md flex-1 pointer"
-                                                onClick={() => isOpen ? closeGroup(true) : openGroupEditor(i)}>{groupSummary(g, settings, t)}</span>
+                                            <span className="font-md flex-1">{groupSummary(g, settings, t)}</span>
                                         </div>
                                     </SwipeRow>
                                     <div className={`drawer--inline${isOpen ? ' open' : ''}`}>
@@ -492,14 +492,14 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
                             const isOpen = openSpecial === i;
                             return (
                                 <div key={s._key}>
-                                    <SwipeRow className="item-row item-row--compact" disabled={isOpen}
+                                    <SwipeRow className="item-row item-row--compact pointer" disabled={isOpen}
                                         onDelete={() => { setSpecialsBackup(null); setOpenSpecial(null); setSpecials(prev => prev.filter(x => x._key !== s._key)); }}
                                         onDisable={isEnabled(s.enabled) ? () => setSpecial(i, { enabled: 0 }) : undefined}
                                         onEnable={!isEnabled(s.enabled) ? () => setSpecial(i, { enabled: 1 }) : undefined}
-                                        open={!isEnabled(s.enabled)}>
+                                        open={!isEnabled(s.enabled)}
+                                        onClick={() => isOpen ? closeSpecial(true) : openSpecialEditor(i)}>
                                         <div className="item-header">
-                                            <span className="font-md flex-1 pointer"
-                                                onClick={() => isOpen ? closeSpecial(true) : openSpecialEditor(i)}>
+                                            <span className="font-md flex-1">
                                                 {specialLabel(s.recurrence, t)} · {framesLabel(s.frames, settings, t)}
                                             </span>
                                         </div>
