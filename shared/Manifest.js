@@ -22,9 +22,17 @@
 // shown to anyone who can open the sign-in page — including, through the
 // relay, anyone who reads a server's address in the Certificate Transparency
 // logs. The card says so; a family name here would undo D16's random names.
+//
+// ★ Read back by ANOTHER server, too (manifestServerName): the Thread card
+// names a border router by the server it runs on, asked of the address that
+// announced it. The builder and that reader are kept side by side here so a
+// change to one is seen beside the other.
 // ============================================================================
 
 import { NAME as BRAND } from './Brand.js';
+
+// Where every server serves it.
+export const MANIFEST_PATH = '/manifest.webmanifest';
 
 export const THEME_COLOR      = '#1e1e1e';    // --surface (palette gray-900)
 export const BACKGROUND_COLOR = '#121212';    // --bg (palette gray-950): the launch splash
@@ -89,4 +97,19 @@ export function webManifest(server_name) {
             { src: '/icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
     };
+}
+
+/**
+ * The server name another server's manifest carries, or null: null for a
+ * server with no name set (its manifest names only the brand), and for
+ * anything that is not one of ours. Display only, and only what that server
+ * says of itself.
+ *
+ * @param {*} Manifest_ - the parsed manifest
+ * @returns {string|null}
+ */
+export function manifestServerName(Manifest_) {
+    const named = serverName(Manifest_?.short_name);
+    if (!named || named === BRAND || Manifest_.name !== `${named} · ${BRAND}`) return null;
+    return isValidServerName(named) ? named : null;
 }

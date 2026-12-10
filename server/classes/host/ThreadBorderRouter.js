@@ -74,9 +74,61 @@ import { browse, txtText } from './Mdns.js';
 import { OTBR_DEFAULTS, RADIO_BAUD_DEFAULT, RADIO_SERVICE_DEFAULT, RADIO_KEY_DEFAULT, findRadioUrl, parseRadioUrl, radioLabel, radioStatusFile,
          readRadioOptions, radioOptions, neighbourMacs } from './ThreadRadio.js';
 import { setupCommand } from './_setupCommand.js';
+import { MANIFEST_PATH, manifestServerName } from '../../../shared/Manifest.js';
 
 // The OTBR build default. The REST server binds loopback only, so this is the
 // address on every install that runs one; config.matter.otbr_url overrides it.
+// A USB radio's own name and serial, as it reports them over USB: sysfs keeps
+// them on the USB device, the first directory above the tty's that has an
+// idVendor. The name is the product, with the maker in front unless the
+// product already starts with it ("SONOFF Dongle Lite MG21"). Any Linux, any
+// maker: nothing here knows a model.
+//
+// ★ The by-id link stays what is STORED and chosen (it survives a replug, D1);
+// this is only what a person reads. Unreadable (unplugged, no sysfs, a device
+// that reports no product) → the link's own name, as before.
+function _usbIdentity(link) {
+    const Fallback = { name: link.split('/').pop(), serial: null };
+    try {
+        const tty = fs.realpathSync(link).split('/').pop();
+        let dir = fs.realpathSync(`/sys/class/tty/${tty}/device`);
+        while (dir.length > 1 && !fs.existsSync(`${dir}/idVendor`)) dir = dir.slice(0, dir.lastIndexOf('/'));
+        const read = file => {
+            try { return fs.readFileSync(`${dir}/${file}`, 'utf8').trim() || null; }
+            catch { return null; }
+        };
+        const product = read('product');
+        if (!product) return Fallback;
+        const maker = read('manufacturer');
+        const name = maker && !product.toLowerCase().startsWith(maker.toLowerCase()) ? `${maker} ${product}` : product;
+        return { name, serial: read('serial') };
+    } catch {
+        return Fallback;
+    }
+}
+
+// The server name one address's manifest carries, or null (see serverNames).
+async function _askServerName(address, port) {
+    try {
+        const res = await fetch(`http://${address}:${port}${MANIFEST_PATH}`,
+            { redirect: 'error', signal: AbortSignal.timeout(_PEER_NAME_TIMEOUT_MS) });
+        if (!res.ok) return null;
+        const text = await res.text();
+        return text.length > _PEER_NAME_MAX_BYTES ? null : manifestServerName(JSON.parse(text));
+    } catch {
+        return null;
+    }
+}
+
+// Naming a border router by the server it runs on (serverNames): how long one
+// address is asked, how long an answer is kept, and the most of a reply read.
+const _PEER_NAME_TIMEOUT_MS = 1500;
+const _PEER_NAME_KEEP_MS    = 5 * 60_000;
+const _PEER_NAME_MAX_BYTES  = 8192;
+// Only these are ever asked: an address that announced a border router on this
+// LAN, so a private or link-local IPv4 one.
+const _PRIVATE_IPV4 = /^(10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)\d{1,3}\.\d{1,3}(\.\d{1,3})?$/;
+
 const _DEFAULT_URL = 'http://127.0.0.1:8081';
 
 const _JSON_API = 'application/vnd.api+json';
@@ -186,6 +238,8 @@ export class ThreadBorderRouter {
     constructor(app, config = {}) {
         this.App  = app;
         this._url = config.url || _DEFAULT_URL;
+        // address -> { name, at }: serverNames' answers, misses included.
+        this._PEER_NAMES = new Map();
     }
 
     /**
@@ -207,6 +261,7 @@ export class ThreadBorderRouter {
         } catch (err) {
             return { kind: 'unreadable', detail: err.message };
         }
+        if (Radio.kind === 'usb') return { ...Radio, ..._usbIdentity(Radio.path) };
         if (Radio.kind !== 'network') return Radio;
 
         const Out = { ...Radio, label: radioLabel(Radio) };
@@ -221,7 +276,7 @@ export class ThreadBorderRouter {
     }
 
     /**
-     * The radios a person can choose (D5): { usb: [{ path, name }], network:
+     * The radios a person can choose (D5): { usb: [{ path, name, serial }], network:
      * [{ service, serial, name, address, port, mac }] }. USB is every serial
      * device in /dev/serial/by-id (a Zigbee stick too: nothing is asked until
      * one is picked). Network is every instance announced under the given
@@ -234,7 +289,7 @@ export class ThreadBorderRouter {
     async listRadios(Services_) {
         const dir = '/dev/serial/by-id';
         let usb = [];
-        try { usb = fs.readdirSync(dir).sort().map(name => ({ path: `${dir}/${name}`, name })); }
+        try { usb = fs.readdirSync(dir).sort().map(link => ({ path: `${dir}/${link}`, ..._usbIdentity(`${dir}/${link}`) })); }
         catch { /* no USB serial devices */ }
 
         const Heard__ = await Promise.all(Services_.map(S =>
@@ -529,6 +584,40 @@ export class ThreadBorderRouter {
             address,
             Omr:        _readOmr(Txt.omr),
         }));
+    }
+
+    /**
+     * The server name of each address that is another of our servers with a
+     * name set: Map address -> name. A border router announces only a generic
+     * name ("OpenThread BorderRouter #D798", and a host name made from its
+     * radio's address), so the Thread card names one by the server it runs
+     * on, read from the web app manifest that server serves to anyone, on
+     * this server's own web port. Anything else (an Apple or Google border
+     * router, a server with no name, one on another port or on HTTPS, no
+     * answer) is simply absent, and the card shows the address.
+     *
+     * ★ For the Thread card only — never inside browseBorderRouters, which
+     * HealthMonitor runs every 30 seconds. Answers kept _PEER_NAME_KEEP_MS,
+     * misses too, so a card opened twice does not ask twice. Display only: the
+     * name is what that server says of itself.
+     *
+     * @param {string[]} addresses
+     * @returns {Promise<Map<string, string>>}
+     */
+    async serverNames(addresses) {
+        const port = this.App?.config?.pwaPort;
+        const NAMES = new Map();
+        if (!port) return NAMES;
+        const now = Date.now();
+        await Promise.all([...new Set(addresses)].filter(a => _PRIVATE_IPV4.test(a)).map(async address => {
+            let Kept = this._PEER_NAMES.get(address);
+            if (!Kept || now - Kept.at > _PEER_NAME_KEEP_MS) {
+                Kept = { name: await _askServerName(address, port), at: now };
+                this._PEER_NAMES.set(address, Kept);
+            }
+            if (Kept.name) NAMES.set(address, Kept.name);
+        }));
+        return NAMES;
     }
 
     /**

@@ -37,9 +37,7 @@ import path                from 'path';
 import { WebSocketServer } from 'ws';
 import { log }             from '../../../shared/Utils.js';
 import { SocketHub }       from './SocketHub.js';
-import { webManifest }     from '../../../shared/Manifest.js';
-
-const _MANIFEST_PATH = '/manifest.webmanifest';
+import { webManifest, MANIFEST_PATH } from '../../../shared/Manifest.js';
 
 // What a visitor through the tunnel gets before its socket is the app's own (a
 // WebSocket): this long for its first whole request, and this long in all. The
@@ -252,7 +250,7 @@ export class PwaServer extends SocketHub {
 
         // The manifest names THIS server (shared/Manifest.js), so it is built
         // from config on every request rather than read from the build.
-        if (pathname === _MANIFEST_PATH) {
+        if (pathname === MANIFEST_PATH) {
             res.writeHead(200, {
                 'Content-Type':  MIME_TYPES['.webmanifest'],
                 'Cache-Control': 'no-cache',

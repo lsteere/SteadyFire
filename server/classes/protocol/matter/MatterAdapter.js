@@ -1490,7 +1490,9 @@ export class MatterAdapter extends ProtocolAdapter {
      *   border_router_error  why there is none to read, or null
      *   needs_border_router  [{ node_cid }] our devices it cannot leave behind
      *   networks       [{ network_id, network, selected, own, border_routers:
-     *                    [{ name, address, here }] }] — selected first, then ours
+     *                    [{ name, address, here, server }] }] — selected first,
+     *                   then ours; `server` the name of the server of ours it
+     *                   runs on, when that server has one (serverNames)
      *   elsewhere       [{ node_cid, network_id, network }] our devices not on the
      *                   selected network
      *   can_start_network  our own border router answers and runs no network
@@ -1530,9 +1532,11 @@ export class MatterAdapter extends ProtocolAdapter {
         if (Selected)    entry(Selected.network_id, Selected.network);
         if (Own.Network) entry(Own.Network.network_id, Own.Network.network);
         const Heard_ = await this._BorderRouter.browseBorderRouters();
+        const here = BR => here_id != null && BR.id === here_id;
+        const SERVERS = await this._BorderRouter.serverNames(Heard_.filter(BR => !here(BR)).map(BR => BR.address));
         for (const BR of Heard_) {
             entry(BR.network_id, BR.network).border_routers.push({
-                name: BR.name, address: BR.address, here: here_id != null && BR.id === here_id,
+                name: BR.name, address: BR.address, here: here(BR), server: SERVERS.get(BR.address) ?? null,
             });
         }
 

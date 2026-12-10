@@ -4,15 +4,30 @@
 // ============================================================================
 // cardThreadNetwork.jsx — which Thread network this server uses
 // ============================================================================
-// Every Thread network heard in the house, its border routers under it, and
-// which one is this server's: the one new devices are paired onto, and the one
-// its own border router runs. A NETWORK is chosen, not a router — several
-// routers can run one network, and that is the redundancy Thread is built on.
+// Three questions, in this order, each its own section (user, 2026-12-09):
 //
-//   Join this network  our own border router's: one tap. Another network's:
-//                      paste its credentials, copied from the app that runs
-//                      that border router (Apple, Google and Amazon do not
-//                      share theirs). Only records the choice; nothing moves.
+//   1. Which network do new devices join? Every Thread network heard, with the
+//      border routers that serve it beside it; one is Selected.
+//   2. Which of this server's devices are on another network? Move them.
+//   3. Is this server a border router itself? Optional, and said so: Thread
+//      devices reach this server through ANY border router on its network, by
+//      the route that border router advertises on the LAN. One sentence says
+//      what it is doing and on which radio; its actions follow.
+//
+// A NETWORK is chosen, not a router: several routers can run one network, and
+// that is the redundancy Thread is built on. "Select" only says where new
+// devices go; the server joins nothing, which is why it is not "Join".
+//
+// A border router announces only a generic name ("OpenThread BorderRouter"),
+// so the list shows "this server", another of our servers by its own name (the
+// server asks it: ThreadBorderRouter.serverNames), or an address. A device
+// whose network no border router answers for CANNOT be reached, and its row
+// says so: "still works" is said only when it is true of every device listed.
+//
+//   Select             our own border router's network: one tap. Another
+//                      network's: paste its credentials, copied from the app
+//                      that runs that border router (Apple, Google and Amazon
+//                      do not share theirs). Only records the choice.
 //   Left behind        our devices on another network, each with Move.
 //   Move all           those devices, one at a time, end devices first, by
 //                      the server; the card follows its progress and can stop
@@ -23,16 +38,19 @@
 //   Start              our own border router, running no network (as
 //                      setup-otbr.sh leaves it), starts one with a new key.
 //                      Not offered on a radio already on a network. Does not
-//                      choose it: Join this network is the next tap.
+//                      select it: Select is the next tap.
 //   Install            no border router installed here: the server installs
 //                      one (App.BorderRouterInstall, ~30 minutes on a Pi 3),
 //                      and the card follows its stages and ninja's count.
 //                      The line to run from a shell stays beside it.
-//   Radio              which radio our own border router drives: USB, or one
+//   Change radio       which radio our own border router drives: USB, or one
 //                      on the network (found, or typed by address), or none —
 //                      this server then uses another border router. Changed
 //                      through the server's root chooser, which asks the radio
-//                      first and restarts the border router (RadioRow, below).
+//                      first and restarts the border router (BorderRouterRow).
+//                      A network radio is "on your network", never "Wi-Fi":
+//                      it does not announce which link it uses, and the same
+//                      dongle may be cabled.
 //
 // Every control here is an ACTION (Save rules, rule 6): it happens at once,
 // after a confirm, and is never part of the page's draft.
@@ -225,10 +243,40 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
     const Radio = state?.border_router ?? null;
     const radio_behind = !!Radio && !!Selected && Radio.network_id !== Selected.network_id;
     const Needed_By_   = state?.needs_border_router ?? [];
-    // The other border routers heard on our border router's network: what this
-    // server's Thread devices would reach it through with radio None.
-    const others = (state?.networks.find(N => N.own)?.border_routers ?? [])
-        .filter(BR => !BR.here).map(BR => BR.name ? `${BR.name} (${BR.address})` : BR.address);
+    const switched_off = state?.radio?.kind === 'none';
+    // A border router by the server it runs on: this one, another of ours by
+    // its server name, else its address (its own announced name is generic).
+    const routerLabel = BR => BR.here ? t('thread.this_server') : BR.server ?? BR.address;
+    const routersElsewhere = N => (N?.border_routers ?? []).filter(BR => !BR.here).map(routerLabel);
+    // What this server's Thread devices would reach it through with radio None
+    // (the others on our border router's network), and do reach it through
+    // while it is off (the others on the selected network).
+    const others     = routersElsewhere(state?.networks.find(N => N.own));
+    const off_others = routersElsewhere(state?.networks.find(N => N.selected));
+
+    const networkName = network_id => {
+        const N = state?.networks.find(M => M.network_id === network_id);
+        return N?.network ?? network_id;
+    };
+    const answered = network_id =>
+        (state?.networks.find(N => N.network_id === network_id)?.border_routers.length ?? 0) > 0;
+    const all_answered = (state?.elsewhere ?? []).every(D => answered(D.network_id));
+
+    // The sentence that says what this server's border router is doing.
+    let lead = null;
+    if (state && !state.setup_command) {
+        lead = switched_off
+                ? (off_others.length > 0 ? t('thread.br_off', { routers: off_others.join(', ') }) : t('thread.br_off_alone'))
+             : radio_behind
+                ? t('thread.br_behind', { from: Radio.network ?? Radio.network_id, network: target })
+             : Radio
+                ? t('thread.br_acting', { network: Radio.network ?? Radio.network_id })
+             : state.can_start_network
+                ? t('thread.br_no_network')
+                : t('thread.br_not_answering');
+    }
+
+    const button = 'btn btn-secondary font-md py-xs px-md';
 
     return (
         <div ref={cardRef} className={className}>
@@ -237,39 +285,41 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
             {loading && !state && <div className="drawer-item font-md dim">{t('common.loading')}</div>}
             {error && <div className="drawer-item"><SectionError msg={error} /></div>}
 
-            {state?.radio && (
-                <RadioRow send={send} protocol={protocol} InUse={state.radio}
-                          Needed_By_={Needed_By_} Others_={others}
-                          showToast={showToast} onChanged={load} />
-            )}
+            <div className="drawer-item font-md">{t('thread.intro')}</div>
 
+            {/* ── 1. Which network new devices join ─────────────────────── */}
             {state && state.networks.length === 0 && (
                 <div className="drawer-item font-md dim">{t('thread.none_heard')}</div>
             )}
 
+            {state?.networks.length > 0 && (
+                <div className="drawer-item">
+                    <span className="font-sm dim grow">{t('thread.networks_header')}</span>
+                    <span className="font-sm dim text-right">{t('thread.border_routers_header')}</span>
+                </div>
+            )}
+
             {state?.networks.map(N => (
                 <div key={N.network_id} className="drawer-item drawer-item--stack">
-                    <div className="row items-center gap-md w-full">
-                        <span className="font-md grow">
-                            <strong>{N.network ?? N.network_id}</strong>
-                            {N.selected && <span className="dim"> · {t('thread.in_use')}</span>}
+                    <div className="row gap-md w-full">
+                        <div className="col items-start gap-sm grow">
+                            <strong className="font-md">{N.network ?? N.network_id}</strong>
+                            {N.selected
+                                ? <span className="font-sm">{t('thread.selected')}</span>
+                                : (
+                                    // Its own content-width column: .btn centres itself
+                                    // (align-self), and this column spans the row.
+                                    <div className="col items-start">
+                                        <button className={button} onClick={() => pickNetwork(N)}>{t('thread.select')}</button>
+                                    </div>
+                                )}
+                        </div>
+                        <span className="font-sm dim text-right min-w-0">
+                            {N.border_routers.length === 0
+                                ? t('thread.no_router_heard')
+                                : [...new Set(N.border_routers.map(routerLabel))].join(', ')}
                         </span>
-                        {!N.selected && (
-                            <button className="btn btn-secondary font-md py-xs px-md shrink-0"
-                                    onClick={() => pickNetwork(N)}>
-                                {t('thread.join')}
-                            </button>
-                        )}
                     </div>
-                    {N.border_routers.length === 0 && (
-                        <span className="font-sm dim">{t('thread.no_router_heard')}</span>
-                    )}
-                    {N.border_routers.map(BR => (
-                        <span key={`${BR.address}-${BR.name}`} className="font-sm dim">
-                            {[BR.name, BR.address].filter(Boolean).join(' · ')}
-                            {BR.here && ` · ${t('thread.this_server')}`}
-                        </span>
-                    ))}
                     {pasting === N.network_id && (
                         <div className="col gap-sm w-full">
                             <input type="text" className="mono" autoFocus value={pasted}
@@ -282,7 +332,7 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
                                 <button className="btn btn-primary font-md py-xs px-md"
                                         disabled={!pasted.trim()}
                                         onClick={() => setChoice({ params: { credentials: pasted.trim() }, network: N.network ?? N.network_id, own: false })}>
-                                    {t('thread.join')}
+                                    {t('thread.select')}
                                 </button>
                             </div>
                         </div>
@@ -290,134 +340,146 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
                 </div>
             ))}
 
-            {state && !state.border_router && !state.can_start_network && (
-                <div className="drawer-item font-md dim">
-                    {t(Selected ? 'thread.no_border_router' : 'thread.no_border_router_none_chosen')}
-                </div>
+            {state?.networks.length > 0 && (
+                <div className="drawer-item font-sm dim">{t(Selected ? 'thread.selected_hint' : 'thread.none_selected')}</div>
             )}
 
-            {install_running && (
-                <div className="drawer-item drawer-item--stack">
-                    <span className="font-md">{t('thread.install_running')}</span>
-                    <span className="font-sm dim w-full">{installProgress(Install, t)}</span>
-                </div>
-            )}
-
-            {state?.setup_command && !install_running && (
-                <div className="drawer-item drawer-item--stack">
-                    {Install?.can_install && (<>
-                        <span className="font-md">{t('thread.install_note')}</span>
-                        <div className="col items-start">
-                            <button className="btn btn-secondary font-md py-xs px-md"
-                                    disabled={installing === 'busy'} onClick={() => setInstalling('asking')}>
-                                {t('thread.install_button')}
-                            </button>
-                        </div>
-                    </>)}
-                    {Install?.last && !Install.last.ok && (
-                        <span className="font-sm w-full">{t('thread.install_failed', { message: Install.last.message ?? '' })}</span>
-                    )}
-                    <CommandFixBox quiet msg={t(Install?.can_install ? 'thread.setup_hint_shell' : 'thread.setup_hint')}
-                                   commands={[state.setup_command]} />
-                </div>
-            )}
-
-            {state?.can_start_network && (
-                <div className="drawer-item drawer-item--stack">
-                    <span className="font-md">{t('thread.start_note')}</span>
-                    <input type="text" value={newName} maxLength={16}
-                           placeholder={t('thread.start_name_placeholder')}
-                           onChange={e => setNewName(e.target.value)} />
-                    <span className="font-sm dim">{t('thread.start_name_hint')}</span>
-                    <div className="col items-start">
-                        <button className="btn btn-secondary font-md py-xs px-md"
-                                disabled={starting === 'busy'} onClick={() => setStarting('asking')}>
-                            {t('thread.start_button')}
-                        </button>
-                    </div>
-                </div>
-            )}
-
-            {state?.border_router && (
-                <div className="drawer-item drawer-item--stack">
-                    <div className="col items-start">
-                        <button className="btn btn-secondary font-md py-xs px-md" onClick={copyCredentials}>
-                            {t('thread.copy')}
-                        </button>
-                    </div>
-                    <span className="font-sm dim">{t('thread.copy_hint')}</span>
-                    {copied && <input type="text" className="mono" readOnly value={copied}
-                                      onFocus={e => e.target.select()} autoFocus />}
-                </div>
-            )}
-
+            {/* ── 2. This server's devices on another network ─────────── */}
             {state?.elsewhere.length > 0 && (
-                <div className="drawer-item drawer-item--stack">
-                    <span className="dim font-sm">{t('thread.elsewhere_title', { count: state.elsewhere.length })}</span>
-                    {state.elsewhere.length > 1 && !running && (
-                        <div className="col items-start">
-                            <button className="btn btn-secondary font-md py-xs px-md"
+                <div className="separator-line">
+                    <div className="drawer-item">
+                        <strong className="font-md grow">
+                            {t('thread.elsewhere_title', { network: target, count: state.elsewhere.length })}
+                        </strong>
+                        {state.elsewhere.length > 1 && !running && (
+                            <button className={`${button} shrink-0`}
                                     disabled={moveAll === 'busy'} onClick={() => setMoveAll('asking')}>
                                 {t('thread.move_all')}
                             </button>
-                        </div>
-                    )}
+                        )}
+                    </div>
                     {running && (
-                        <div className="row items-center gap-md w-full">
-                            <span className="font-md grow">
-                                {moveAllProgress(Job, t)}
-                            </span>
-                            <button className="btn btn-secondary font-md py-xs px-md shrink-0"
-                                    disabled={Job.stopping} onClick={stopMoveAll}>
+                        <div className="drawer-item">
+                            <span className="font-md grow">{moveAllProgress(Job, t)}</span>
+                            <button className={`${button} shrink-0`} disabled={Job.stopping} onClick={stopMoveAll}>
                                 {t('thread.move_all_stop')}
                             </button>
                         </div>
                     )}
-                    {Job && !running && Job.failed && (
-                        <span className="font-sm w-full">{t('thread.move_all_failed', { name: Job.failed.name, message: Job.failed.message })}</span>
-                    )}
-                    {Job && !running && Job.stopped && (
-                        <span className="font-sm w-full">{t('thread.move_all_stopped', { done: Job.done, total: Job.total })}</span>
-                    )}
-                    {Job && !running && Job.skipped_names?.length > 0 && (
-                        <span className="font-sm dim w-full">{t('thread.move_all_skipped', { names: Job.skipped_names.join(', ') })}</span>
+                    {Job && !running && (Job.failed || Job.stopped || Job.skipped_names?.length > 0) && (
+                        <div className="drawer-item drawer-item--stack">
+                            {Job.failed && (
+                                <span className="font-sm w-full">{t('thread.move_all_failed', { name: Job.failed.name, message: Job.failed.message })}</span>
+                            )}
+                            {Job.stopped && (
+                                <span className="font-sm w-full">{t('thread.move_all_stopped', { done: Job.done, total: Job.total })}</span>
+                            )}
+                            {Job.skipped_names?.length > 0 && (
+                                <span className="font-sm dim w-full">{t('thread.move_all_skipped', { names: Job.skipped_names.join(', ') })}</span>
+                            )}
+                        </div>
                     )}
                     {state.elsewhere.map(D => (
-                        <div key={D.node_cid} className="row items-center gap-md w-full">
-                            <span className="font-md grow">
-                                {D.name}<span className="dim"> · {D.network ?? D.network_id}</span>
-                            </span>
-                            {!running && (
-                                <MoveNetworkButton send={send} node_cid={D.node_cid} name={D.name} target={target}
-                                                   moving={D.moving} showToast={showToast} onMoved={load} />
+                        <div key={D.node_cid} className="drawer-item drawer-item--stack">
+                            <div className="row items-center gap-md w-full">
+                                <span className="font-md grow">
+                                    {D.name}<span className="dim"> · {D.network ?? networkName(D.network_id)}</span>
+                                </span>
+                                {!running && (
+                                    <MoveNetworkButton send={send} node_cid={D.node_cid} name={D.name} target={target}
+                                                       moving={D.moving} showToast={showToast} onMoved={load} />
+                                )}
+                            </div>
+                            {!answered(D.network_id) && (
+                                <span className="font-sm w-full">
+                                    {t('thread.elsewhere_no_router', { network: D.network ?? networkName(D.network_id) })}
+                                </span>
                             )}
                         </div>
                     ))}
+                    {all_answered && <div className="drawer-item font-sm dim">{t('thread.elsewhere_ok')}</div>}
                 </div>
             )}
 
-            {radio_behind && (
-                <div className="drawer-item drawer-item--stack">
-                    <span className="font-md">{t('thread.switch_note', { from: Radio.network ?? Radio.network_id, network: target })}</span>
-                    {Needed_By_.length > 0 && (
-                        <span className="font-sm dim">{t('thread.switch_waiting', { names: Needed_By_.map(D => D.name).join(', ') })}</span>
+            {/* ── 3. This server's own border router ───────────────────── */}
+            {state && (
+                <div className="separator-line">
+                    <div className="drawer-item"><strong className="font-md">{t('thread.br_title')}</strong></div>
+
+                    {state.setup_command && (install_running ? (
+                        <div className="drawer-item drawer-item--stack">
+                            <span className="font-md">{t('thread.install_running')}</span>
+                            <span className="font-sm dim w-full">{installProgress(Install, t)}</span>
+                        </div>
+                    ) : (
+                        <div className="drawer-item drawer-item--stack">
+                            <span className="font-md w-full">{t('thread.br_none')}</span>
+                            {Install?.can_install && (
+                                <div className="col items-start">
+                                    <button className={button} disabled={installing === 'busy'}
+                                            onClick={() => setInstalling('asking')}>
+                                        {t('thread.install_button')}
+                                    </button>
+                                </div>
+                            )}
+                            {Install?.last && !Install.last.ok && (
+                                <span className="font-sm w-full">{t('thread.install_failed', { message: Install.last.message ?? '' })}</span>
+                            )}
+                            <CommandFixBox quiet msg={t(Install?.can_install ? 'thread.setup_hint_shell' : 'thread.setup_hint')}
+                                           commands={[state.setup_command]} />
+                        </div>
+                    ))}
+
+                    {lead && (
+                        <BorderRouterRow send={send} protocol={protocol} lead={lead} InUse={state.radio}
+                                         Needed_By_={Needed_By_} Others_={others}
+                                         showToast={showToast} onChanged={load}>
+                            {radio_behind && (<>
+                                <span className="font-md w-full">{t('thread.switch_note', { network: target })}</span>
+                                {Needed_By_.length > 0 && (
+                                    <span className="font-sm dim w-full">{t('thread.switch_waiting', { names: Needed_By_.map(D => D.name).join(', ') })}</span>
+                                )}
+                                <div className="col items-start">
+                                    <button className={button}
+                                            disabled={switching === 'busy' || Needed_By_.length > 0} onClick={() => setSwitching('asking')}>
+                                        {t('thread.switch_button', { network: target })}
+                                    </button>
+                                </div>
+                            </>)}
+                            {state.can_start_network && !switched_off && (<>
+                                <input type="text" value={newName} maxLength={16}
+                                       placeholder={t('thread.start_name_placeholder')}
+                                       onChange={e => setNewName(e.target.value)} />
+                                <span className="font-sm dim">{t('thread.start_name_hint')}</span>
+                                <div className="col items-start">
+                                    <button className={button} disabled={starting === 'busy'} onClick={() => setStarting('asking')}>
+                                        {t('thread.start_button')}
+                                    </button>
+                                </div>
+                            </>)}
+                        </BorderRouterRow>
                     )}
-                    <div className="col items-start">
-                        <button className="btn btn-secondary font-md py-xs px-md"
-                                disabled={switching === 'busy' || Needed_By_.length > 0} onClick={() => setSwitching('asking')}>
-                            {t('thread.switch_button')}
-                        </button>
-                    </div>
+
+                    {Radio && (
+                        <div className="drawer-item drawer-item--stack">
+                            <div className="col items-start">
+                                <button className={button} onClick={copyCredentials}>
+                                    {t('thread.copy', { network: Radio.network ?? Radio.network_id })}
+                                </button>
+                            </div>
+                            <span className="font-sm dim">{t('thread.copy_hint')}</span>
+                            {copied && <input type="text" className="mono" readOnly value={copied}
+                                              onFocus={e => e.target.select()} autoFocus />}
+                        </div>
+                    )}
                 </div>
             )}
-
-            <div className="drawer-item font-md dim">{t('matter.thread_hint')}</div>
 
             <ModalConfirm
                 open={!!choice}
-                title={t('thread.join_title', { network: choice?.network })}
+                title={t('thread.select_title', { network: choice?.network })}
                 body={t(choice?.own ? 'thread.use_body' : 'thread.use_body_other', { network: choice?.network })}
-                confirmLabel={t('thread.join')}
+                confirmLabel={t('thread.select')}
                 danger={false}
                 onConfirm={choose}
                 onCancel={() => setChoice(null)}
@@ -467,10 +529,15 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
 }
 
 // ============================================================================
-// RadioRow — the radio this server's border router drives, and Change
+// BorderRouterRow — what this server's border router is doing, its radio, and
+// Change radio
 // ============================================================================
-// Shown only where a border router is installed here (the server sends
-// `radio` only then). Change looks for radios first (about 2 seconds: USB
+// One paragraph: `lead` (what it is doing, built by the card) and then which
+// radio it uses, as a sentence. `children` are the card's own actions for the
+// state it is in (Switch, Start a new network), placed before Change radio.
+//
+// The radio parts appear only where a border router is installed here (the
+// server sends `radio` only then). Change radio looks for radios first (about 2 seconds: USB
 // serial devices, and the network radios that announce themselves), then
 // offers them in a sheet; one typed by address ends the network section.
 //
@@ -489,7 +556,7 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
 const _TYPE_ADDRESS = '__type_address';
 const _NONE = '__none';
 
-function RadioRow({ send, protocol, InUse, Needed_By_, Others_, showToast, onChanged }) {
+function BorderRouterRow({ send, protocol, lead, InUse, Needed_By_, Others_, showToast, onChanged, children }) {
     const { t } = useT();
     const [looking, setLooking] = useState(false);
     const [Found,   setFound]   = useState(null);    // NETWORK_GET_RADIOS, sheet open while set
@@ -530,11 +597,15 @@ function RadioRow({ send, protocol, InUse, Needed_By_, Others_, showToast, onCha
     if (Found) {
         Options_.push({ header: true, label: t('thread.radio_usb_header') });
         if (Found.usb.length === 0) Options_.push({ note: true, label: t('thread.radio_usb_empty') });
+        // A USB radio is named as it names itself; two of one model would read
+        // alike, so then each shows its serial too.
+        const twin = U => Found.usb.some(V => V !== U && V.name === U.name);
         for (const U of Found.usb) {
             const key = `usb:${U.path}`;
             CHOICES.set(key, { choice: { kind: 'usb', path: U.path }, name: U.name });
             if (usbInUse(U)) in_use_key = key;
-            Options_.push({ value: key, label: U.name, after: usbInUse(U) && inUseNote });
+            Options_.push({ value: key, label: U.name, after: usbInUse(U) && inUseNote,
+                            detail: twin(U) && U.serial ? t('thread.radio_serial', { serial: U.serial }) : null });
         }
         Options_.push({ header: true, label: t('thread.radio_network_header') });
         if (Found.network.length === 0) Options_.push({ note: true, label: t('thread.radio_network_empty') });
@@ -605,40 +676,41 @@ function RadioRow({ send, protocol, InUse, Needed_By_, Others_, showToast, onCha
         }
     }
 
-    let kind, name = null, details = [];
-    if (InUse.kind === 'usb') {
-        kind = t('thread.radio_usb');
-        name = InUse.path.split('/').pop();
-    } else if (InUse.kind === 'network') {
-        kind = t('thread.radio_network');
-        name = radioName(InUse);
-        details = [InUse.address ?? InUse.addr, InUse.firmware && t('thread.radio_firmware', { firmware: InUse.firmware })];
-    } else if (InUse.kind === 'none') {
-        kind = t('thread.radio_none');
-    } else if (InUse.kind === 'other') {
-        kind = t('thread.radio_other');
-        details = [InUse.url];
-    } else {
-        kind = t('thread.radio_unreadable', { detail: InUse.detail });
+    // The radio as a sentence. A network radio is "on your network": it does
+    // not say whether it is cabled or on Wi-Fi.
+    let sentence = null, firmware = null;
+    if (InUse?.kind === 'usb') {
+        sentence = t('thread.radio_usb_sentence', { radio: InUse.name ?? InUse.path.split('/').pop() });
+    } else if (InUse?.kind === 'network') {
+        const at = InUse.address ?? InUse.addr;
+        sentence = t(at ? 'thread.radio_network_sentence' : 'thread.radio_network_sentence_bare',
+                     { radio: radioName(InUse), address: at });
+        firmware = InUse.firmware && t('thread.radio_firmware', { firmware: InUse.firmware });
+    } else if (InUse?.kind === 'other') {
+        sentence = t('thread.radio_other_sentence', { url: InUse.url });
+    } else if (InUse && InUse.kind !== 'none') {
+        sentence = t('thread.radio_unreadable', { detail: InUse.detail });
     }
 
     return (
         <div className="drawer-item drawer-item--stack">
-            <div className="row items-center gap-md w-full">
-                <span className="font-md grow">
-                    <strong>{t('thread.radio_title')}</strong> · {kind}
-                </span>
-                <button className="btn btn-secondary font-md py-xs px-md shrink-0"
-                        disabled={looking || asking} onClick={look}>
-                    {t(looking ? 'thread.radio_looking' : 'thread.radio_change')}
-                </button>
-            </div>
             {/* w-full: a stacked row sizes each line to its content, so a long
                 by-id path would set its own width and run off the card instead
                 of breaking. */}
-            {name && <span className="font-sm w-full">{name}</span>}
-            {details.filter(Boolean).map(D => <span key={D} className="font-sm dim w-full">{D}</span>)}
+            <span className="font-md w-full">{lead}{sentence && ` ${sentence}`}</span>
+            {firmware && <span className="font-sm dim w-full">{firmware}</span>}
             {asking && <span className="font-sm">{t('thread.radio_asking')}</span>}
+
+            {children}
+
+            {InUse && (
+                <div className="col items-start">
+                    <button className="btn btn-secondary font-md py-xs px-md"
+                            disabled={looking || asking} onClick={look}>
+                        {t(looking ? 'thread.radio_looking' : 'thread.radio_change')}
+                    </button>
+                </div>
+            )}
 
             {typing && (
                 <div className="col gap-sm w-full">
