@@ -997,9 +997,9 @@ need() {
 # SHASUMS256.txt — check its signature first (docs/release-process.md).
 # ----------------------------------------------------------------------------
 NODE_MIN_MAJOR=22
-NODE_PIN_VERSION="24.23.0"
-NODE_PIN_SHA256_ARM64="bf65da170e4379961830989f2ae8e56cc537797ff836568da955ea66a267a7fd"
-NODE_PIN_SHA256_X64="87245483164e626bcc267117435d5642609c53df37a26cc51d9545cc9956b49a"
+NODE_PIN_VERSION="24.24.0"
+NODE_PIN_SHA256_ARM64="b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8"
+NODE_PIN_SHA256_X64="dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937"
 NODE_HOME="/usr/local/lib/$SLUG/node"
 
 ensure_node() {
