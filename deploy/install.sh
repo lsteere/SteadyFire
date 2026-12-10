@@ -225,9 +225,28 @@ fi
 # ============================================================================
 # DONE
 # ============================================================================
-IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 say ""
 say "$BRAND $VERSION installed at $PREFIX"
+say "Config: $PREFIX/config.json   Secrets: $PREFIX/.env   Logs: journalctl -u $SLUG-server -f -o cat"
+
+# Report what this install can actually DO, not just what got copied. Every
+# failure of the last two releases was silent at runtime — discovery returns
+# empty rather than erroring — so the install is the one moment anyone is
+# watching. Never fatal: a machine with no Bluetooth is a fine server.
+# ⚠ NODE_BIN is only set inside the systemd block above, so resolve it again —
+# --no-systemd would otherwise call "" and print a confusing shell error at the
+# very end of an otherwise clean install.
+# HOST_CONVERGED: this script set the host up itself for this release (see
+# converge_host).
+if [ -f "$PREFIX/current/deploy/Verify.js" ]; then
+    HOST_CONVERGED="$VERSION" "$(command -v node)" "$PREFIX/current/deploy/Verify.js" || true
+fi
+say "Thread devices need a border router, on this machine or another on your network — see OPTIONAL-FEATURES.md, section 'Thread devices: OpenThread Border Router'."
+
+# Where to go next is printed LAST, so it is what is on the screen when the
+# install ends rather than scrolled away above the checks.
+IP=$(hostname -I 2>/dev/null | awk '{print $1}')
+say ""
 say "Open http://${IP:-<this-machine>}:8443 in a browser."
 
 # The first sign-in needs the setup code the server writes on its first boot
@@ -252,18 +271,3 @@ elif [ "$FRESH_DB" -eq 1 ]; then
     say "The first login creates the admin account. It asks for a setup code, which the"
     say "server writes to $SETUP_CODE_FILE on its first start — sudo cat it from there."
 fi
-say "Config: $PREFIX/config.json   Secrets: $PREFIX/.env   Logs: journalctl -u $SLUG-server -f -o cat"
-
-# Report what this install can actually DO, not just what got copied. Every
-# failure of the last two releases was silent at runtime — discovery returns
-# empty rather than erroring — so the install is the one moment anyone is
-# watching. Never fatal: a machine with no Bluetooth is a fine server.
-# ⚠ NODE_BIN is only set inside the systemd block above, so resolve it again —
-# --no-systemd would otherwise call "" and print a confusing shell error at the
-# very end of an otherwise clean install.
-# HOST_CONVERGED: this script set the host up itself for this release (see
-# converge_host).
-if [ -f "$PREFIX/current/deploy/Verify.js" ]; then
-    HOST_CONVERGED="$VERSION" "$(command -v node)" "$PREFIX/current/deploy/Verify.js" || true
-fi
-say "Thread devices need a border router, on this machine or another on your network — see OPTIONAL-FEATURES.md, section 'Thread devices: OpenThread Border Router'."
