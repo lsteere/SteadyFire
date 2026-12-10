@@ -81,13 +81,15 @@ import { AddIcon, ArchiveIcon, IssueIcon, ReminderIcon, CalendarGridIcon, EveryD
          ICON_SIZE_SM, ICON_SIZE_XS } from '../utils/Icons.jsx';
 import styles from './sectionReminders.module.css';
 
-// The three views, and the device key the chosen one is kept under.
+// The three views, in toolbar order, and the device key the chosen one is kept
+// under. Month is first and the default (user, 2026-12-09).
 const VIEW_KEY = 'reminders_view';
 const VIEWS = [
-    { key: 'reminders', Icon: ReminderIcon },
     { key: 'calendar',  Icon: CalendarGridIcon },
+    { key: 'reminders', Icon: ReminderIcon },
     { key: 'list',      Icon: EveryDayIcon },
 ];
+const DEFAULT_VIEW = 'calendar';
 
 const MONTHS_AHEAD = 11;
 
@@ -116,8 +118,8 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
     const { settings } = useUser();
     // Which view every month card is drawn in (VIEWS), remembered on this device.
     const [mode, setMode] = useState(() => {
-        const v = loadString(VIEW_KEY, 'reminders');
-        return VIEWS.some(V_ => V_.key === v) ? v : 'reminders';
+        const v = loadString(VIEW_KEY, DEFAULT_VIEW);
+        return VIEWS.some(V_ => V_.key === v) ? v : DEFAULT_VIEW;
     });
     function chooseMode(v) {
         setMode(v);
@@ -146,7 +148,11 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
         </div>
     );
 
-    if (rows.length === 0) {
+    // Nothing to list says so only in the view that lists only days with
+    // something. Month and Every day draw their months regardless — with no
+    // holiday set and no reminder yet, they used to say "No dates" instead of
+    // showing a calendar.
+    if (rows.length === 0 && mode === 'reminders') {
         return (
             <main className="card-grid">
                 {toolbar}
