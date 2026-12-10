@@ -548,9 +548,6 @@ export const FEATURES = [
     // install, the one switch that is (user, 2026-11-23): notes were always
     // there before it had a switch.
     'organizer',
-    // ★ Modes exist before anyone builds one (a fresh install is seeded with
-    // three), so off hides them until something USES one — Mode.inUse.
-    'modes',
     // ★ The switches over an ACTIVITY rather than a kind of record: off stops
     // the activity itself. Discovery first (user, 2026-12-08).
     // Watching for nearby devices waiting to be added (App.Discovery, New
@@ -567,6 +564,10 @@ export const FEATURES = [
     // changes the whole machine, so it never starts unasked — not on an
     // install that predates it, not on a fresh one.
     'os_updates',
+    // ★ Modes exist before anyone builds one (a fresh install is seeded with
+    // three), so off hides them until something USES one — Mode.inUse.
+    // Below OS updates (user, 2026-12-09).
+    'modes',
     'groups', 'kits', 'user_override', 'interlocks',
     // ★ Like modes, every install ships with some (migration 3083), so off
     // hides them until something USES one — Range.getAll `in_use`.
