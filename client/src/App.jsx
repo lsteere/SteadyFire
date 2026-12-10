@@ -186,6 +186,12 @@ export default function App() {
             body.setProperty('--toggle-track',     '#888888');
             root.setProperty('--svg-icon-filter',  'none');
             body.setProperty('--svg-icon-filter',  'none');
+            // The icon teal, deepened for a white page. The dark theme's #5dc6b2
+            // is lightness 73 on white against a disabled glyph's 79, so the two
+            // differed only in hue — which a red/green colour-impaired eye reads
+            // as grey. #177a6a is lightness 46 (5.2:1 on white).
+            root.setProperty('--icon-default',     '#177a6a');
+            body.setProperty('--icon-default',     '#177a6a');
             root.setProperty('--card-shadow',      '0 1px 3px rgba(0,0,0,0.08), 0 1px 1px rgba(0,0,0,0.05)');
             body.setProperty('--card-shadow',      '0 1px 3px rgba(0,0,0,0.08), 0 1px 1px rgba(0,0,0,0.05)');
         } else {
@@ -193,7 +199,8 @@ export default function App() {
             const props = ['--bg','--surface','--surface2','--border','--text','--text-bright',
                 '--text-muted','--online-badge-bg','--card-online','--offline-badge-bg',
                 '--card-offline','--endpoint-border','--table-divider','--primary-value',
-                '--wifi-bar-active','--toggle-track','--card-shadow','--svg-icon-filter'];
+                '--wifi-bar-active','--toggle-track','--card-shadow','--svg-icon-filter',
+                '--icon-default'];
             for (const p of props) { root.removeProperty(p); body.removeProperty(p); }
             // Drop the light override so the CSS `:root { color-scheme: dark }` default resumes.
             root.removeProperty('color-scheme');
