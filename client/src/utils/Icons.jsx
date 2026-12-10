@@ -176,6 +176,7 @@ const _FILE_MAP = {
     Timer:               'timer',
     Braces:              'braces',
     NotebookPen:         'notebook-pen',
+    StickyNote:          'sticky-note',
     Archive:             'archive',
     ArchiveRestore:      'archive-restore',
     Funnel:              'filter',               // Lucide renamed filter -> funnel; same glyph
@@ -415,6 +416,9 @@ export const ButtonIcon           = (props) => <Glyph d={_d('RectangleHorizontal
 export const TimerIcon            = (props) => <Glyph d={_d('Timer')} {...props} />;
 export const TokenIcon            = (props) => <Glyph d={_d('Braces')} {...props} />;
 export const NotesIcon            = (props) => <Glyph d={_d('NotebookPen')} {...props} />;
+// The header's Quick Note button — a jot, distinct from the Organizer's
+// notebook it files into (user, 2026-12-09).
+export const QuickNoteIcon        = (props) => <Glyph d={_d('StickyNote')} {...props} />;
 export const LockIcon             = (props) => <Glyph d={_d('Lock')} {...props} />;
 export const EyeIcon              = (props) => <Glyph d={_d('Eye')} {...props} />;
 export const EyeOffIcon           = (props) => <Glyph d={_d('EyeOff')} {...props} />;

@@ -28,7 +28,7 @@ import AutoTextarea from './inputTextarea.jsx';
 import DateSheet from './sheetDate.jsx';
 import { shareOptionsFor } from '../utils/organizer.js';
 import { houseToday } from '../utils/display.js';
-import { NotesIcon, TodoListIcon, AddIcon, ReminderIcon, BackIcon, SaveIcon } from '../utils/Icons.jsx';
+import { NotesIcon, QuickNoteIcon, TodoListIcon, AddIcon, ReminderIcon, BackIcon, SaveIcon } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
 export default function QuickNoteButton() {
@@ -81,7 +81,7 @@ export default function QuickNoteButton() {
     return (
         <>
             <button className="btn btn-icon" onClick={openSheet} title={t('fab.quick_note')} aria-label={t('fab.quick_note')}>
-                <NotesIcon />
+                <QuickNoteIcon />
             </button>
 
             <Sheet open={sheetOpen} title={sheetTitle} onClose={() => setSheetOpen(false)}>
