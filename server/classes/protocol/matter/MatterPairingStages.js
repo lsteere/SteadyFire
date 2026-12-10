@@ -6,7 +6,8 @@
 // ============================================================================
 // The library runs a pairing as numbered steps, the Matter specification's own,
 // and lets a controller supply the class that runs them (commissioningFlowImpl).
-// Ours is the library's, saying which step begins.
+// Ours is the library's, saying which step begins, and asking the caller before
+// a device reached over Bluetooth is given its network.
 //
 // Four of the five stages are steps; CONNECTING is everything before the first,
 // and the caller's to show. A stage is said once, and a step that is skipped
@@ -25,27 +26,43 @@ const _STAGE_FROM = [
 
 const _stageOf = step_number => _STAGE_FROM.find(([from]) => step_number >= from)?.[1] ?? null;
 
+// The first step of giving a device its network; the library runs it only
+// when the device is reached over Bluetooth.
+const _NETWORK_STEP = 16;
+
 /**
  * A class for the library to run one pairing with.
  *
- * @param {object}   Lib_    - the library's ControllerCommissioningFlow
- * @param {Function} onStage - (PAIRING_STAGE), never a reason to fail
+ * ★ beforeNetwork may REFUSE: what it throws ends the pairing, and the library
+ * ends the device's fail-safe with it. onStage never can.
+ *
+ * @param {object} Lib_ - the library's ControllerCommissioningFlow
+ * @param {object} Hooks_
+ * @param {?Function} Hooks_.onStage       - (PAIRING_STAGE)
+ * @param {?Function} Hooks_.beforeNetwork - async (what the library has read of
+ *        the device: its networkFeatures and networkStatus), once
  */
-export function stagedFlow(Lib_, onStage) {
+export function stagedFlow(Lib_, { onStage = null, beforeNetwork = null }) {
     let said = null;
+    let asked = false;
     const say = (step_number) => {
         const stage = _stageOf(step_number);
-        if (stage === null || stage === said) return;
+        if (!onStage || stage === null || stage === said) return;
         said = stage;
         try { onStage(stage); } catch { /* the pairing matters more than its picture */ }
     };
     return class StagedFlow extends Lib_.ControllerCommissioningFlow {
         constructor(...Args_) {
             super(...Args_);
+            const Flow = this;
             for (const Step of this.commissioningSteps) {
                 const run = Step.stepLogic;
-                Step.stepLogic = (...Given_) => {
+                Step.stepLogic = async (...Given_) => {
                     say(Step.stepNumber);
+                    if (beforeNetwork && !asked && Step.stepNumber === _NETWORK_STEP) {
+                        asked = true;
+                        await beforeNetwork(Flow.collectedCommissioningData);
+                    }
                     return run.apply(Step, Given_);
                 };
             }

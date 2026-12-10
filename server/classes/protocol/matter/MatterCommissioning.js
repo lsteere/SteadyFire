@@ -305,6 +305,13 @@ export function phoneAdvert(Find_) {
 
 function _pairingFailureMessage(Lib_, error, through_phone, Heard_) {
     const isA = Type => typeof Type === 'function' && error instanceof Type;
+    // Whoever's Bluetooth it was: by these, the device was reached and answered.
+    if (_hasCause(error, UnreachableThreadNetworkError)) {
+        return 'This device is already on a Thread network that this server cannot reach, so it is probably still set up in another app. Remove it from that app, or reset it to its factory settings, then try again.';
+    }
+    if (_hasCause(error, Lib_.OperativeConnectionFailedError)) {
+        return 'The device was given its network but could not be reached on it, so it was not added. If it is a Thread device, keep it near a border router. Then put it in pairing mode and try again.';
+    }
     if (through_phone) return _phoneFailureMessage(Lib_, error, isA, Heard_);
     if (Lib_.AbortedError?.is(error)) {
         return 'The connection to the device dropped. Keep it close to this server and try again.';
@@ -326,6 +333,36 @@ function _pairingFailureMessage(Lib_, error, through_phone, Heard_) {
 }
 
 /**
+ * A device reached over Bluetooth that is already on a Thread network no
+ * border router here serves. The library would skip giving it ours, because it
+ * is "connected", then look for it for minutes on a network it cannot reach.
+ */
+export class UnreachableThreadNetworkError extends Error {
+    constructor(network_ids) {
+        super(`The device is already on Thread network ${network_ids.join(', ')}, and no border router for it is heard`);
+        this.network_ids = network_ids;
+    }
+}
+
+/**
+ * The Thread networks a device says it is connected to, by network id (the
+ * extended PAN ID, in hex: what a border router announces as `xp`).
+ *
+ * @param {object} Collected_ - the library's collectedCommissioningData
+ * @returns {string[]}
+ */
+export function connectedThreadNetworks(Collected_) {
+    const threaded = new Set((Collected_?.networkFeatures ?? [])
+        .filter(({ value }) => value?.threadNetworkInterface === true)
+        .map(({ endpointId }) => Number(endpointId)));
+    return (Collected_?.networkStatus ?? [])
+        .filter(({ endpointId }) => threaded.has(Number(endpointId)))
+        .flatMap(({ value }) => value ?? [])
+        .filter(Network => Network?.connected === true && Network.networkId)
+        .map(Network => Buffer.from(Network.networkId).toString('hex'));
+}
+
+/**
  * The options one pairing runs with.
  *
  * @param {object} Lib_
@@ -333,15 +370,15 @@ function _pairingFailureMessage(Lib_, error, through_phone, Heard_) {
  * ★ `abort` stops a pairing until it starts to say it is complete (matter.js
  * 0.18); from there it finishes.
  *
- * @param {object} Settings_ - { node_id, use_ble, wifi_ssid, wifi_password, thread_dataset, timeout_ms, abort, onStage, onRefusal }
+ * @param {object} Settings_ - { node_id, use_ble, wifi_ssid, wifi_password, thread_dataset, timeout_ms, abort, onStage, beforeNetwork, onRefusal }
  * @returns {object}
  */
 export function pairingOptions(Lib_, Find_, Settings_) {
-    const { node_id, use_ble, wifi_ssid, wifi_password, thread_dataset, timeout_ms, abort, onStage, onRefusal } = Settings_;
+    const { node_id, use_ble, wifi_ssid, wifi_password, thread_dataset, timeout_ms, abort, onStage, beforeNetwork, onRefusal } = Settings_;
     return {
         ...Find_,
         ...(abort ? { abort } : {}),
-        ...(onStage ? { commissioningFlowImpl: stagedFlow(Lib_, onStage) } : {}),
+        ...(onStage || beforeNetwork ? { commissioningFlowImpl: stagedFlow(Lib_, { onStage, beforeNetwork }) } : {}),
         discoveryCapabilities: { ble: use_ble, onIpNetwork: true },
         nodeId:       Lib_.NodeId(BigInt(node_id)),
         autoSubscribe: true,

@@ -46,9 +46,9 @@ import { MatterTime }             from './MatterTime.js';
 import { MatterFirmware }         from './MatterFirmware.js';
 import { MatterCommands }         from './MatterCommands.js';
 import { MatterCredentials }      from './MatterCredentials.js';
-import { advertFields, bluetoothPicker, decodeSetupCode, discriminatorLabel, isSetupCode, isWantedDevice, pairingFailure,
-         pairingKey, pairingOptions, phoneAdvert, pickedDeviceRefusal, productName, readTypedCode, shortDiscriminatorOf,
-         typedCode } from './MatterCommissioning.js';
+import { advertFields, bluetoothPicker, connectedThreadNetworks, decodeSetupCode, discriminatorLabel, isSetupCode,
+         isWantedDevice, pairingFailure, pairingKey, pairingOptions, phoneAdvert, pickedDeviceRefusal, productName,
+         readTypedCode, shortDiscriminatorOf, typedCode, UnreachableThreadNetworkError } from './MatterCommissioning.js';
 import { advertService, readPhoneAdvert } from './MatterPhoneRadio.js';
 import { matterReadiness }        from './MatterReadiness.js';
 import { ProtocolAdapter }        from '../ProtocolAdapter.js';
@@ -2861,6 +2861,7 @@ export class MatterAdapter extends ProtocolAdapter {
             timeout_ms:     COMMISSION_TIMEOUT_MS,
             abort,
             onStage,
+            beforeNetwork: Collected_ => this._refuseUnreachableThread(connectedThreadNetworks(Collected_)),
             onRefusal: refusal => log(this.app, 'WARN', 'MatterAdapter._pair', refusal),
         });
         const Peer = await this._Link.commission(Options_).catch(error => {
@@ -2874,6 +2875,34 @@ export class MatterAdapter extends ProtocolAdapter {
             throw Failure;
         });
         return { node_id: this._Link.nodeIdOf(Peer) };
+    }
+
+    /**
+     * Stop a pairing whose device is already on a Thread network that no border
+     * router heard here serves: a device still set up in another app, not reset.
+     * It answers "connected", so the library gives it none of ours and then looks
+     * for it on the network it is on, for minutes, before failing.
+     *
+     * ★ Heard, not ours: a device shared from another app is on that app's
+     * network, and is reached through its border router, so it carries on. A lost
+     * mDNS reply can refuse wrongly, which costs a retry, where going ahead could
+     * only fail after minutes (moveNodeNetwork's rule).
+     *
+     * @param {string[]} network_ids - from connectedThreadNetworks
+     */
+    async _refuseUnreachableThread(network_ids) {
+        if (network_ids.length === 0) return;
+        const Heard_ = await this._BorderRouter.browseBorderRouters();
+        const Reaches = Heard_.find(BR => network_ids.includes(BR.network_id));
+        if (Reaches) {
+            log(this.app, 'INFO', 'MatterAdapter._pair',
+                `The device is already on Thread network ${Reaches.network ?? Reaches.network_id}, whose border router is heard, so the pairing goes on`);
+            return;
+        }
+        const Refusal = new UnreachableThreadNetworkError(network_ids);
+        log(this.app, 'WARN', 'MatterAdapter._pair',
+            `${Refusal.message}; heard [${Heard_.map(BR => `${BR.network ?? '?'} ${BR.network_id}`).join(', ')}]`);
+        throw Refusal;
     }
 
     acceptsSetupCode(setup_code) {
