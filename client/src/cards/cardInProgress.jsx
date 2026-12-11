@@ -6,7 +6,7 @@
 // ============================================================================
 // The "In progress" section on Home: every job the server is running that
 // takes minutes and takes something away while it runs — a border router
-// install, a Move all, a backup, an OS update, a device's firmware update
+// install, a backup, an OS update, a device's firmware update
 // (server/classes/monitor/Jobs.js, on SYSTEM_STATUS's 12-second poll).
 //
 // ★ RUNNING ONLY. A row goes when its job ends; how it ended is said on the

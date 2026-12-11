@@ -70,8 +70,6 @@
 //   getNetworkCredentials()                    our own network's, to share
 //   chooseNetwork(choice)                      make a network this server's
 //   moveNodeNetwork(node_id)                   move one device onto it
-//   moveAllToNetwork(by) / stopMoveAll()       every device on another one, one at a time
-//   jobs()                                     its long jobs running now, for Home (none by default)
 //   switchBorderRouter()                       move our own radio onto it, last
 //   startNetwork(name)                         our own radio, running none: start one
 //   getRadios() / setRadio(choice)             which radio our own border router drives
@@ -910,36 +908,6 @@ export class ProtocolAdapter {
      */
     async moveNodeNetwork(node_id) {
         throw new Error(`${this.constructor.name}.moveNodeNetwork() not implemented`);
-    }
-
-    /**
-     * Start moving every device on another network onto the chosen one, one at
-     * a time, and return at once: the job's state rides on getNetworks as
-     * `move_all`. Stops at the first device that does not make it.
-     *
-     * Mandatory-IF-you-declare-it (can_choose_network).
-     */
-    async moveAllToNetwork(by) {
-        throw new Error(`${this.constructor.name}.moveAllToNetwork() not implemented`);
-    }
-
-    /**
-     * The adapter's own long jobs running now, for Home's In progress
-     * (monitor/Jobs.js), in that file's row shape. Most adapters have none.
-     *
-     * @returns {object[]}
-     */
-    jobs() {
-        return [];
-    }
-
-    /**
-     * Stop a moveAllToNetwork job after the device it is moving now.
-     *
-     * Mandatory-IF-you-declare-it (can_choose_network).
-     */
-    stopMoveAll() {
-        throw new Error(`${this.constructor.name}.stopMoveAll() not implemented`);
     }
 
     /**

@@ -28,10 +28,9 @@
 //                      network's: paste its credentials, copied from the app
 //                      that runs that border router (Apple, Google and Amazon
 //                      do not share theirs). Only records the choice.
-//   Left behind        our devices on another network, each with Move.
-//   Move all           those devices, one at a time, end devices first, by
-//                      the server; the card follows its progress and can stop
-//                      it after the device moving now.
+//   Left behind        our devices on another network, each with Move —
+//                      one at a time, by a person, by decision (there is no
+//                      Move all: removed 2026-12-10, migration 5039).
 //   Switch             our border router, onto the chosen network, last. The
 //                      server refuses while devices still need it.
 //   Copy credentials   our own network's, for another server to join it.
@@ -67,11 +66,10 @@ import { SectionError, CommandFixBox } from '../parts/configComponents.jsx';
 import { copyText } from '../utils/clipboard.js';
 import { useT } from '../context/I18nContext.jsx';
 import { CancelIcon } from '../utils/Icons.jsx';
-import { installProgress, moveAllProgress } from '../utils/jobText.js';
+import { installProgress } from '../utils/jobText.js';
 
-// How often the card asks how a Move all or an install is going. A device
-// takes about two minutes and a build half an hour, so ten seconds is fresh
-// enough to read as live.
+// How often the card asks how an install is going. A build takes half an
+// hour, so ten seconds is fresh enough to read as live.
 const _POLL_MS = 10_000;
 
 export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, className = 'card' }) {
@@ -87,7 +85,6 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
     const [copied,   setCopied]   = useState(null);    // hex shown when the clipboard refused
     const [starting, setStarting] = useState(null);    // 'asking' | 'busy' for a new network
     const [newName,  setNewName]  = useState('');
-    const [moveAll,  setMoveAll]  = useState(null);    // 'asking' | 'busy' for Move all
     const [installing, setInstalling] = useState(null); // 'asking' | 'busy' for Install
 
     const Selected = state?.selected ?? null;
@@ -107,31 +104,18 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
 
     useEffect(() => { load(); }, [load]);
 
-    // ── Move all ─────────────────────────────────────────────────────────
-    // The server moves one device at a time and keeps the job; the card asks
-    // again every _MOVE_ALL_POLL_MS while it runs. A job that ends with every
-    // device moved says so here; one that stopped says why under the list.
-    const Job     = state?.move_all ?? null;
-    const running = !!Job?.running;
+    // ── Install ──────────────────────────────────────────────────────────
+    // The card asks again every _POLL_MS while it runs. How it ended is said
+    // once, here, to whoever watched it; a failure also stays on the card
+    // while there is still no border router.
     const Install = state?.install ?? null;
     const install_running = !!Install?.running;
     useEffect(() => {
-        if (!running && !install_running) return undefined;
+        if (!install_running) return undefined;
         const timer = setInterval(load, _POLL_MS);
         return () => clearInterval(timer);
-    }, [running, install_running, load]);
+    }, [install_running, load]);
 
-    const was_running = useRef(false);
-    useEffect(() => {
-        if (was_running.current && Job && !running && !Job.failed && !Job.stopped && Job.skipped.length === 0) {
-            showToast?.(t('thread.move_all_done', { network: target }));
-        }
-        was_running.current = running;
-    }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
-
-    // ── Install ──────────────────────────────────────────────────────────
-    // How it ended is said once, here, to whoever watched it; a failure also
-    // stays on the card while there is still no border router.
     const was_installing = useRef(false);
     useEffect(() => {
         if (was_installing.current && !install_running && Install?.last) {
@@ -149,27 +133,6 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
             showToast?.(e.message);
         } finally {
             setInstalling(null);
-        }
-    }
-
-    async function startMoveAll() {
-        setMoveAll('busy');
-        try {
-            await send(COMMANDS.NETWORK_MOVE_ALL, { protocol });
-            await load();
-        } catch (e) {
-            showToast?.(e.message);
-        } finally {
-            setMoveAll(null);
-        }
-    }
-
-    async function stopMoveAll() {
-        try {
-            await send(COMMANDS.NETWORK_STOP_MOVE_ALL, { protocol });
-            await load();
-        } catch (e) {
-            showToast?.(e.message);
         }
     }
 
@@ -351,44 +314,15 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
                         <strong className="font-md grow">
                             {t('thread.elsewhere_title', { network: target, count: state.elsewhere.length })}
                         </strong>
-                        {state.elsewhere.length > 1 && !running && (
-                            <button className={`${button} shrink-0`}
-                                    disabled={moveAll === 'busy'} onClick={() => setMoveAll('asking')}>
-                                {t('thread.move_all')}
-                            </button>
-                        )}
                     </div>
-                    {running && (
-                        <div className="drawer-item">
-                            <span className="font-md grow">{moveAllProgress(Job, t)}</span>
-                            <button className={`${button} shrink-0`} disabled={Job.stopping} onClick={stopMoveAll}>
-                                {t('thread.move_all_stop')}
-                            </button>
-                        </div>
-                    )}
-                    {Job && !running && (Job.failed || Job.stopped || Job.skipped_names?.length > 0) && (
-                        <div className="drawer-item drawer-item--stack">
-                            {Job.failed && (
-                                <span className="font-sm w-full">{t('thread.move_all_failed', { name: Job.failed.name, message: Job.failed.message })}</span>
-                            )}
-                            {Job.stopped && (
-                                <span className="font-sm w-full">{t('thread.move_all_stopped', { done: Job.done, total: Job.total })}</span>
-                            )}
-                            {Job.skipped_names?.length > 0 && (
-                                <span className="font-sm dim w-full">{t('thread.move_all_skipped', { names: Job.skipped_names.join(', ') })}</span>
-                            )}
-                        </div>
-                    )}
                     {state.elsewhere.map(D => (
                         <div key={D.node_cid} className="drawer-item drawer-item--stack">
                             <div className="row items-center gap-md w-full">
                                 <span className="font-md grow">
                                     {D.name}<span className="dim"> · {D.network ?? networkName(D.network_id)}</span>
                                 </span>
-                                {!running && (
-                                    <MoveNetworkButton send={send} node_cid={D.node_cid} name={D.name} target={target}
-                                                       moving={D.moving} showToast={showToast} onMoved={load} />
-                                )}
+                                <MoveNetworkButton send={send} node_cid={D.node_cid} name={D.name} target={target}
+                                                   moving={D.moving} showToast={showToast} onMoved={load} />
                             </div>
                             {!answered(D.network_id) && (
                                 <span className="font-sm w-full">
@@ -493,16 +427,6 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
                 danger={false}
                 onConfirm={startInstall}
                 onCancel={() => setInstalling(null)}
-            />
-
-            <ModalConfirm
-                open={moveAll === 'asking'}
-                title={t('thread.move_all_title', { count: state?.elsewhere.length ?? 0, network: target })}
-                body={t('thread.move_all_body', { minutes: (state?.elsewhere.length ?? 0) * 2 })}
-                confirmLabel={t('thread.move_all')}
-                danger={false}
-                onConfirm={startMoveAll}
-                onCancel={() => setMoveAll(null)}
             />
 
             <ModalConfirm

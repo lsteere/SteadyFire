@@ -3,7 +3,7 @@
 
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { CommandError, actingPerson, getLatestRelease, isNewerVersion, requireParams } from './_shared.js';
-import { cidName, log, personName } from '../../../../shared/Utils.js';
+import { cidName, log } from '../../../../shared/Utils.js';
 import { REPO } from '../../../../shared/Brand.js';
 import { inventoryCounts, inventoryList } from '../../monitor/Inventory.js';
 import { runningJobs } from '../../monitor/Jobs.js';
@@ -25,16 +25,6 @@ function networkAdapter(app, protocol) {
             `${protocol ?? 'That protocol'} has no network of its own to choose.`);
     }
     return adapter;
-}
-
-// A Move all's devices by name, for the card: the one moving now, the one it
-// stopped at, and the offline ones it left out.
-async function nameMoveAll(app, Job) {
-    if (!Job) return Job;
-    if (Job.current) Job.current_name = await cidName(app, Job.current);
-    if (Job.failed)  Job.failed.name  = await cidName(app, Job.failed.node_cid);
-    Job.skipped_names = await Promise.all(Job.skipped.map(cid => cidName(app, cid)));
-    return Job;
 }
 
 // Per protocol that chooses its network, our devices that are not on the
@@ -203,7 +193,6 @@ export function systemHandlers(app) {
             const Networks = await networkAdapter(app, params.protocol).getNetworks();
             for (const Node of Networks.elsewhere) Node.name = await cidName(app, Node.node_cid);
             for (const Node of Networks.needs_border_router) Node.name = await cidName(app, Node.node_cid);
-            await nameMoveAll(app, Networks.move_all);
             return Networks;
         },
 
@@ -273,26 +262,6 @@ export function systemHandlers(app) {
                 `${params.protocol} Thread radio ${Result.ok ? (Result.changed ? 'set' : 'unchanged') : `not set (${Result.reason}: ${Result.detail})`} ` +
                 `by ${user?.email || user?.user_id || 'unknown'}`);
             return Result;
-        },
-
-        // ── Move all (D20) ──────────────────────────────────────────────────
-        // `device.manage`, like a single Move: it is the same move, made for
-        // each device in turn. Returns at once; the card follows `move_all`.
-        [COMMANDS.NETWORK_MOVE_ALL]: async (params, user) => {
-            requireParams(params, ['protocol']);
-            try {
-                return await nameMoveAll(app, await networkAdapter(app, params.protocol).moveAllToNetwork(personName(user)));
-            } catch (err) {
-                if (err instanceof CommandError) throw err;
-                throw new CommandError(ERRORS.COMMAND_FAILED, err.message);
-            }
-        },
-
-        // Stops after the device being moved now.
-        [COMMANDS.NETWORK_STOP_MOVE_ALL]: async (params, user) => {
-            requireParams(params, ['protocol']);
-            log(app, 'INFO', 'System', `${params.protocol} Move all stopped by ${user?.email || user?.user_id || 'unknown'}`);
-            return nameMoveAll(app, networkAdapter(app, params.protocol).stopMoveAll());
         },
 
         // `{ protocol }`. Installs this server's own border router, where none
@@ -366,7 +335,7 @@ export function systemHandlers(app) {
                 networks:         await networkStatus(app),
 
                 // What is running now that takes minutes — an install, a
-                // backup, a Move all — for Home's In progress. See monitor/Jobs.js.
+                // backup — for Home's In progress. See monitor/Jobs.js.
                 jobs:             await runningJobs(app),
 
                 // Set only while this system is running FROM its backup disk:

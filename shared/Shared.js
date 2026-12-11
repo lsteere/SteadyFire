@@ -45,10 +45,6 @@ export const COMMANDS = {
     NETWORK_SET_WIFI:         'network.setWifi',
     NETWORK_GET_RADIOS:       'network.getRadios',
     NETWORK_SET_RADIO:        'network.setRadio',
-    // Every device on another network moved onto the chosen one, one at a
-    // time; its progress rides on NETWORK_GET_ALL as `move_all`.
-    NETWORK_MOVE_ALL:         'network.moveAll',
-    NETWORK_STOP_MOVE_ALL:    'network.stopMoveAll',
     // Install this server's own border router, where none is installed; its
     // progress rides on NETWORK_GET_ALL as `install`.
     NETWORK_INSTALL_BORDER_ROUTER: 'network.installBorderRouter',

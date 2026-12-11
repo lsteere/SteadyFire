@@ -688,7 +688,7 @@ export default function HomePage({
         setNetworkAcked(prev => new Set([...prev, ...node_cids]));
         send(COMMANDS.DEVICE_ACK_NETWORK, { node_cids }).catch(err => showToast?.(err?.message ?? t('common.save_failed')));
     }
-    // Long jobs running now (monitor/Jobs.js): an install, a backup, a Move all.
+    // Long jobs running now (monitor/Jobs.js): an install, a backup, an update.
     const jobs = systemStatus?.jobs ?? [];
 
     // Running from the backup disk (design/Backup_Design.md §9). First thing
