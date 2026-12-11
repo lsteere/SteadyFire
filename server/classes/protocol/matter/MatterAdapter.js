@@ -1392,6 +1392,9 @@ export class MatterAdapter extends ProtocolAdapter {
     static NETWORK_CONNECT_REPLY_MS = 45_000;
     static NETWORK_READ_MS          = 20_000;
     static NETWORK_RETRY_MS         = 5_000;
+    // How often a move asks our own border router whether a device it cannot
+    // reach has turned up on the network anyway (see _moveNode).
+    static NETWORK_HEARD_CHECK_MS   = 60_000;
     static NETWORKING_SUCCESS       = 0;   // NetworkCommissioningStatusEnum Success
     // NetworkCommissioningStatusEnum and CommissioningErrorEnum, for refusals.
     static _NETWORKING_STATUS = {
@@ -1833,14 +1836,14 @@ export class MatterAdapter extends ProtocolAdapter {
 
         this._MOVING.add(id);
         try {
-            return await this._moveNode(id, hex, Target);
+            return await this._moveNode(id, hex, Target, Own.Network?.network_id === Target.network_id);
         } finally {
             this._MOVING.delete(id);
             this._MOVE_HEARD.delete(id);
         }
     }
 
-    async _moveNode(id, target_hex, Target) {
+    async _moveNode(id, target_hex, Target, own_runs_target) {
         const label = `node ${id}`;
         const read = (cluster_id, attribute_id) => this._readLive(id, 0, cluster_id, attribute_id, MatterAdapter.NETWORK_READ_MS);
         const invoke = (cluster_id, command_name, payload, timeout_ms = MatterAdapter.TIMEOUT_MS) =>
@@ -1861,6 +1864,10 @@ export class MatterAdapter extends ProtocolAdapter {
             const Info = await read(MatterAdapter.CLUSTER.GENERAL_COMMISSIONING, MatterAdapter.ATTRIBUTE.GENERAL_COMMISSIONING.BASIC_COMMISSIONING_INFO);
             const max_s    = Info?.[1] ?? Info?.maxCumulativeFailsafeSeconds ?? MatterAdapter.NETWORK_MOVE_FAILSAFE_S;
             const expiry_s = Math.min(MatterAdapter.NETWORK_MOVE_FAILSAFE_S, max_s);
+
+            // The device's radio, taken while it can still be asked — what our
+            // own border router knows it by, if it joins and cannot be reached.
+            const Radio = own_runs_target ? this._threadInterface(this._rawNode(this._requirePeer(id))) : null;
 
             log(this.app, 'INFO', 'Matter', `Moving ${label} from Thread network ${from} to ${Target.network ?? Target.network_id}`);
             const armed_at = Date.now();
@@ -1908,11 +1915,26 @@ export class MatterAdapter extends ProtocolAdapter {
             // ended, not run out. Heard in a report, or in two reads running —
             // one read could catch a device that has not cleared the values from
             // before and has not started switching yet.
+            //
+            // ★ A DEVICE CAN JOIN AND STILL NOT BE FOUND. This server finds a
+            // device by the name it registers with a border router and that
+            // border router's announcement on the LAN. An IKEA ALPSTUGA, three
+            // times on 2026-12-10, joined Tst within seconds — but it does not
+            // withdraw its registration from its OLD network's border router
+            // before leaving, that one kept announcing its old address for up to
+            // two hours, and Tst's border router refused the same name. So
+            // matter.js dialled the old address until the fail-safe took the
+            // device back. Handing matter.js the new address does not help: it
+            // uses an address of ours only while nothing is announced. Where our
+            // own border router runs the new network it is asked, once a minute,
+            // whether the device is there, so the failure can say what happened.
             const stayedOn = (status, network_id) => status === MatterAdapter.NETWORKING_SUCCESS && network_id === from;
             const deadline = armed_at + expiry_s * 1000 - MatterAdapter.NETWORK_MOVE_MARGIN_MS;
             let now = null;
             let stayed = false;
             let stayed_reads = 0;
+            let heard_here = false;
+            let heard_checked_at = armed_at;
             while (Date.now() < deadline) {
                 let answered = false;
                 try {
@@ -1920,6 +1942,12 @@ export class MatterAdapter extends ProtocolAdapter {
                     answered = true;
                     if (now === Target.network_id) break;
                 } catch { /* not reachable yet */ }
+
+                if (!answered && Radio && !heard_here
+                        && Date.now() - heard_checked_at >= MatterAdapter.NETWORK_HEARD_CHECK_MS) {
+                    heard_checked_at = Date.now();
+                    heard_here = await this._BorderRouter.hasHeard(Radio, armed_at);
+                }
 
                 const Heard = this._MOVE_HEARD.get(id);
                 if (stayedOn(Heard?.status, Heard?.id)) { stayed = true; break; }
@@ -1943,9 +1971,14 @@ export class MatterAdapter extends ProtocolAdapter {
                 throw new Error(`The device stayed on its old network instead of joining ${Target.network ?? 'the new one'}: it does not seem to change networks when asked. It keeps working where it is. To move it, reset it and pair it again on this server.`);
             }
             const back_in = Math.max(0, Math.ceil((armed_at + expiry_s * 1000 - Date.now()) / 60_000));
+            const minutes = `${back_in} minute${back_in === 1 ? '' : 's'}`;
+            if (now !== Target.network_id && heard_here) {
+                log(this.app, 'WARN', 'Matter', `Not moved: ${label} joined Thread network ${Target.network ?? Target.network_id} but could not be reached there`);
+                throw new Error(`The device joined ${Target.network ?? 'the new network'}, but this server could not reach it there: its old network still announces it at its old address. It returns to its old network by itself within ${minutes}. To move it, reset it and pair it again on this server.`);
+            }
             if (now !== Target.network_id) {
                 if (now) await disarm();
-                throw new Error(`The device did not come back on the new network. It returns to its old one by itself within ${back_in} minute${back_in === 1 ? '' : 's'}.`);
+                throw new Error(`The device did not come back on the new network. It returns to its old one by itself within ${minutes}.`);
             }
 
             refused(await invoke(MatterAdapter.CLUSTER.GENERAL_COMMISSIONING, 'CommissioningComplete', {}), 'to finish the move');

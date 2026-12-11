@@ -758,6 +758,35 @@ export class ThreadBorderRouter {
     }
 
     /**
+     * Has this border router's network heard a device since `since` (ms)? The
+     * device is named the way getMeshTopology matches one — its extended
+     * address, else the interface id of one of its IPv6 addresses — and the
+     * device list is refreshed first. An entry not updated since `since` does
+     * not count: the list is a cache, and the device may have been here before.
+     * Any failure answers false, so a caller only ever says "it is here" when
+     * it is.
+     *
+     * @param {{address: string|null, iids: string[]}} Radio
+     * @param {number} since  epoch ms
+     * @returns {Promise<boolean>}
+     */
+    async hasHeard(Radio, since) {
+        await this._refreshDevices();
+        try {
+            const List = await this._get('/api/devices');
+            return (List?.data ?? []).some(Entry => {
+                const A = Entry?.attributes;
+                if (!(Date.parse(A?.updated ?? '') >= since)) return false;
+                return (!!Radio.address && A.extAddress === Radio.address)
+                    || (!!A.mlEidIid && Radio.iids.includes(A.mlEidIid.toLowerCase()));
+            });
+        } catch (err) {
+            log(this.App, 'DEBUG', 'THREAD', `Device list read failed: ${err.message}`);
+            return false;
+        }
+    }
+
+    /**
      * Each device's mesh-local address interface id, by extended address, from
      * the device list the walk has just refreshed. A failure only costs the
      * second way of naming a device, so it is logged and answers empty.
