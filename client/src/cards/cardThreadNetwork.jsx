@@ -315,6 +315,7 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
                             {t('thread.elsewhere_title', { network: target, count: state.elsewhere.length })}
                         </strong>
                     </div>
+                    <div className="drawer-item font-sm dim">{t('thread.elsewhere_hint')}</div>
                     {state.elsewhere.map(D => (
                         <div key={D.node_cid} className="drawer-item drawer-item--stack">
                             <div className="row items-center gap-md w-full">

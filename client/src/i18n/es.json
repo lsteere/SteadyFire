@@ -1850,6 +1850,7 @@
   "thread.select_title": "¿Seleccionar {network} para los dispositivos nuevos?",
   "thread.selected_hint": "Los dispositivos nuevos se unen a la red seleccionada.",
   "thread.none_selected": "Aún no hay ninguna red seleccionada. Selecciona una para poder emparejar dispositivos Thread nuevos por Bluetooth.",
+  "thread.elsewhere_hint": "Mover un dispositivo a una nueva red Thread a menudo falla, porque muchos dispositivos no gestionan bien el cambio. Un dispositivo que falla vuelve a su red anterior y sigue funcionando. La forma segura de moverlo es restablecerlo y emparejarlo de nuevo en este servidor.",
   "thread.elsewhere_ok": "Siguen funcionando, a través del router fronterizo de su propia red.",
   "thread.elsewhere_no_router": "No hay ningún router fronterizo para {network}, así que no se puede contactar.",
   "thread.br_title": "Router fronterizo de este servidor",
