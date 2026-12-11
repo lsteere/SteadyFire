@@ -63,6 +63,7 @@
 //
 // Network interface -- choosing the radio network, IF this protocol runs one:
 //   can_choose_network                         can this server choose its network
+//   network_technology                         that network's name for a person ('Thread')
 //   selectedNetwork()                          the one chosen (sync, held)
 //   networkOf(node_id)                         which network a node is on
 //   getNetworks()                              every network seen, and who is where
@@ -832,6 +833,17 @@ export class ProtocolAdapter {
      */
     get can_choose_network() {
         return false;
+    }
+
+    /**
+     * The radio network's name for a person ('Thread'), for a protocol that
+     * chooses one. Known without asking anything, so a sentence about the
+     * network is right from the moment the server starts.
+     *
+     * @returns {string|null}
+     */
+    get network_technology() {
+        return null;
     }
 
     /**

@@ -66,7 +66,9 @@ async function networkStatus(app) {
         if (elsewhere.length === 0) continue;
         Out_.push({
             protocol,
-            technology: app.DeviceService.getLastMesh(protocol)?.technology ?? null,
+            // The adapter's, never the last mesh map's: there is no map until the
+            // first walk after a start, and the card said "Matter network".
+            technology: adapter.network_technology,
             elsewhere,
         });
     }

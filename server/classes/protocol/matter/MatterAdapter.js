@@ -1394,6 +1394,10 @@ export class MatterAdapter extends ProtocolAdapter {
         return true;
     }
 
+    get network_technology() {
+        return 'Thread';
+    }
+
     /**
      * The network this server has chosen, else the one its own border router
      * runs (a fresh install that never chose), else null.
@@ -1459,16 +1463,39 @@ export class MatterAdapter extends ProtocolAdapter {
             }
         }
 
-        const network_id = this._joinedNetworkId(this._getRawAttr(Raw_Node, 0,
+        const network_id = this._heldNetworkId(this._getRawAttr(Raw_Node, 0,
             MatterAdapter.CLUSTER.NETWORK_COMMISSIONING, MatterAdapter.ATTRIBUTE.NETWORK_COMMISSIONING.NETWORKS));
         if (!network_id) return null;
-        const name = this._getRawAttr(Raw_Node, 0,
+        // Named by its id from what border routers announce: the device's own
+        // diagnostic name can stay on the network it left, as "connected" can.
+        const name = this._BorderRouter?.networkName(network_id) ?? this._getRawAttr(Raw_Node, 0,
             MatterAdapter.CLUSTER.THREAD_DIAGNOSTICS, MatterAdapter.ATTRIBUTE.THREAD_DIAGNOSTICS.NETWORK_NAME);
         return { network_id, network: typeof name === 'string' && name !== '' ? name : null };
     }
 
+    // Which network a device is on, for SHOWING it: the connected entry, else
+    // the only one it holds.
+    //
+    // ★ A STORED "connected" CAN STAY FALSE FOR GOOD. Devices report this list
+    // once in the middle of a move, while they really are not attached yet, and
+    // never again once they are (2026-12-10: two IKEA devices and a sensor, on
+    // tst and on dev alike, "connected: false" on the network they were plainly
+    // working on). A device holding one network is on that one: it can be on no
+    // other, and it answers over it.
+    //
+    // ⚠ NEVER for deciding a move has ARRIVED (_moveNode's joined): mid-move the
+    // list holds only the new network, so this would say "there" before it is.
+    _heldNetworkId(Networks_) {
+        const joined = this._joinedNetworkId(Networks_);
+        if (joined) return joined;
+        const Held_ = Array.isArray(Networks_) ? Networks_ : [];
+        if (Held_.length !== 1) return null;
+        const raw = Held_[0]?.[0] ?? Held_[0]?.networkId;
+        return typeof raw === 'string' && raw !== '' ? this._bytesOf(raw).toString('hex') : null;
+    }
+
     // The connected network's id in a NetworkCommissioning Networks list, as
-    // bare lower-case hex, or null.
+    // bare lower-case hex, or null. Strict: what a move waits for.
     _joinedNetworkId(Networks_) {
         const Joined = (Array.isArray(Networks_) ? Networks_ : []).find(N => (N?.[1] ?? N?.connected) === true);
         const raw = Joined?.[0] ?? Joined?.networkId;
@@ -1560,7 +1587,7 @@ export class MatterAdapter extends ProtocolAdapter {
         const Service = await this._otbrService();
         const rank = N => (N.selected ? 0 : N.own ? 1 : 2);
         return {
-            technology:          'Thread',
+            technology:          this.network_technology,
             selected:            Selected,
             border_router:       Own.Network ? { network_id: Own.Network.network_id, network: Own.Network.network } : null,
             border_router_error: Own.error,
@@ -1834,11 +1861,21 @@ export class MatterAdapter extends ProtocolAdapter {
                 catch (err) { await disarm(); throw err; }
             }
 
+            // ★ "NOT YET" IS A REASON TO ASK AGAIN, NOT AN ANSWER. A quick device
+            // answers while it is still joining — an empty list, or the new
+            // network not yet connected — and stopping at that first answer
+            // failed a night light's move in 3.5 seconds (2026-12-10). Asked
+            // until it names the new network as connected, or the time is up;
+            // `now` keeps the last answer, so a device that was heard on another
+            // network still has its fail-safe ended at once below.
             const deadline = armed_at + expiry_s * 1000 - MatterAdapter.NETWORK_MOVE_MARGIN_MS;
             let now = null;
             while (Date.now() < deadline) {
-                try { now = await joined(); break; }
-                catch { await new Promise(resolve => setTimeout(resolve, MatterAdapter.NETWORK_RETRY_MS)); }
+                try {
+                    now = await joined();
+                    if (now === Target.network_id) break;
+                } catch { /* not reachable yet */ }
+                await new Promise(resolve => setTimeout(resolve, MatterAdapter.NETWORK_RETRY_MS));
             }
             const back_in = Math.max(0, Math.ceil((armed_at + expiry_s * 1000 - Date.now()) / 60_000));
             if (now !== Target.network_id) {

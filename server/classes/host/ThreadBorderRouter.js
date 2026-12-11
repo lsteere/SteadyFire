@@ -240,6 +240,8 @@ export class ThreadBorderRouter {
         this._url = config.url || _DEFAULT_URL;
         // address -> { name, at }: serverNames' answers, misses included.
         this._PEER_NAMES = new Map();
+        // network id -> the name its border routers last announced (networkName).
+        this._NETWORK_NAMES = new Map();
     }
 
     /**
@@ -576,7 +578,7 @@ export class ThreadBorderRouter {
     async browseBorderRouters() {
         const Heard_ = await browse(_MESHCOP, err =>
             log(this.App, 'DEBUG', 'THREAD', `Border router browse failed: ${err.message}`));
-        return Heard_.filter(Heard => Heard.Txt.xp).map(({ Txt, address }) => ({
+        const Routers_ = Heard_.filter(Heard => Heard.Txt.xp).map(({ Txt, address }) => ({
             network_id: Txt.xp.toString('hex'),
             network:    Txt.nn?.toString('utf8') ?? null,
             id:         Txt.xa?.toString('hex') ?? null,
@@ -584,6 +586,26 @@ export class ThreadBorderRouter {
             address,
             Omr:        _readOmr(Txt.omr),
         }));
+        for (const Router of Routers_) {
+            if (Router.network) this._NETWORK_NAMES.set(Router.network_id, Router.network);
+        }
+        return Routers_;
+    }
+
+    /**
+     * A network's name as its border routers last announced it, from the
+     * browses already made (HealthMonitor's, every 30 seconds) — never a browse
+     * of its own. Null for a network no border router has been heard for.
+     *
+     * ★ Better than what a device reports: its ThreadNetworkDiagnostics name
+     * can stay on the network it left (2026-12-10, a device moved to "Tst"
+     * still said "OpenThread-e7c0").
+     *
+     * @param {string} network_id - bare lower-case hex
+     * @returns {string|null}
+     */
+    networkName(network_id) {
+        return this._NETWORK_NAMES.get(network_id) ?? null;
     }
 
     /**
