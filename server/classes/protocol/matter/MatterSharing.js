@@ -23,6 +23,10 @@ const _OPERATIONAL_CREDENTIALS = 62;
 const _FABRICS                 = 1;
 const _SUPPORTED_FABRICS       = 2;
 const _CURRENT_FABRIC_INDEX    = 5;
+// Matter's test vendor ids. The registry names them "Test Vendor", which is
+// true of no app a person has: an app without a label under one is unnamed.
+const _TEST_VENDOR_MIN = 0xFFF1;
+const _TEST_VENDOR_MAX = 0xFFF4;
 
 // AdministratorCommissioning's own status codes.
 const _BUSY            = 2;
@@ -89,9 +93,10 @@ export class MatterSharing {
 
         const apps = Fabrics_.map(Fabric_ => {
             const vendor_id = Fabric_.vendorId ?? null;
+            const test_id   = vendor_id >= _TEST_VENDOR_MIN && vendor_id <= _TEST_VENDOR_MAX;
             return {
                 label:       (Fabric_.label ?? '').trim() || null,
-                maker:       vendor_id != null ? (Vendor_Names?.[String(vendor_id)] ?? null) : null,
+                maker:       vendor_id != null && !test_id ? (Vendor_Names?.[String(vendor_id)] ?? null) : null,
                 this_server: Fabric_.fabricIndex === ours,
             };
         });

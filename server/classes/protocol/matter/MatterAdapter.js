@@ -54,6 +54,7 @@ import { advertService, readPhoneAdvert } from './MatterPhoneRadio.js';
 import { matterReadiness }        from './MatterReadiness.js';
 import { ProtocolAdapter }        from '../ProtocolAdapter.js';
 import { installRoot }            from '../../Config.js';
+import { serverName }             from '../../../../shared/Manifest.js';
 import { log }                    from '../../../../shared/Utils.js';
 import { COMMISSION_TIMEOUT_MS, ERRORS, RELAY_OPS, formatDurationWords } from '../../../../shared/Shared.js';
 import { buildId, parseId }       from '../../../../shared/cid.js';
@@ -233,6 +234,8 @@ export class MatterAdapter extends ProtocolAdapter {
             store:         MATTER_STORE_NAME,
             fabric_id:     MatterAdapter.FABRIC_ID,
             vendor_id:     MatterAdapter.VENDOR_ID,
+            // Part of what other apps call this server (MatterFabric fabricLabel).
+            server_name:   serverName(app.config?.server_name),
             bluetooth_hci: app.config?.matter?.bluetooth_hci ?? null,
         }, {
             onAttribute:    Report => this._onAttribute(Report),

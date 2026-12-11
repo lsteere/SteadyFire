@@ -28,6 +28,33 @@ import { createPhoneRadio } from './MatterPhoneRadio.js';
 import { isAnotherServer, describeProcess } from '../../host/InstanceLock.js';
 
 const _ADMIN_NODE_ID     = 112233n;
+
+// Matter's limit on a fabric label, in UTF-8 bytes.
+const _LABEL_MAX_BYTES   = 32;
+
+/**
+ * What a device's other apps call this server: the brand and something no
+ * other server of ours carries — its server name, else a code from its own
+ * fabric id (the first four hex digits of the compressed id).
+ *
+ * ★★ A DEVICE REFUSES A NAME ANOTHER OF ITS APPS HAS. Matter requires every
+ * fabric label on a device to differ, and every server had the bare brand: the
+ * second server to pair a device got LabelConflict (status 10) and no label at
+ * all, so the device's Share sheet on the first named it by its maker id —
+ * Matter's test id, "Test Vendor" (2026-12-11, dev and tst).
+ *
+ * @param {?string} server_name  config.server_name, already through serverName()
+ * @param {?bigint} global_id    the fabric's compressed id, once it is open
+ * @returns {string}
+ */
+export function fabricLabel(server_name, global_id) {
+    const code = global_id != null ? BigInt(global_id).toString(16).toUpperCase().padStart(16, '0').slice(0, 4) : null;
+    const tail = server_name ?? code;
+    if (!tail) return BRAND;
+    let label = `${BRAND} ${tail}`;
+    while (Buffer.byteLength(label, 'utf8') > _LABEL_MAX_BYTES) label = label.slice(0, -1);
+    return label.trim();
+}
 const _READ_TIMEOUT_MS   = 30000;
 // Opening a window is two commands; a sleepy device may take a wake-up for each.
 const _WINDOW_TIMEOUT_MS = 60000;
@@ -423,7 +450,7 @@ export class MatterFabric {
         // not there, so the fabric check below would refuse AFTER leaving an empty
         // one, and every retry (every 5 seconds) then opens a fabric the paired
         // devices have never heard of.
-        const { storage_path, store, fabric_id, vendor_id } = this._Config;
+        const { storage_path, store, fabric_id, vendor_id, server_name } = this._Config;
         if (!may_create && !fs.existsSync(path.join(storage_path, store))) {
             throw new Error(`Store ${store} is missing from ${storage_path}, and a new fabric would orphan the paired devices`);
         }
@@ -460,9 +487,9 @@ export class MatterFabric {
         this._startDclServices(Env);
 
         const Admin_ = {
-            // What a device's other apps call us. The library sends a changed label
-            // to each device itself, when it next connects.
-            adminFabricLabel: BRAND,
+            // What a device's other apps call us (fabricLabel). The library sends a
+            // changed label to each device itself, once per start.
+            adminFabricLabel: fabricLabel(server_name, null),
             adminFabricId:    FabricId(BigInt(fabric_id)),
             adminNodeId:      NodeId(_ADMIN_NODE_ID),
         };
@@ -494,6 +521,13 @@ export class MatterFabric {
 
         const Authority = await this._Node.env.load(FabricAuthority);
         this._Fabric = await Authority.defaultFabric({ ...Admin_, adminVendorId: VendorId(vendor_id) });
+        // A server with no name is told apart by its fabric's id, known only now.
+        // Before start, so pairing and the once-per-start push both use it.
+        const label = fabricLabel(server_name, this._Fabric.globalId);
+        if (label !== Admin_.adminFabricLabel) {
+            await this._Fabric.setLabel(label);
+            await this._Node.set({ controller: { adminFabricLabel: label } });
+        }
 
         this._Node.env.get(ChangeNotificationService).change.on(Change => this._guard('change', () => this._onChange(Change)));
         for (const Peer of this.peers()) this._watchPeer(Peer);
