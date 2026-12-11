@@ -746,6 +746,10 @@ export class DeviceProjection {
             // Whether the device page offers Identify — the cluster the command
             // itself would send to (DeviceService.identifyCluster).
             can_identify:         !!this.App.DeviceService.identifyCluster((services || []).map(s => s.endpoint_cid)),
+            // Whether Device Settings offers Share with another app. The
+            // node-owning device only: sharing a bridged child would share its
+            // bridge and every sibling with it.
+            can_share:            !!node && dev.bridge_cid == null && !!Adapter?.can_share_node,
             services,
         };
     }

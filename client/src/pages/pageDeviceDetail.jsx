@@ -23,6 +23,7 @@ import { applyClusterStateToDevices } from '../utils/clusterState.js';
 import { IMPORTANCE_LEVELS, importanceLevel, removeBlockReason, disableTarget } from '../utils/helpers.js';
 import { EndpointIcon, DeviceBadges, ServiceArtwork, DeviceKindIcon, ReadingTags } from '../parts/deviceComponents.jsx';
 import MoveNetworkButton from '../parts/buttonMoveNetwork.jsx';
+import ShareDeviceSheet  from '../parts/sheetShareDevice.jsx';
 import Header                          from '../parts/header.jsx';
 import Sheet  from '../parts/sheet.jsx';
 import { useLocationPicker } from '../hooks/useLocationPicker.jsx';
@@ -225,6 +226,7 @@ export default function ServiceDetailPage({
     // Picklist sheets inside the Device Settings card.
     const [offlineSheetOpen, setOfflineSheetOpen] = useState(false);
     const [deviceSheetOpen,  setDeviceSheetOpen]  = useState(false);
+    const [shareSheetOpen,   setShareSheetOpen]   = useState(false);
     const [wifiSheetOpen,    setWifiSheetOpen]    = useState(false);
     const [batterySheetOpen, setBatterySheetOpen] = useState(false);
     // Service image picker state
@@ -1030,9 +1032,8 @@ export default function ServiceDetailPage({
                 <BatterySheet open={batterySheetOpen} onClose={() => setBatterySheetOpen(false)}
                               units={device ? [device] : []} send={send} />
 
-                {/* Device Settings — the header gear's sheet. One row today; it
-                    is a sheet of rows rather than the offline picker itself so
-                    the next device-level setting has somewhere to go. */}
+                {/* Device Settings — the header gear's sheet: the device's own
+                    settings, and sharing it with another app. */}
                 <Sheet
                     open={deviceSheetOpen}
                     title={t('detail.device_settings')}
@@ -1044,10 +1045,21 @@ export default function ServiceDetailPage({
                                 <span className="font-sm dim">{t(importanceLevel(device.importance ?? 'notify').labelKey)}</span>
                             </span>
                         ),
-                    }]}
-                    onSelect={v => { if (v === 'offline') setOfflineSheetOpen(true); }}
+                    }, ...(device.can_share && canRun(user, COMMANDS.NODE_SHARE) ? [{
+                        value: 'share',
+                        action: true,
+                        label: t('detail.share'),
+                        detail: t('detail.share_hint'),
+                    }] : [])]}
+                    onSelect={v => {
+                        if (v === 'offline') setOfflineSheetOpen(true);
+                        if (v === 'share')   setShareSheetOpen(true);
+                    }}
                     onClose={() => setDeviceSheetOpen(false)}
                 />
+                <ShareDeviceSheet open={shareSheetOpen} onClose={() => setShareSheetOpen(false)}
+                                  send={send} node_cid={device.node_cid} name={deviceLabel(device)}
+                                  showToast={showToast} />
 
                 {Location_.sheet}
                 <Sheet

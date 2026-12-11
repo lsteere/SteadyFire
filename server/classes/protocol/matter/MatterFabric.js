@@ -29,6 +29,8 @@ import { isAnotherServer, describeProcess } from '../../host/InstanceLock.js';
 
 const _ADMIN_NODE_ID     = 112233n;
 const _READ_TIMEOUT_MS   = 30000;
+// Opening a window is two commands; a sleepy device may take a wake-up for each.
+const _WINDOW_TIMEOUT_MS = 60000;
 const _RENEW_WAIT_MS     = 5000;
 const _OTA_PROVIDER_ID   = 'ota-provider';
 const _AGGREGATOR_DEVICE_TYPE = 14;
@@ -704,9 +706,11 @@ export class MatterFabric {
      * @returns {Promise<*>} the value in the app's vocabulary
      * @throws if the device cannot be read
      */
-    async readAttribute(Peer, endpoint_id, cluster_id, attribute_id, timeout_ms = _READ_TIMEOUT_MS) {
+    // fabric_filter false reads a fabric-scoped list whole, every app's entry
+    // rather than only ours (the apps a device is shared with).
+    async readAttribute(Peer, endpoint_id, cluster_id, attribute_id, timeout_ms = _READ_TIMEOUT_MS, { fabric_filter = true } = {}) {
         const { Read, EndpointNumber, ClusterId, AttributeId } = this._Lib;
-        const Request = Read({ attributes: [{
+        const Request = Read({ fabricFilter: fabric_filter, attributes: [{
             endpointId:  EndpointNumber(Number(endpoint_id)),
             clusterId:   ClusterId(Number(cluster_id)),
             attributeId: AttributeId(Number(attribute_id)),
@@ -727,6 +731,19 @@ export class MatterFabric {
         })();
 
         return _within(reading, timeout_ms, 'Read timed out');
+    }
+
+    /**
+     * Open a device to one more app under a fresh random code (an enhanced
+     * commissioning window, which every device supports). The library closes
+     * any window already open first.
+     *
+     * @returns {Promise<{manual_code: string}>} the 11-digit code, unformatted
+     */
+    async openCommissioningWindow(Peer, seconds) {
+        const Codes_ = await _within(Peer.openEnhancedCommissioningWindow(this._Lib.Seconds(seconds)),
+            _WINDOW_TIMEOUT_MS, 'The device did not answer');
+        return { manual_code: String(Codes_.manualPairingCode) };
     }
 
     _clusterModel(cluster_id) {

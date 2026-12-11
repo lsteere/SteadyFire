@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, _buildArgList, _liveAttrBounds, nodeLastSeen, danglingIfDeleted, discardsIfDeleted } from './_shared.js';
-import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
+import { CommandError, requireParams, _buildArgList, _liveAttrBounds, nodeLastSeen, danglingIfDeleted, discardsIfDeleted, actingPerson } from './_shared.js';
+import { COMMANDS, ERRORS, EVENTS, LOG_EVENT, ORIGIN } from '../../../../shared/Shared.js';
 import { GLOBAL_ATTRIBUTE } from '../../../../shared/GlobalAttributes.js';
 import { log, cidName } from '../../../../shared/Utils.js';
 import { REMOVED_HOW } from '../../managers/RemovedNames.js';
@@ -39,6 +39,42 @@ export function nodeHandlers(app) {
         }
 
         return { node, adapter };
+    };
+
+    // Resolve a node to the adapter that can share it with another app, or
+    // refuse with a reason a person can act on. Shared by the three sharing
+    // handlers, as firmwareAdapter is by the firmware ones.
+    const shareAdapter = (node_cid) => {
+        const node = app.DeviceService.getNode(node_cid);
+        if (!node) {
+            throw new CommandError(ERRORS.NODE_NOT_FOUND, `Node not found: ${node_cid}`);
+        }
+        const adapter = app.adapterFor(node.protocol);
+        if (!adapter?.can_share_node) {
+            throw new CommandError(ERRORS.INVALID_OPERATION,
+                `${node.protocol} devices are shared from their maker's own app, not from here.`);
+        }
+        return { node, adapter };
+    };
+
+    // The adapter's own words say why a device could not be asked; they travel.
+    const sharing = async (work) => {
+        try {
+            return await work();
+        } catch (err) {
+            throw new CommandError(ERRORS.COMMAND_FAILED, err.message);
+        }
+    };
+
+    const recordShare = (node_cid, outcome, user, expires_at = null) => {
+        app.EventLog?.record({
+            event_type:   LOG_EVENT.NODE_SHARE,
+            source:       'client',
+            initiated_by: ORIGIN.UI,
+            target_cid:   node_cid,
+            new_value:    outcome,
+            metadata:     { by: actingPerson(user), ...(expires_at ? { expires_at } : {}) },
+        });
     };
 
     return {
@@ -516,6 +552,37 @@ export function nodeHandlers(app) {
             // The first reading rides back here, so the card never guesses one.
             return { node_cid: params.node_cid, started: true, version,
                      live: app.Firmware.progressOf(node) };
+        },
+
+        // ====================================================================
+        // SHARING — the same device in another app as well
+        // ====================================================================
+        // ★ The code goes back to the person who asked and nowhere else: not
+        // the log, not the event log, not a broadcast (ProtocolAdapter).
+        [COMMANDS.NODE_GET_SHARING]: async (params) => {
+            requireParams(params, ['node_cid']);
+            const { node, adapter } = shareAdapter(params.node_cid);
+            return { node_cid: params.node_cid, ...await sharing(() => adapter.getSharing(node.node_id)) };
+        },
+
+        [COMMANDS.NODE_SHARE]: async (params, user) => {
+            requireParams(params, ['node_cid']);
+            const { node, adapter } = shareAdapter(params.node_cid);
+            const Shared_ = await sharing(() => adapter.shareNode(node.node_id));
+            log(app, 'INFO', 'NODE_SHARE',
+                `${params.node_cid} opened to another app until ${Shared_.expires_at} by ${user?.email || user?.user_id || 'unknown'}`);
+            recordShare(params.node_cid, 'opened', user, Shared_.expires_at);
+            return { node_cid: params.node_cid, code: Shared_.code, expires_at: Shared_.expires_at };
+        },
+
+        [COMMANDS.NODE_STOP_SHARING]: async (params, user) => {
+            requireParams(params, ['node_cid']);
+            const { node, adapter } = shareAdapter(params.node_cid);
+            await sharing(() => adapter.stopSharing(node.node_id));
+            log(app, 'INFO', 'NODE_STOP_SHARING',
+                `${params.node_cid} closed to other apps by ${user?.email || user?.user_id || 'unknown'}`);
+            recordShare(params.node_cid, 'stopped', user);
+            return { node_cid: params.node_cid, stopped: true };
         },
 
         // ====================================================================

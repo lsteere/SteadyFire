@@ -49,6 +49,12 @@
 //   checkFirmwareUpdate(node_id)               network: is something newer out
 //   applyFirmwareUpdate(node_id, version)      start the transfer
 //
+// Sharing interface -- another app controlling the same device, IF this protocol allows it:
+//   can_share_node                             can a device be shared from here
+//   getSharing(node_id)                        which apps have it, how many it holds, a code still open
+//   shareNode(node_id)                         a one-time code another app adds it with
+//   stopSharing(node_id)                       close that code before it runs out
+//
 // Mesh interface -- the radio network's own map, IF this protocol has one:
 //   can_map_mesh                               can this protocol draw its mesh
 //   getMeshTopology()                          devices, links, signal per link
@@ -659,6 +665,73 @@ export class ProtocolAdapter {
      */
     async applyFirmwareUpdate(node_id, version) {
         throw new Error(`${this.constructor.name}.applyFirmwareUpdate() not implemented`);
+    }
+
+    // ========================================================================
+    // SHARING — the same device in another app as well
+    // ========================================================================
+    // A person adds a device they already have here to another app (another
+    // server, a phone's home app) without resetting it. The other app takes a
+    // one-time code; this server's own pairing is untouched.
+    //
+    // ★ The code is handed to the person who asked and to nobody else: whoever
+    // holds it can add the device to an app of their own, and a lock shared
+    // that way opens for them. Never logged, stored or broadcast.
+
+    /**
+     * Whether a device on this protocol can be shared from here.
+     *
+     * Same shape as can_remove_node. A cloud protocol (YoLink) shares in its
+     * vendor's own app, which this server cannot do for it.
+     *
+     * @returns {boolean}
+     */
+    get can_share_node() {
+        return false;
+    }
+
+    /**
+     * Which apps the device is in, how many it can hold, and whether a code
+     * this server gave out is still open. Asks the device, so it can be slow.
+     *
+     * Mandatory-IF-you-declare-it (can_share_node).
+     *
+     * @param {number} node_id
+     * @returns {Promise<{apps: Array<{label: ?string, maker: ?string, this_server: boolean}>,
+     *                    max: ?number, open_until: ?string}>}
+     *          label: what the app calls itself; maker: who made it; max: null
+     *          when the device does not say; open_until: ISO, null when no code
+     *          of ours is open
+     */
+    async getSharing(node_id) {
+        throw new Error(`${this.constructor.name}.getSharing() not implemented`);
+    }
+
+    /**
+     * Open the device to one more app, for a limited time, and return the code
+     * that app adds it with. A code given out before is closed first.
+     *
+     * Mandatory-IF-you-declare-it (can_share_node).
+     *
+     * @param {number} node_id
+     * @returns {Promise<{code: string, expires_at: string}>} the code as a person types it
+     * @throws with words worth showing when the device cannot be reached or refuses
+     */
+    async shareNode(node_id) {
+        throw new Error(`${this.constructor.name}.shareNode() not implemented`);
+    }
+
+    /**
+     * Close a code given out by shareNode before it runs out. A code already
+     * used or run out is not an error.
+     *
+     * Mandatory-IF-you-declare-it (can_share_node).
+     *
+     * @param {number} node_id
+     * @returns {Promise<void>}
+     */
+    async stopSharing(node_id) {
+        throw new Error(`${this.constructor.name}.stopSharing() not implemented`);
     }
 
     // ========================================================================

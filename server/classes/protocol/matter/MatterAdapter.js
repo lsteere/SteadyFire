@@ -44,6 +44,7 @@ import { promisify }              from 'util';
 import { MATTER_STORE_NAME, MatterFabric } from './MatterFabric.js';
 import { MatterTime }             from './MatterTime.js';
 import { MatterFirmware }         from './MatterFirmware.js';
+import { MatterSharing }          from './MatterSharing.js';
 import { MatterCommands }         from './MatterCommands.js';
 import { MatterCredentials }      from './MatterCredentials.js';
 import { advertFields, bluetoothPicker, connectedThreadNetworks, decodeSetupCode, discriminatorLabel, isSetupCode,
@@ -253,6 +254,7 @@ export class MatterAdapter extends ProtocolAdapter {
         });
         this._Time = new MatterTime(app, this._Link);
         this._Firmware = new MatterFirmware(this._Link);
+        this._Sharing  = new MatterSharing(this._Link);
         this._Commands = new MatterCommands(app, this.protocol);
         // A lock's users and codes. It reaches the device only through these
         // two calls, so it never holds a peer.
@@ -953,6 +955,11 @@ export class MatterAdapter extends ProtocolAdapter {
      * We host the OTA Provider, so firmware genuinely can be updated from here.
      */
     get can_update_firmware() {
+        return true;
+    }
+
+    // Every Matter device belongs to several apps at once (MatterSharing).
+    get can_share_node() {
         return true;
     }
 
@@ -3265,6 +3272,22 @@ export class MatterAdapter extends ProtocolAdapter {
         await this._Firmware.apply(this._requirePeer(node_id), version);
         this._stampFirmwareHeard(node_id);
         this._FIRMWARE_ATTEMPTS.delete(Number(node_id));
+    }
+
+    // ========================================================================
+    // SHARING
+    // ========================================================================
+
+    async getSharing(node_id) {
+        return this._Sharing.describe(this._requirePeer(node_id), this._Link.vendorNames());
+    }
+
+    async shareNode(node_id) {
+        return this._Sharing.open(this._requirePeer(node_id));
+    }
+
+    async stopSharing(node_id) {
+        return this._Sharing.stop(this._requirePeer(node_id));
     }
 
     // ========================================================================

@@ -167,6 +167,11 @@ export const COMMANDS = {
     NODE_UPDATE_FIRMWARE:   'node.updateFirmware',
     // Move a device onto the chosen network without a factory reset.
     NODE_MOVE_NETWORK:      'node.moveNetwork',
+    // Share a device with another app (adapter can_share_node): which apps it
+    // is in, a one-time code for one more, and closing that code early.
+    NODE_GET_SHARING:       'node.getSharing',
+    NODE_SHARE:             'node.share',
+    NODE_STOP_SHARING:      'node.stopSharing',
 
     // Endpoints
     //
@@ -824,6 +829,10 @@ export const LOG_EVENT = Object.freeze({
     // nothing here: the device being added is its record. No target_cid —
     // there is no node yet. Nothing reads it yet.
     PAIRING:          'pairing',
+    // A device shared with another app (NODE_SHARE). target_cid is the node;
+    // new_value 'opened' | 'stopped'; metadata = { by, expires_at }. ★ Never
+    // the code: whoever holds it can add the device to an app of their own.
+    NODE_SHARE:       'node_share',
     // A reading moved between bands of its Range. target_cid is the reading
     // (an attribute cid or a calculated reading's cid); old_value / new_value
     // are the band NAMES; metadata = { range_cid, band_id, level, value,
