@@ -8,6 +8,7 @@ import { REPO } from '../../../../shared/Brand.js';
 import { inventoryCounts, inventoryList } from '../../monitor/Inventory.js';
 import { runningJobs } from '../../monitor/Jobs.js';
 import { networkMap, deviceConnections } from '../../domain/NetworkMap.js';
+import { DeviceProjection } from '../../managers/DeviceProjection.js';
 
 // Protocols with a mesh this server can map. DERIVED from the adapters, never a
 // list: one that gains the ability joins by answering can_map_mesh.
@@ -34,7 +35,7 @@ function networkAdapter(app, protocol) {
 // Only what is already held (the node caches): this rides the status poll, so
 // it never browses or asks a border router.
 // ★ A device acknowledged on Home (DEVICE_ACK_NETWORK) is left out while it is
-// still on the network it was acknowledged on (node.network_acked).
+// still on the network it was acknowledged on (DeviceProjection.networkAcked).
 async function networkStatus(app) {
     const Nodes_ = Object.values(app.DeviceService?.getAllNodes() ?? {});
     const Acked_ = new Map((await app.Database.all(
@@ -50,7 +51,7 @@ async function networkStatus(app) {
                 if (N.protocol !== protocol) return false;
                 const Network_ = adapter.networkOf(N.node_id);
                 return Network_?.selected === false && !Network_.moving
-                    && Acked_.get(N.node_cid) !== Network_.network_id;
+                    && !DeviceProjection.networkAcked(Network_, Acked_.get(N.node_cid));
             })
             .map(N => N.node_cid);
         if (elsewhere.length === 0) continue;

@@ -155,7 +155,7 @@ export function deviceHandlers(app) {
         // dropped in migration 2068 because no writer ever gave it that
         // meaning; see nodeLastSeen() in _shared.js.
         const node_row    = await app.Database.get(
-            `SELECT importance, date_commissioned, offline_acked_since, commission_acked_at
+            `SELECT importance, date_commissioned, offline_acked_since, commission_acked_at, network_acked
                FROM node WHERE node_cid = ?`, [dev.node_cid]);
         const offline_since = (node?.status !== 1)
             ? (await app.Database.get(

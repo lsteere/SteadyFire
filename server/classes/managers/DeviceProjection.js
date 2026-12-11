@@ -584,17 +584,33 @@ export class DeviceProjection {
     }
 
     // The projection's `mesh_network`, from the adapter's one rule (networkOf):
-    // { name, selected, moving, target } — target the chosen network's name,
-    // what a Move would put it on.
-    _meshNetwork(protocol, node_id) {
+    // { name, selected, moving, target, acked } — target the chosen network's
+    // name, what a Move would put it on; acked, see networkAcked.
+    _meshNetwork(protocol, node_id, network_acked) {
         const Adapter = this.App.adapterFor(protocol);
         if (!Adapter?.can_choose_network) return null;
         const Network_ = Adapter.networkOf(node_id);
         const Target   = Adapter.selectedNetwork();
         return Network_
             ? { name: Network_.network ?? Network_.network_id, selected: Network_.selected,
-                moving: Network_.moving, target: Target ? Target.network ?? Target.network_id : null }
+                moving: Network_.moving, target: Target ? Target.network ?? Target.network_id : null,
+                acked: DeviceProjection.networkAcked(Network_, network_acked) }
             : null;
+    }
+
+    /**
+     * ★ THE one rule for "somebody said leave it there" (DEVICE_ACK_NETWORK,
+     * node.network_acked): it holds while the device is still on the network it
+     * was acknowledged on, and lapses if it turns up on another. Read by Home's
+     * card (System networkStatus) and the device page's warning, so the two
+     * cannot disagree.
+     *
+     * @param {?{network_id: string}} Network_  the adapter's networkOf answer
+     * @param {?string} network_acked           node.network_acked
+     * @returns {boolean}
+     */
+    static networkAcked(Network_, network_acked) {
+        return !!Network_ && network_acked != null && network_acked === Network_.network_id;
     }
 
     /**
@@ -635,7 +651,8 @@ export class DeviceProjection {
      * @param {object}  dev          - `device` row, INCLUDING is_bridge
      * @param {?object} node         - live DeviceService Node, or null if unindexed
      * @param {?object} node_row     - `node` row: importance, date_commissioned,
-     *                                 offline_acked_since, commission_acked_at
+     *                                 offline_acked_since, commission_acked_at,
+     *                                 network_acked
      * @param {object[]} services    - already-built service POJOs
      * @param {?object} primary      - the primary service row
      * @param {?string} offline_since
@@ -732,7 +749,7 @@ export class DeviceProjection {
             // "cannot tell" — no warning shown for it. The node-owning device
             // only: a bridged child rides its bridge's radio.
             mesh_network:         is_thread && node && dev.bridge_cid == null
-                                  ? this._meshNetwork(protocol, node.node_id) : null,
+                                  ? this._meshNetwork(protocol, node.node_id, node_row?.network_acked) : null,
             // The WEAKEST hop on the mesh path to the border router, from the
             // last walk — a mesh device's answer to wifi_rssi. The chart key is
             // sent only once a reading exists, so no empty chart is offered.
@@ -783,7 +800,7 @@ export class DeviceProjection {
         // it gained needed a fifth map, and the single-device path — which has
         // the row in hand — silently answered differently for the two nobody
         // remembered to add.
-        const node_rows      = await this.App.Database.all(`SELECT node_cid, importance, date_commissioned, offline_acked_since, commission_acked_at FROM node`);
+        const node_rows      = await this.App.Database.all(`SELECT node_cid, importance, date_commissioned, offline_acked_since, commission_acked_at, network_acked FROM node`);
         const nodeRowByCid   = new Map(node_rows.map(r => [r.node_cid, r]));
 
         const servicesByDevice = new Map();

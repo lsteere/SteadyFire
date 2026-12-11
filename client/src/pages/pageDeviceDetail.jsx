@@ -812,8 +812,11 @@ export default function ServiceDetailPage({
     // sends the user to the bridge, where that flag lives with its own card.
     const isBridgeChild = !!device?.bridge_cid && !device?.is_bridge;
     const hasIdentify      = !!device?.can_identify;
-    // The device's Thread network, when it is not the one this server chose.
-    const elsewhere = device?.mesh_network?.selected === false ? device.mesh_network : null;
+    // The device's Thread network, when it is not the one this server chose —
+    // unless somebody acknowledged it there on Home (mesh_network.acked): then
+    // the badge's "!" is the only reminder, and Move is on the Thread card.
+    const elsewhere = device?.mesh_network?.selected === false && !device.mesh_network.acked
+        ? device.mesh_network : null;
 
     const serviceRows = (device?.services || [])
         .filter(svc => svc.endpoint_type_name)
