@@ -192,6 +192,9 @@ export const COMMANDS = {
     DEVICE_ACK_OFFLINE:     'device.ackOffline',
     DEVICE_TOGGLE:          'device.toggle',
     DEVICE_ACK_COMMISSION:  'device.ackCommission',
+    // Leave Home's "on another network" notice for these devices while they stay
+    // on the network they are on now (migration 5038).
+    DEVICE_ACK_NETWORK:     'device.ackNetwork',
 
     // Node control surface (commands + writable attrs for device control page)
     NODE_GET_CONTROL:       'node.getControl',

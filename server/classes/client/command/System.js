@@ -43,8 +43,13 @@ async function nameMoveAll(app, Job) {
 // not one on its way over, which is what somebody just asked for.
 // Only what is already held (the node caches): this rides the status poll, so
 // it never browses or asks a border router.
-function networkStatus(app) {
+// ★ A device acknowledged on Home (DEVICE_ACK_NETWORK) is left out while it is
+// still on the network it was acknowledged on (node.network_acked).
+async function networkStatus(app) {
     const Nodes_ = Object.values(app.DeviceService?.getAllNodes() ?? {});
+    const Acked_ = new Map((await app.Database.all(
+        `SELECT node_cid, network_acked FROM node WHERE network_acked IS NOT NULL`))
+        .map(Row => [Row.node_cid, Row.network_acked]));
     const Out_ = [];
     for (const protocol of [...new Set(Nodes_.map(N => N.protocol))].sort()) {
         const adapter = app.adapterFor(protocol);
@@ -54,7 +59,8 @@ function networkStatus(app) {
             .filter(N => {
                 if (N.protocol !== protocol) return false;
                 const Network_ = adapter.networkOf(N.node_id);
-                return Network_?.selected === false && !Network_.moving;
+                return Network_?.selected === false && !Network_.moving
+                    && Acked_.get(N.node_cid) !== Network_.network_id;
             })
             .map(N => N.node_cid);
         if (elsewhere.length === 0) continue;
@@ -355,7 +361,7 @@ export function systemHandlers(app) {
                                   || { count: 0, checked: false, checked_at: null, devices: [] },
 
                 // Our devices left on another radio network. See networkStatus.
-                networks:         networkStatus(app),
+                networks:         await networkStatus(app),
 
                 // What is running now that takes minutes — an install, a
                 // backup, a Move all — for Home's In progress. See monitor/Jobs.js.

@@ -2455,7 +2455,7 @@
   "home.fav_hint_2": " en cualquier dispositivo, rutina o nota para añadirlo aquí.",
   "home.newly_commissioned": "Dispositivos recién puestos en servicio",
   "home.current_issues": "Problemas actuales",
-  "home.network_elsewhere": "¡Los siguientes dispositivos {technology} administrados por este servidor se están comunicando en una red {technology} distinta de la seleccionada en este servidor!",
+  "home.network_elsewhere": "Estos dispositivos están en una red {technology} distinta de la que usa este servidor:",
   "home.other_issues": "Otros problemas",
   "discovery.section_title": "Dispositivos recién descubiertos",
   "discovery.add": "Añadir",

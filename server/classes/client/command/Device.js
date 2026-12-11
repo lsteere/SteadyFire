@@ -371,6 +371,30 @@ export function deviceHandlers(app) {
             return { ok: true };
         },
 
+        // Leave Home's "on another network" notice for these devices (migration
+        // 5038). Each is stamped with the network it is on NOW, so it comes back
+        // only if the device turns up on yet another one that is not ours. A
+        // device on the selected network, or one whose network cannot be told,
+        // is left as it is. The Thread badge's "!" is not affected, by decision.
+        [COMMANDS.DEVICE_ACK_NETWORK]: async (params, _user) => {
+            requireParams(params, ['node_cids']);
+            if (!Array.isArray(params.node_cids)) {
+                throw new CommandError(ERRORS.INVALID_OPERATION, 'node_cids must be a list');
+            }
+            let acked = 0;
+            for (const node_cid of params.node_cids) {
+                const node    = app.DeviceService.getNode(node_cid);
+                const adapter = node ? app.adapterFor(node.protocol) : null;
+                if (!adapter?.can_choose_network) continue;
+                const Network_ = adapter.networkOf(node.node_id);
+                if (Network_?.selected !== false) continue;
+                await app.Database.run(
+                    `UPDATE node SET network_acked = ? WHERE node_cid = ?`, [Network_.network_id, node_cid]);
+                acked++;
+            }
+            return { ok: true, acked };
+        },
+
         // Patch the device name and/or location_id; broadcasts via Device.setName
         // (name) or directly (location_id).
         [COMMANDS.DEVICE_UPDATE]: async (params, user) => {

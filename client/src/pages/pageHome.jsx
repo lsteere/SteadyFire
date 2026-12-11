@@ -678,7 +678,16 @@ export default function HomePage({
     // Our devices left on a radio network other than the one this server
     // chose — moved back on the Thread card, which is where these open. The
     // server sends a protocol only while it has some.
-    const networkIssues = systemStatus?.networks ?? [];
+    // Acknowledged here (DEVICE_ACK_NETWORK) leaves the card at once rather than
+    // at the next status poll, which leaves them out from then on.
+    const [networkAcked, setNetworkAcked] = useState(() => new Set());
+    const networkIssues = (systemStatus?.networks ?? [])
+        .map(N => ({ ...N, elsewhere: N.elsewhere.filter(cid => !networkAcked.has(cid)) }))
+        .filter(N => N.elsewhere.length > 0);
+    function ackNetwork(node_cids) {
+        setNetworkAcked(prev => new Set([...prev, ...node_cids]));
+        send(COMMANDS.DEVICE_ACK_NETWORK, { node_cids }).catch(err => showToast?.(err?.message ?? t('common.save_failed')));
+    }
     // Long jobs running now (monitor/Jobs.js): an install, a backup, a Move all.
     const jobs = systemStatus?.jobs ?? [];
 
@@ -917,11 +926,21 @@ export default function HomePage({
                                      onClick={() => onOpenSubsystem?.('border_router')}>
                                     <div className="col gap-xs">
                                         <span className="font-md">{t('home.network_elsewhere', { technology: N.technology ?? N.protocol })}</span>
-                                        <span className="font-sm dim">
-                                            {(devices || []).filter(d => !isContainer(d) && N.elsewhere.includes(d.node_cid)).map(d => deviceLabel(d)).join(', ')}
-                                        </span>
+                                        {(devices || []).filter(d => !isContainer(d) && N.elsewhere.includes(d.node_cid)).map(d => (
+                                            <span key={d.device_cid} className="font-sm dim">- {deviceLabel(d)}</span>
+                                        ))}
                                     </div>
-                                    <span className="shrink-0"><ForwardIcon /></span>
+                                    <div className="row-inline gap-sm shrink-0">
+                                        {canRun(user, COMMANDS.DEVICE_ACK_NETWORK) && (
+                                            <button
+                                                className="btn btn-secondary font-sm py-xs px-md"
+                                                onClick={(e) => { e.stopPropagation(); ackNetwork(N.elsewhere); }}
+                                            >
+                                                {t('home.ack')}
+                                            </button>
+                                        )}
+                                        <ForwardIcon />
+                                    </div>
                                 </div>
                             </div>
                         ))}

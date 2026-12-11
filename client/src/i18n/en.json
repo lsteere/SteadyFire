@@ -2454,7 +2454,7 @@
   "home.fav_hint_2": " on any device, routine or note to add it here.",
   "home.newly_commissioned": "Newly Commissioned Devices",
   "home.current_issues": "Current Issues",
-  "home.network_elsewhere": "The following {technology} devices managed by this server are communicating on a different {technology} network than the one selected on this server!",
+  "home.network_elsewhere": "These devices are on a different {technology} network than the one this server uses:",
   "home.other_issues": "Other Issues",
   "discovery.section_title": "Newly Discovered Devices",
   "discovery.add": "Add",
