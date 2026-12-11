@@ -172,7 +172,9 @@ export class MatterAdapter extends ProtocolAdapter {
             REBOOT_COUNT:       1,  // uint16 — moves on every restart; see _noteRebootCount
         },
         NETWORK_COMMISSIONING: {
-            NETWORKS: 1,  // list of { networkID, connected } — see networkOf
+            NETWORKS:               1,  // list of { networkID, connected } — see networkOf
+            LAST_NETWORKING_STATUS: 5,  // NetworkCommissioningStatusEnum of the last connect; 0 = Success
+            LAST_NETWORK_ID:        6,  // bytes — the network that last connect was to
         },
         GENERAL_COMMISSIONING: {
             BASIC_COMMISSIONING_INFO: 1,  // { failSafeExpiryLengthSeconds, maxCumulativeFailsafeSeconds }
@@ -311,6 +313,9 @@ export class MatterAdapter extends ProtocolAdapter {
         this._threadSelection = null;
         // Nodes being moved onto it right now (moveNodeNetwork), by node id.
         this._MOVING = new Set();
+        // What a device being moved reported about its connect, after it was
+        // told to connect: { status, id }, by node id. See _moveNode.
+        this._MOVE_HEARD = new Map();
         // The network a device was found on at the end of a move. It outranks the
         // stored value, which a device can change without saying so. Memory only.
         this._MOVED_TO = new Map();
@@ -358,6 +363,15 @@ export class MatterAdapter extends ProtocolAdapter {
             log(this.app, 'DEBUG', 'MatterAdapter.normalizeMessage',
                 `Dropped transient CurrentLevel=${raw_value} (0% floor) for node=${node_id} endpoint=${endpoint_id}`);
             return false;
+        }
+
+        // A device being moved can say it stayed where it was in a report while
+        // no read of it gets through (2026-12-10: a night light, for 4½ minutes).
+        const Heard = cluster_id === MatterAdapter.CLUSTER.NETWORK_COMMISSIONING
+            ? this._MOVE_HEARD.get(Number(node_id)) : null;
+        if (Heard) {
+            if (attribute_id === MatterAdapter.ATTRIBUTE.NETWORK_COMMISSIONING.LAST_NETWORKING_STATUS) Heard.status = raw_value;
+            if (attribute_id === MatterAdapter.ATTRIBUTE.NETWORK_COMMISSIONING.LAST_NETWORK_ID)        Heard.id     = this._hexOf(raw_value);
         }
 
         if (cluster_id === MatterAdapter.CLUSTER.OTA_REQUESTOR) {
@@ -1380,6 +1394,7 @@ export class MatterAdapter extends ProtocolAdapter {
     static NETWORK_CONNECT_REPLY_MS = 45_000;
     static NETWORK_READ_MS          = 20_000;
     static NETWORK_RETRY_MS         = 5_000;
+    static NETWORKING_SUCCESS       = 0;   // NetworkCommissioningStatusEnum Success
     // NetworkCommissioningStatusEnum and CommissioningErrorEnum, for refusals.
     static _NETWORKING_STATUS = {
         1: 'OutOfRange', 2: 'BoundsExceeded', 3: 'NetworkIdNotFound', 4: 'DuplicateNetworkId',
@@ -1463,8 +1478,11 @@ export class MatterAdapter extends ProtocolAdapter {
             }
         }
 
-        const network_id = this._heldNetworkId(this._getRawAttr(Raw_Node, 0,
-            MatterAdapter.CLUSTER.NETWORK_COMMISSIONING, MatterAdapter.ATTRIBUTE.NETWORK_COMMISSIONING.NETWORKS));
+        const stored = attribute_id => this._getRawAttr(Raw_Node, 0, MatterAdapter.CLUSTER.NETWORK_COMMISSIONING, attribute_id);
+        const network_id = this._reportedNetworkId(
+            stored(MatterAdapter.ATTRIBUTE.NETWORK_COMMISSIONING.NETWORKS),
+            stored(MatterAdapter.ATTRIBUTE.NETWORK_COMMISSIONING.LAST_NETWORKING_STATUS),
+            stored(MatterAdapter.ATTRIBUTE.NETWORK_COMMISSIONING.LAST_NETWORK_ID));
         if (!network_id) return null;
         // Named by its id from what border routers announce: the device's own
         // diagnostic name can stay on the network it left, as "connected" can.
@@ -1473,8 +1491,9 @@ export class MatterAdapter extends ProtocolAdapter {
         return { network_id, network: typeof name === 'string' && name !== '' ? name : null };
     }
 
-    // Which network a device is on, for SHOWING it: the connected entry, else
-    // the only one it holds.
+    // Which network a device is on, for SHOWING it, from what it reported: the
+    // connected entry; else the network its last connect SUCCEEDED on; else the
+    // only one it holds.
     //
     // ★ A STORED "connected" CAN STAY FALSE FOR GOOD. Devices report this list
     // once in the middle of a move, while they really are not attached yet, and
@@ -1483,22 +1502,32 @@ export class MatterAdapter extends ProtocolAdapter {
     // working on). A device holding one network is on that one: it can be on no
     // other, and it answers over it.
     //
+    // ★ THE LAST SUCCESSFUL CONNECT OUTRANKS WHAT IS HELD. A night light told to
+    // join a new network went straight back to its old one while holding only
+    // the new one's entry, for the five minutes of its fail-safe (2026-12-10).
+    // LastNetworkID with a Success status said so, and it was right for all four
+    // devices moved that night.
+    //
     // ⚠ NEVER for deciding a move has ARRIVED (_moveNode's joined): mid-move the
     // list holds only the new network, so this would say "there" before it is.
-    _heldNetworkId(Networks_) {
+    _reportedNetworkId(Networks_, last_status, last_id) {
         const joined = this._joinedNetworkId(Networks_);
         if (joined) return joined;
+        const last = last_status === MatterAdapter.NETWORKING_SUCCESS ? this._hexOf(last_id) : null;
+        if (last) return last;
         const Held_ = Array.isArray(Networks_) ? Networks_ : [];
-        if (Held_.length !== 1) return null;
-        const raw = Held_[0]?.[0] ?? Held_[0]?.networkId;
-        return typeof raw === 'string' && raw !== '' ? this._bytesOf(raw).toString('hex') : null;
+        return Held_.length === 1 ? this._hexOf(Held_[0]?.[0] ?? Held_[0]?.networkId) : null;
     }
 
     // The connected network's id in a NetworkCommissioning Networks list, as
     // bare lower-case hex, or null. Strict: what a move waits for.
     _joinedNetworkId(Networks_) {
         const Joined = (Array.isArray(Networks_) ? Networks_ : []).find(N => (N?.[1] ?? N?.connected) === true);
-        const raw = Joined?.[0] ?? Joined?.networkId;
+        return this._hexOf(Joined?.[0] ?? Joined?.networkId);
+    }
+
+    // A network id as it arrives (hex) to bare lower-case hex, or null.
+    _hexOf(raw) {
         return typeof raw === 'string' && raw !== '' ? this._bytesOf(raw).toString('hex') : null;
     }
 
@@ -1810,6 +1839,7 @@ export class MatterAdapter extends ProtocolAdapter {
             return await this._moveNode(id, hex, Target);
         } finally {
             this._MOVING.delete(id);
+            this._MOVE_HEARD.delete(id);
         }
     }
 
@@ -1849,6 +1879,10 @@ export class MatterAdapter extends ProtocolAdapter {
                 throw err;
             }
 
+            // Heard from here on only: RemoveNetwork already cleared both values,
+            // and on the devices measured the connect's own result arrived
+            // before its reply.
+            this._MOVE_HEARD.set(id, { status: null, id: null });
             let Reply = null;
             try {
                 Reply = await invoke(MatterAdapter.CLUSTER.NETWORK_COMMISSIONING, 'ConnectNetwork',
@@ -1868,14 +1902,48 @@ export class MatterAdapter extends ProtocolAdapter {
             // until it names the new network as connected, or the time is up;
             // `now` keeps the last answer, so a device that was heard on another
             // network still has its fail-safe ended at once below.
+            //
+            // ★ A DEVICE THAT STAYS WHERE IT WAS IS TOLD AT ONCE. A ThirdReality
+            // night light, four times on 2026-12-10, went back to its OLD network
+            // within three seconds of being told to connect to the new one, and
+            // said so: LastNetworkingStatus Success, LastNetworkID the old network.
+            // No wait ends that, so the move stops there and the fail-safe is
+            // ended, not run out. Heard in a report, or in two reads running —
+            // one read could catch a device that has not cleared the values from
+            // before and has not started switching yet.
+            const stayedOn = (status, network_id) => status === MatterAdapter.NETWORKING_SUCCESS && network_id === from;
             const deadline = armed_at + expiry_s * 1000 - MatterAdapter.NETWORK_MOVE_MARGIN_MS;
             let now = null;
+            let stayed = false;
+            let stayed_reads = 0;
             while (Date.now() < deadline) {
+                let answered = false;
                 try {
                     now = await joined();
+                    answered = true;
                     if (now === Target.network_id) break;
                 } catch { /* not reachable yet */ }
+
+                const Heard = this._MOVE_HEARD.get(id);
+                if (stayedOn(Heard?.status, Heard?.id)) { stayed = true; break; }
+                if (answered) {
+                    try {
+                        const status = await read(MatterAdapter.CLUSTER.NETWORK_COMMISSIONING, MatterAdapter.ATTRIBUTE.NETWORK_COMMISSIONING.LAST_NETWORKING_STATUS);
+                        const last   = this._hexOf(await read(MatterAdapter.CLUSTER.NETWORK_COMMISSIONING, MatterAdapter.ATTRIBUTE.NETWORK_COMMISSIONING.LAST_NETWORK_ID));
+                        stayed_reads = stayedOn(status, last) ? stayed_reads + 1 : 0;
+                    } catch {
+                        stayed_reads = 0;
+                    }
+                    if (stayed_reads >= 2) { stayed = true; break; }
+                } else {
+                    stayed_reads = 0;
+                }
                 await new Promise(resolve => setTimeout(resolve, MatterAdapter.NETWORK_RETRY_MS));
+            }
+            if (stayed) {
+                await disarm();
+                log(this.app, 'WARN', 'Matter', `Not moved: ${label} stayed on Thread network ${from} when told to join ${Target.network ?? Target.network_id}`);
+                throw new Error(`The device stayed on its old network instead of joining ${Target.network ?? 'the new one'}: it does not seem to change networks when asked. It keeps working where it is. To move it, reset it and pair it again on this server.`);
             }
             const back_in = Math.max(0, Math.ceil((armed_at + expiry_s * 1000 - Date.now()) / 60_000));
             if (now !== Target.network_id) {
