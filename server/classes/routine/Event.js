@@ -512,14 +512,6 @@ export class Event {
      * @param {string} event_cid - Composite ID of the attribute that changed
      */
     onEndpointAttributeChange(event_cid) {
-        // A device just reported, which means packets are reaching us over
-        // whatever medium this host uses. HealthMonitor's network probe is the
-        // only consumer: it needs a witness that does NOT have to get a fresh
-        // packet out to answer. Stamped here rather than in an adapter because
-        // this is the one door every protocol's inbound reports come through —
-        // a new adapter contributes to it without knowing it exists.
-        this.app.Health?.noteDeviceTraffic();
-
         const { attribute_cid } = parseId(event_cid);
         // No usable key (shouldn't happen) — process without serialization.
         if (!attribute_cid) return this._processEndpointAttributeChange(event_cid);

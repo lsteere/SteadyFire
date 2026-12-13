@@ -17,8 +17,9 @@
 // reach a person, storage, the protocols spoken over the links, then this
 // machine's own figures:
 //   network        — LAN reachability: three pings to the default gateway, and
-//                    if none is answered, the kernel's neighbour state for it as
-//                    a second witness that does not speak ICMP. Also reports
+//                    if none is answered, two witnesses that do not speak ICMP:
+//                    packets received on the route's interface since the last
+//                    probe, and the kernel's neighbour state for the gateway. Also reports
 //                    which medium the default route runs over, and the RSSI
 //                    when that is WiFi, as getStatus() `detail` — and, as a
 //                    reason with its own notices, that route's interface
@@ -215,9 +216,10 @@ export class HealthMonitor {
         // check cycle (see _check).
         this._Protocol_Health = new Map();
 
-        // When a device report last arrived, from any protocol. Null until the
-        // first one lands. See noteDeviceTraffic.
-        this._lastTrafficMs = null;
+        // The route interface's received-packet counter at the end of the last
+        // network probe: { iface, rx_packets }. Null until the first read. See
+        // _rxSinceLastProbe.
+        this._Rx_Last = null;
 
         // Medium + signal behind the default route, refreshed by the network
         // probe. Null until the first check completes.
@@ -835,7 +837,7 @@ export class HealthMonitor {
      *      answered.
      *   2. ONE PROTOCOL. ICMP echo is the most-dropped thing on a LAN and it was
      *      the only question asked. Two more witnesses answer now, and neither
-     *      speaks ICMP — see noteDeviceTraffic and _isGatewayConfirmed.
+     *      speaks ICMP — see _rxSinceLastProbe and _isGatewayConfirmed.
      *   3. THE REASON WAS THROWN AWAY. A bare catch could not tell "the gateway
      *      did not reply" from "ping could not be launched", so a fork failure
      *      under memory pressure read as an outage, and the only line in the log
@@ -888,6 +890,11 @@ export class HealthMonitor {
             .then(()   => ({ replied: true }))
             .catch(err => ({ replied: false, err }));
 
+        // Read every cycle, AFTER the ping, so the next probe's baseline is
+        // fresh and a reply to this one is never counted as the next one's
+        // evidence.
+        const rx_gained = await this._rxSinceLastProbe(Route.iface);
+
         if (Ping.replied) return true;
 
         // Exit 1 is the only code that means "ran fine, nothing answered".
@@ -902,13 +909,12 @@ export class HealthMonitor {
             return null;
         }
 
-        // WITNESS ONE: traffic that already arrived. Asked first because it is
-        // the only one that does not depend on a packet of ours getting OUT
-        // during the probe — see noteDeviceTraffic for why that matters.
-        const Traffic_Age = this._deviceTrafficAgeMs();
-        if (Traffic_Age !== null && Traffic_Age <= this._Poll.seconds * 1000) {
+        // WITNESS ONE: packets that already arrived on this interface. Asked
+        // first because it is the only one that does not depend on a packet of
+        // ours getting OUT during the probe — see _rxSinceLastProbe.
+        if (rx_gained > 0) {
             log(this.App, 'INFO', 'HealthMonitor',
-                `Gateway ${gateway} ignored 3 pings but a device reported ${Math.round(Traffic_Age / 1000)}s ago — network up`);
+                `Gateway ${gateway} ignored 3 pings but ${Route.iface} received ${rx_gained} packets since the last check — network up`);
             return true;
         }
 
@@ -919,56 +925,57 @@ export class HealthMonitor {
             return true;
         }
 
-        log(this.App, 'WARN', 'HealthMonitor', `Gateway ${gateway} did not answer 3 pings`);
+        log(this.App, 'WARN', 'HealthMonitor', `Gateway ${gateway} did not answer 3 pings`
+            + (rx_gained === null ? '' : ` and ${Route.iface} received ${rx_gained} packets since the last check`));
         return false;
     }
 
     /**
-     * Record that a device report just arrived, from any protocol.
+     * Packets the route's interface received since the last probe, read from
+     * the kernel's own counter (/sys/class/net/<iface>/statistics/rx_packets);
+     * null when there is no earlier reading on this interface, or the counter
+     * cannot be read. Updates the baseline every call.
      *
-     * Called by Event.onEndpointAttributeChange — the one door every adapter's
-     * inbound reports come through — so this needs no per-protocol wiring and
-     * cannot be medium-, OS- or vendor-specific.
+     * ★ THE WITNESS THAT DOES NOT HAVE TO TRANSMIT. The ping and the neighbour
+     * entry both need a packet of ours to get OUT, so a link that drops in
+     * BURSTS — wifi power management, a congested uplink, a busy virtual switch
+     * — fails them together. A healthy LAN delivers broadcast and multicast
+     * (ARP, mDNS, the router's IGMP queries and RAs) every minute without being
+     * asked, so a counter that moved is evidence already in hand.
      *
-     * ★ THE ONLY WITNESS THAT DOES NOT RIDE THE PATH IN QUESTION. Both of the
-     * other two have to get a packet OUT to answer: the ping obviously, and the
-     * neighbour entry because only a fresh ARP exchange refreshes REACHABLE. On
-     * a host whose link drops packets in BURSTS — any wifi NIC doing power
-     * management, a congested uplink, a busy virtual switch — the two fail
-     * together, because they are the same question asked twice. This one is
-     * already-collected evidence, so it costs no packet and cannot be defeated
-     * by the same burst.
+     * ★★ IT MEASURES THE INTERFACE IN QUESTION, AND NOTHING ELSE. Its
+     * predecessor counted DEVICE REPORTS from any protocol, assuming they all
+     * crossed the LAN. On 2026-12-12 the dev box's wlan0 went deaf for 14 hours
+     * while Thread devices kept reporting through this host's own border radio
+     * (wpan0), and every poll read those reports as "network up" — so the deaf
+     * WiFi restart (_isWifiDeaf) never ran. Any protocol with its own radio on
+     * the host (Thread, Bluetooth, a Zigbee stick) has the same blind spot.
      *
-     * @returns {void}
+     * ★ IT CAN ONLY EVER VETO: read after ping has already failed, and a counter
+     * that did not move falls through to the neighbour witness, then to ping's
+     * verdict. The counter is below the firewall, so frames UFW drops count.
+     *
+     * @param {string|null} iface
+     * @returns {Promise<number|null>}
      */
-    noteDeviceTraffic() {
-        this._lastTrafficMs = Date.now();
-    }
+    async _rxSinceLastProbe(iface) {
+        const Last = this._Rx_Last;
+        this._Rx_Last = null;
+        if (!iface) return null;
 
-    /**
-     * How long ago the last device report arrived, in ms; null if none ever has.
-     *
-     * ★ IT CAN ONLY EVER VETO, on the same terms as the neighbour witness: it is
-     * read only after ping has already failed, and silence is never taken as
-     * evidence of an outage. A house with no devices yet, or one that is simply
-     * quiet, falls through to exactly the behaviour that existed before it.
-     *
-     * ★ THE WINDOW IS THE POLL INTERVAL, not the ~2.6s the ping itself occupies.
-     * A verdict covers the interval it samples, and a report from anywhere in
-     * that interval contradicts "nothing can reach us". A 2.6s window would
-     * discard almost every report a quiet house produces.
-     *
-     * ⚠ A REAL OUTAGE STILL LANDS ON TIME, which is what separates this from the
-     * neighbour witness: when the link genuinely dies, reports stop arriving at
-     * once, so the stamp ages past the window within one poll. The neighbour
-     * entry, by contrast, lingers REACHABLE for ~45s after the gateway dies and
-     * can veto a genuine outage once.
-     *
-     * @returns {number|null}
-     */
-    _deviceTrafficAgeMs() {
-        if (this._lastTrafficMs === null) return null;
-        return Date.now() - this._lastTrafficMs;
+        let rx_packets;
+        try {
+            rx_packets = Number((await fsp.readFile(`/sys/class/net/${iface}/statistics/rx_packets`, 'utf8')).trim());
+        } catch {
+            return null;    // no sysfs, or the interface vanished — no opinion
+        }
+        if (!Number.isFinite(rx_packets)) return null;
+
+        this._Rx_Last = { iface, rx_packets };
+        // A different interface, or a counter that went backwards (the
+        // interface was recreated), is a new baseline rather than evidence.
+        if (Last?.iface !== iface || rx_packets < Last.rx_packets) return null;
+        return rx_packets - Last.rx_packets;
     }
 
     /**
