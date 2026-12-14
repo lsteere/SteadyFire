@@ -13,7 +13,7 @@ import { useUser }                     from '../context/UserContext.js';
 import { useSubscribeTimerEvents }     from '../context/TimerEventsContext.js';
 import { useSubscribeClusterState }    from '../context/ClusterStateContext.js';
 import { useSeverity }                 from '../context/SeverityContext.jsx';
-import { OFFLINE_ALERT_KEY }           from '../../../shared/Severity.js';
+import { OFFLINE_ALERT_KEY, levelOfResponse, resolveResponse } from '../../../shared/Severity.js';
 import { serviceTimestampLabel } from '../utils/display.js';
 import { commandLabel } from '../utils/args.js';
 import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, pickModeAttr, pickColorControl, pickStateCommandAttr, stateCommandPressable, telemetryChartLabel, calcChartAttrs, serviceToggle, canVerifyState } from '../utils/attributes.js';
@@ -89,6 +89,15 @@ import { isEnabled, stripAutoName } from '../../../shared/Utils.js';
 // has no business on a button. An unlabelled command falls back to its spaced
 // name, so a newly seeded cluster reads as "Open Valve" until someone writes it
 // a better word.
+
+// The swatch for an "If this goes offline" choice: the colour a card's edge —
+// and the Device Settings button — takes at that level. Ignore (level 0) leaves
+// the attribute off, which draws the hollow chip; [data-severity="0"] would
+// fill it with the text colour instead.
+function OfflineChip({ response }) {
+    const level = levelOfResponse(response);
+    return <span className="severity-chip" data-severity={level || undefined} />;
+}
 
 function StateCommandControl({ stateAttr, online, send }) {
     const { t } = useT();
@@ -426,8 +435,8 @@ export default function ServiceDetailPage({
     // How this device's offline (and recovery) events alert. Admin-only.
 
     async function setTier(tier) {
-        if (!device || tier === (device.importance ?? 'notify')) return;
-        const prev = device.importance ?? 'notify';
+        if (!device || tier === resolveResponse(device)) return;
+        const prev = resolveResponse(device);
         setDevice(p => p && { ...p, importance: tier });
         try {
             await send(COMMANDS.DEVICE_UPDATE, { device_cid: device.device_cid, importance: tier });
@@ -862,15 +871,24 @@ export default function ServiceDetailPage({
                 are retired (migration 2081); the service star below is the only
                 one this page has. A group or kit keeps its container star, but
                 that lives on pageContainerDetail, not here. */}
-            {/* The gear holds the DEVICE's own settings. Everything below the
-                service tabs is about one service, so a node-level setting has
-                no row there — and a line of its own under Location would cost
-                a whole row for one setting. Groups have no node to configure. */}
+            {/* The Device Settings button (the sliders glyph) holds the
+                DEVICE's own settings. Everything below the service tabs is about
+                one service, so a node-level setting has no row there — and a
+                line of its own under Location would cost a whole row for one
+                setting. Groups have no node to configure.
+                ★ It is FILLED with the device's "If this goes offline" level
+                (user, 2026-12-14): the colour the card's edge takes when the
+                device drops off, so the level shows without opening the sheet.
+                Ignore leaves it unfilled, as an Ignore card's edge is. Its
+                tooltip says the level in words; colour never stands alone. */}
             <Header
                 title={headerType}
                 onClose={onClose}
                 actions={device && !isGroup && canRun(user, COMMANDS.DEVICE_UPDATE) && (
-                    <button className="btn btn-icon" onClick={() => setDeviceSheetOpen(true)} title={t('detail.device_settings')}>
+                    <button className="btn btn-icon" onClick={() => setDeviceSheetOpen(true)}
+                            data-severity={levelOfResponse(resolveResponse(device)) || undefined}
+                            title={t('detail.device_settings_level', {
+                                level: t(importanceLevel(resolveResponse(device)).labelKey) })}>
                         <SettingsIcon />
                     </button>
                 )}
@@ -1035,19 +1053,18 @@ export default function ServiceDetailPage({
                 <BatterySheet open={batterySheetOpen} onClose={() => setBatterySheetOpen(false)}
                               units={device ? [device] : []} send={send} />
 
-                {/* Device Settings — the header gear's sheet: the device's own
+                {/* Device Settings — the header's Device Settings button: the device's own
                     settings, and sharing it with another app. */}
                 <Sheet
                     open={deviceSheetOpen}
                     title={t('detail.device_settings')}
                     options={[{
-                        value: 'offline',
-                        label: (
-                            <span style={{ display: 'flex', flexDirection: 'column' }}>
-                                <span>{t('detail.when_offline')}</span>
-                                <span className="font-sm dim">{t(importanceLevel(device.importance ?? 'notify').labelKey)}</span>
-                            </span>
-                        ),
+                        value:  'offline',
+                        // The chip is the colour the button wears, beside the
+                        // words for it — the key to that colour.
+                        icon:   <OfflineChip response={resolveResponse(device)} />,
+                        label:  t('detail.when_offline'),
+                        detail: t(importanceLevel(resolveResponse(device)).labelKey),
                     }, ...(device.can_share && canRun(user, COMMANDS.NODE_SHARE) ? [{
                         value: 'share',
                         action: true,
@@ -1086,20 +1103,15 @@ export default function ServiceDetailPage({
                             ? routines?.find(r => r.system_key === alert_key)?.name
                             : null;
                         return {
-                            value: tr.key,
-                            label: (
-                                <span style={{ display: 'flex', flexDirection: 'column' }}>
-                                    <span>{t(tr.labelKey)}</span>
-                                    <span className="font-sm dim">
-                                        {alert_name
-                                            ? t('response.fires_alert', { alert: alert_name })
-                                            : t(tr.descKey)}
-                                    </span>
-                                </span>
-                            ),
+                            value:  tr.key,
+                            icon:   <OfflineChip response={tr.key} />,
+                            label:  t(tr.labelKey),
+                            detail: alert_name
+                                ? t('response.fires_alert', { alert: alert_name })
+                                : t(tr.descKey),
                         };
                     })}
-                    value={device?.importance ?? 'notify'}
+                    value={resolveResponse(device)}
                     onSelect={setTier}
                     onClose={() => setOfflineSheetOpen(false)}
                 />
@@ -1670,7 +1682,7 @@ export default function ServiceDetailPage({
                         image are DEVICE_UPDATE's; the Readings row shows to everyone
                         (the sheet is read-only without device.manage), so a viewer
                         can still see which Range grades a reading. The offline tier
-                        is the NODE's, so it lives under the header gear; User Override
+                        is the NODE's, so it lives under the header's Device Settings button; User Override
                         and Safety Interlocks are cards on the service's behaviors
                         page. Not shown for groups, nor when no row applies. */}
                     {!isGroup && (() => {
@@ -1704,7 +1716,7 @@ export default function ServiceDetailPage({
                                 <VerificationRows services={verifiableSvcs} onChange={setStateVerification} />
 
                                 {/* ("If this goes offline" is node-level, so it left
-                                    this card for the header gear's Device Settings.) */}
+                                    this card for the header's Device Settings.) */}
 
                                 {/* Service image — per-service override of the service's icon.
                                     Only shown when viewing a single service (scoped by

@@ -560,6 +560,7 @@
   "detail.hold_reason_cancelled": "terminó antes",
   "detail.settings": "Ajustes",
   "detail.device_settings": "Ajustes del dispositivo",
+  "detail.device_settings_level": "Ajustes del dispositivo · Cuando esté desconectado: {level}",
   "detail.signal_history": "Historial de señal",
   "detail.battery": "Batería",
   "detail.battery_history": "Historial de batería",

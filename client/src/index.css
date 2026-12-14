@@ -1526,6 +1526,18 @@ h1 img {
     background: var(--accent);
     color: var(--text-on-accent);
 }
+
+/* An icon button that wears a severity level as its fill: the device page's
+   Device Settings button, filled with the colour the device's card edge takes
+   when it goes offline (its "If this goes offline" level). The caller leaves
+   the attribute off at level 0 (Ignore), which is the ordinary button — and
+   the edge an Ignore card has. Declared after every generic .btn*:hover for
+   the reason above: a tap leaves :hover on, and an earlier fill paints grey. */
+.btn-icon[data-severity] {
+    background: var(--severity-color);
+    color: var(--severity-ink);
+    --icon-color: currentColor;
+}
 .btn:disabled { color: var(--text-muted); opacity: 0.5; cursor: not-allowed; }
 
 .btn-primary           { background: var(--accent);   color: var(--text-on-accent); }

@@ -74,8 +74,8 @@ test('a button color variant is declared AFTER every generic button hover', () =
 // :hover asserted, the item you just chose is exactly the one that looks wrong.
 // The rule above only ever compared hovers to hovers, so this shape went past
 // it; nothing else can see it either, since the build is green and the CSS is
-// valid.
-const STATE = /\[aria-current\]|\.active\b/;
+// valid. A severity fill (`.btn-icon[data-severity]`) is the same shape.
+const STATE = /\[aria-current\]|\.active\b|\[data-severity\]/;
 
 test('a button state override is declared AFTER every generic button hover', () => {
     const css = fs.readFileSync(CSS, 'utf8');

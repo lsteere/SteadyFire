@@ -39,6 +39,7 @@
 import { useState } from 'react';
 import { copyText } from '../utils/clipboard.js';
 import { IMPORTANCE_LEVELS } from '../utils/helpers.js';
+import { levelOfResponse } from '../../../shared/Severity.js';
 import Page        from '../parts/page.jsx';
 import Sheet from '../parts/sheet.jsx';
 import { useT }    from '../context/I18nContext.jsx';
@@ -47,8 +48,6 @@ import {
     setLevelColor, clearOverrides, cssText,
 } from '../utils/severityColors.js';
 
-// response key -> level, so a row shows the same chip the rest of the app uses.
-const _LEVEL_OF = { ignore: 0, show: 1, notify: 2, wake: 3 };
 
 export default function SeverityColorsPage({ open, onClose, showToast }) {
     const { t } = useT();
@@ -92,7 +91,7 @@ export default function SeverityColorsPage({ open, onClose, showToast }) {
 
                 <div className="card">
                     {IMPORTANCE_LEVELS.map(r => {
-                        const level      = _LEVEL_OF[r.key];
+                        const level      = levelOfResponse(r.key);
                         const isEditable = EDITABLE_LEVELS.includes(level);
                         return (
                             <div
