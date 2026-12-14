@@ -42,13 +42,14 @@
 //   editTitle      tooltip for the pencil
 //   trailing       (editMode) => JSX — extra buttons above the pencil
 
-import { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import { useHoldToFire }    from '../hooks/useHoldToFire.js';
 import { EditIcon, CheckIcon } from '../utils/Icons.jsx';
 import Gate     from './gate.jsx';
 import styles   from './barTile.module.css';
 import { useT } from '../context/I18nContext.jsx';
+import { useUser } from '../context/UserContext.js';
 
 // ── Tile ─────────────────────────────────────────────────────────────────────
 // One button. Normal mode: long-press fires onPress (the fill-bar across the
@@ -57,75 +58,45 @@ import { useT } from '../context/I18nContext.jsx';
 //
 // `iconUrl` is a chosen icon from the curated set, masked so it inherits the
 // button's currentColor; `glyph` is the fallback element when nothing is chosen.
-// ★ THE NAME SCROLLS, IT DOES NOT WRAP (user, 2026-12-06). One line, clipped
-// to the tile; a name longer than the tile runs past in a continuous loop
-// (.tile-btn-name in index.css). A second copy follows the name a gap behind,
-// so when the first has slid one name-and-gap to the left the copy sits exactly
-// where it started and the loop restarts without a seam. Only an overflowing
-// name moves: the distance is measured here and handed to the CSS as
-// --tile-name-shift, and a name that fits carries no data-scroll, so it never
-// animates and its copy is never shown.
-const TILE_NAME_PX_PER_S = 25;      // reading pace of the loop
+// ★ HOW A NAME FITS IS THE PERSON'S CHOICE (My Settings › Button Names, user,
+// 2026-12-14), the same for both bars because they are one widget:
+//   wrap      the whole name, on as many lines as it needs (the default — the
+//             only choice that always shows all of it)
+//   truncate  one line, cut with "…"
+//   hide      icons only; the name stays the button's accessible name and
+//             tooltip, and comes back in edit mode, where you arrange tiles
+//             and need to tell them apart. A tile with no icon of its own
+//             keeps its name: every one of them draws the same fallback
+//             glyph, and these buttons FIRE on a hold.
+// ⚠ The looping scroll (2026-12-06) is RETIRED by the user, not lost — do not
+// bring it back as a fourth choice.
+export const TILE_NAMES = { WRAP: 'wrap', TRUNCATE: 'truncate', HIDE: 'hide' };
+export const TILE_NAMES_DEFAULT = TILE_NAMES.WRAP;
 
-function useNameScroll() {
-    const boxRef  = useRef(null);
-    const nameRef = useRef(null);
-
-    useLayoutEffect(() => {
-        const box = boxRef.current, name = nameRef.current;
-        if (!box || !name) return;
-        const [text, copy] = name.children;
-        const measure = () => {
-            const width = text.offsetWidth;
-            if (width - box.clientWidth > 1) {
-                const shift = width + parseFloat(getComputedStyle(copy).marginLeft || 0);
-                name.style.setProperty('--tile-name-shift', `${-shift}px`);
-                name.style.setProperty('--tile-name-cycle', `${(shift / TILE_NAME_PX_PER_S).toFixed(1)}s`);
-                name.dataset.scroll = '';
-            } else {
-                delete name.dataset.scroll;
-            }
-        };
-        measure();
-        // Both sides move: the name when a web font lands, the box when the bar
-        // reflows. (The inline-block name is observed, not the inline text —
-        // ResizeObserver never reports an inline element.)
-        const ro = new ResizeObserver(measure);
-        ro.observe(box);
-        ro.observe(name);
-        return () => ro.disconnect();
-    }, []);
-
-    return { boxRef, nameRef };
-}
-
-export function Tile({ label, iconUrl, glyph = null, active, changing, off, editMode, onPress, onOpenEditor }) {
+export function Tile({ label, iconUrl, glyph = null, active, changing, off, names = TILE_NAMES_DEFAULT, editMode, onPress, onOpenEditor }) {
     // Called unconditionally — the props are only spread when the tile is
     // pressable, but the hook itself can't sit behind a branch.
     const longPress = useHoldToFire(() => onPress?.());
-    const { boxRef, nameRef } = useNameScroll();
 
     const cls = 'tile-btn hold-btn'
         + (active   ? ' active'   : '')
         + (changing ? ' changing' : '')
         + (off      ? ' off'      : '');
+    const showName = names !== TILE_NAMES.HIDE || editMode || !iconUrl;
 
     const inner = (
         <>
             {iconUrl
                 ? <span className="tile-btn-icon" style={{ '--tile-icon-url': `url("${iconUrl}")` }} aria-hidden="true" />
                 : glyph}
-            <span ref={boxRef} className="ellipsis">
-                <span ref={nameRef} className="tile-btn-name">
-                    <span>{label}</span>
-                    <span aria-hidden="true">{label}</span>
-                </span>
-            </span>
+            {showName && <span className="tile-btn-name">{label}</span>}
         </>
     );
+    // A hidden name still names the button, for a screen reader and a hover.
+    const named = showName ? {} : { 'aria-label': label, title: label };
 
-    if (editMode) return <button className={cls} onClick={onOpenEditor}>{inner}</button>;
-    return <button className={cls} {...(onPress ? longPress : {})}>{inner}</button>;
+    if (editMode) return <button className={cls} {...named} onClick={onOpenEditor}>{inner}</button>;
+    return <button className={cls} {...named} {...(onPress ? longPress : {})}>{inner}</button>;
 }
 
 // ── TileBar ──────────────────────────────────────────────────────────────────
@@ -145,6 +116,8 @@ export default function TileBar({
     trailing = null,
 }) {
     const { t } = useT();
+    const { settings } = useUser();
+    const names = settings?.tile_names ?? TILE_NAMES_DEFAULT;
     const [editMode, setEditMode] = useState(false);
     const [ordered,  setOrdered]  = useState(items || []);
 
@@ -170,7 +143,7 @@ export default function TileBar({
                     {t('tilebar.sort_hint')}
                 </div>
             )}
-            <div className={`tile-bar${selectable ? ' tile-bar--selectable' : ''}`}>
+            <div className={`tile-bar tile-bar--names-${names}${selectable ? ' tile-bar--selectable' : ''}`}>
                 {label && <span className="tile-bar-label font-md dim">{label}</span>}
 
                 <div className={layout === 'grid' ? 'tile-bar-grid' : 'tile-bar-scroll'}>
@@ -200,6 +173,7 @@ export default function TileBar({
                                 active={item.active}
                                 changing={item.changing}
                                 off={item.off}
+                                names={names}
                                 editMode={editMode}
                                 onPress={item.off ? null : () => onPress?.(item)}
                                 onOpenEditor={() => onOpenEditor?.(item)}

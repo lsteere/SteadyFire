@@ -14,6 +14,7 @@
 //   Temperature          toggle  Celsius / Fahrenheit
 //   Time Format          toggle  12h / 24h
 //   Date Format          select  MDY / DMY / YMD  (Sheet)
+//   Button Names         select  Wrap / Truncate / Hide  (Sheet) — the Home tile bars
 //   Notification Prefs   per-event/channel delivery matrix (cardNotificationPrefs)
 //
 // Account identity, password, and Sign Out live on the separate Account
@@ -32,6 +33,7 @@ import { COMMANDS, userCan, canRun, CAP } from '../../../shared/Shared.js';
 import Header          from '../parts/header.jsx';
 import Sheet     from '../parts/sheet.jsx';
 import { MONITOR_ON_HOME, MONITOR_ON_HOME_DEFAULT } from '../parts/monitorVisibility.js';
+import { TILE_NAMES, TILE_NAMES_DEFAULT } from '../parts/barTile.jsx';
 import CollapseCard    from '../parts/cardCollapse.jsx';
 import NotificationPrefsCard    from '../cards/cardNotificationPrefs.jsx';
 import { useT }        from '../context/I18nContext.jsx';
@@ -46,6 +48,7 @@ export default function UserSettingsPage({ open, send, connected, helperState = 
 
     const [datePickerOpen,    setDatePickerOpen]    = useState(false);
     const [monitorPickerOpen, setMonitorPickerOpen] = useState(false);
+    const [namesPickerOpen,   setNamesPickerOpen]   = useState(false);
 
     if (!open) return null;
 
@@ -63,6 +66,12 @@ export default function UserSettingsPage({ open, send, connected, helperState = 
         { value: MONITOR_ON_HOME.NEVER,       label: t('settings.monitor_never')       },
     ];
 
+    const TILE_NAMES_OPTIONS = [
+        { value: TILE_NAMES.WRAP,     label: t('settings.tile_names_wrap')     },
+        { value: TILE_NAMES.TRUNCATE, label: t('settings.tile_names_truncate') },
+        { value: TILE_NAMES.HIDE,     label: t('settings.tile_names_hide')     },
+    ];
+
     const s = settings ?? {};
     // The row shows the CHOICE, not a checkmark, so the setting reads as an
     // answer to a question. Falls back to the shared default rather than a
@@ -70,6 +79,10 @@ export default function UserSettingsPage({ open, send, connected, helperState = 
     // governs is the one thing this row must never do.
     const monitorValue = s.system_monitor_on_home ?? MONITOR_ON_HOME_DEFAULT;
     const monitorLabel = MONITOR_OPTIONS.find(o => o.value === monitorValue)?.label ?? monitorValue;
+    // Absent reads as the bar's own default, imported rather than typed, for
+    // the same reason as the monitor row above.
+    const namesValue = s.tile_names ?? TILE_NAMES_DEFAULT;
+    const namesLabel = TILE_NAMES_OPTIONS.find(o => o.value === namesValue)?.label ?? namesValue;
 
 
     return (
@@ -152,6 +165,18 @@ export default function UserSettingsPage({ open, send, connected, helperState = 
                             <span className="toggle-slider" />
                         </span>
                     </label>
+
+                    <div className="drawer-divider" />
+
+                    {/* How a name fits on the Home tiles — modes and favourite
+                        routines alike, since they are one widget (barTile.jsx). */}
+                    <div className="drawer-item drawer-item--spread" onClick={() => setNamesPickerOpen(true)}>
+                        <span>{t('settings.tile_names')}</span>
+                        <span className="row gap-sm">
+                            <span className="dim font-sm">{namesLabel}</span>
+                            <span className="dim">›</span>
+                        </span>
+                    </div>
 
                     <div className="drawer-divider" />
 
@@ -288,6 +313,16 @@ export default function UserSettingsPage({ open, send, connected, helperState = 
                 value={monitorValue}
                 onSelect={v => updateSetting('system_monitor_on_home', v)}
                 onClose={() => setMonitorPickerOpen(false)}
+                showCancel
+            />
+
+            <Sheet
+                open={namesPickerOpen}
+                title={t('settings.tile_names')}
+                options={TILE_NAMES_OPTIONS}
+                value={namesValue}
+                onSelect={v => updateSetting('tile_names', v)}
+                onClose={() => setNamesPickerOpen(false)}
                 showCancel
             />
         </div>

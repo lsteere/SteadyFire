@@ -2760,8 +2760,8 @@ html[data-stale] .subsystem-icons { opacity: 0.5; }
 }
 
 /* A tile in the wrapping grid is a rung wider at the sides than the strip's:
-   favourite routine names reach the tile's cap and scroll, and the padding is
-   the whole of the gap between the sliding name and the border. */
+   favourite routine names reach the tile's cap, and the padding is the whole
+   of the gap between the name and the border. */
 .tile-bar-grid .tile-btn {
     padding-left: var(--space-md);
     padding-right: var(--space-md);
@@ -2782,9 +2782,8 @@ html[data-stale] .subsystem-icons { opacity: 0.5; }
     font-family: inherit;
     font-size: var(--font-size-sm);
     font-weight: var(--font-weight-medium);
-    /* ★ THE NAME SCROLLS, IT DOES NOT WRAP (user, 2026-12-06). A tile is only
-       as wide as its name needs, up to a cap — past that the name stays on one
-       line, clipped, and runs past in a loop (.tile-btn-name below).
+    /* A tile is only as wide as its name needs, up to a cap — past that the
+       name wraps or is cut, by the person's setting (.tile-btn-name below).
        Mode names are one short word and never reach the cap; routine names
        ("Turn Everything Off Downstairs") reach it every time. */
     max-width: 5rem;
@@ -2893,29 +2892,13 @@ html[data-stale] .subsystem-icons { opacity: 0.5; }
     cursor: default;
 }
 
-/* The name's clipping box is an .ellipsis held to the tile's width — a
-   centred column item is otherwise as wide as its one-line text. Only an
-   overflowing name moves (useNameScroll, barTile.jsx sets data-scroll): its
-   copy appears a gap behind it, and the pair slides left by one name-and-gap
-   (--tile-name-shift), where the copy stands exactly where the name began —
-   so the loop restarts without a seam. */
-.tile-btn > .ellipsis { max-width: 100%; }
-.tile-btn-name { display: inline-block; }
-.tile-btn-name > [aria-hidden] { display: none; margin-left: var(--space-lg); }
-.tile-btn-name[data-scroll] > [aria-hidden] { display: inline; }
-.tile-btn-name[data-scroll] { animation: tile-name-scroll var(--tile-name-cycle, 6s) linear infinite; }
-@keyframes tile-name-scroll {
-    from { transform: translateX(0); }
-    to   { transform: translateX(var(--tile-name-shift, 0)); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    /* Held still and cut with "…": an inline name lets .ellipsis draw it, which
-       a transformable inline-block would not, and the copy stays hidden. */
-    .tile-btn-name { display: inline; }
-    .tile-btn-name[data-scroll] { animation: none; }
-    .tile-btn-name[data-scroll] > [aria-hidden] { display: none; }
-}
+/* How a name fits is the person's setting (My Settings › Button Names), set
+   on the bar as .tile-bar--names-* by barTile.jsx. A centred column item is as
+   wide as its text, so the name is held to the tile's width either way. Wrap
+   breaks a single word too long for the tile rather than letting it run out
+   of the button. Hide needs no rule here: the tile renders no name. */
+.tile-btn-name { max-width: 100%; overflow-wrap: anywhere; }
+.tile-bar--names-truncate .tile-btn-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── Mode switching — the picked mode blinks while the switch runs its deselect
       and select routines, which can take several seconds. It is NOT the active
