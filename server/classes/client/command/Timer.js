@@ -4,13 +4,30 @@
 import { CommandError, requireParams } from './_shared.js';
 import { COMMANDS, ERRORS, retentionDays } from '../../../../shared/Shared.js';
 import { parseId } from '../../../../shared/cid.js';
+import { shownValue } from '../../../../shared/ShownValue.js';
 import { log } from '../../../../shared/Utils.js';
 
 // ============================================================================
 // TIMER HANDLERS — standalone timer management
 // ============================================================================
 
+// A page of changes: enough to fill a screen a few times over, never the
+// ~19,000 a busy sensor writes in a week.
+const _READINGS_PAGE_DEFAULT = 200;
+const _READINGS_PAGE_MAX     = 500;
+// Raw rows read per query while looking for changes.
+const _READINGS_SCAN_BATCH   = 2000;
+
 export function timerHandlers(app) {
+    // The unit a reading is drawn in — from the in-memory dict, through
+    // ValueResolver so the history names the one the card does. Null for a
+    // reading no attribute defines (a calculated one names its own).
+    const unitOf = (target_cid) => {
+        const { protocol, cluster_id, attribute_id, cluster_cid } = parseId(target_cid);
+        const attrDef = app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id];
+        return { attrDef, unit: attrDef ? app.ValueResolver.unitOf(attrDef, cluster_cid) : null };
+    };
+
     return {
 
         // Create a new ad-hoc one-shot timer.
@@ -199,19 +216,83 @@ export function timerHandlers(app) {
                 row.sample_count = Number(row.sample_count);
             }
 
-            // Unit / display name for chart labels — from the in-memory dict, the
-            // unit through ValueResolver so the chart names the one the card does.
-            const { protocol, cluster_id, attribute_id, cluster_cid } = parseId(target_cid);
-            const attrDef = app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id];
-
+            const { attrDef, unit } = unitOf(target_cid);
             return {
                 target_cid,
                 from,
                 to,
                 granularity,
-                unit: attrDef ? app.ValueResolver.unitOf(attrDef, cluster_cid) : null,
+                unit,
                 name: attrDef?.name ?? null,
                 series,
+            };
+        },
+
+        // ----------------------------------------------------------------
+        // Telemetry readings — Sensor History's table: each time the value
+        // CHANGED in the range, NEWEST FIRST, one page at a time. The next
+        // page passes the oldest `recorded_at` it holds as `before`.
+        //
+        // ★ A change is judged on the value AS SHOWN (shared/ShownValue.js),
+        // in the asking user's °F/°C — a sensor repeating 20.7 every 30 s, or
+        // a calculated attribute moving in its fifth decimal, lists once.
+        // `type` comes from the client because it decides only how the value
+        // is rounded, and the client prints it with that same type.
+        // The oldest change in the range is always listed: it is the value at
+        // the start, and a steady sensor would otherwise list nothing.
+        //
+        // ★ Filtered here, not in the client, so a page holds `limit` CHANGES
+        // rather than `limit` reports that might collapse to none. Raw rows
+        // are read newest-first in batches until the page is full; a steady
+        // sensor reads its whole retention, a seek on (target_cid, recorded_at).
+        //
+        // ★ Raw readings are kept only config.retention_days.telemetry days;
+        // older hours survive only as the rollup's low/average/high. So a
+        // range longer than that lists what raw still holds and stops —
+        // `kept_days` lets the table say why it ends there.
+        // ----------------------------------------------------------------
+        [COMMANDS.TELEMETRY_GET_READINGS]: async (params, _user) => {
+            requireParams(params, ['target_cid', 'from']);
+            const { target_cid, from } = params;
+            const asked  = parseInt(params.limit, 10);
+            const limit  = Math.min(Number.isInteger(asked) && asked > 0 ? asked : _READINGS_PAGE_DEFAULT,
+                                    _READINGS_PAGE_MAX);
+            const shown  = v => shownValue(v, params.type ?? null, params.temperature);
+
+            // `pending` is the newest row not yet decided: it is a change only
+            // if the row older than it shows differently.
+            const readings = [];
+            let cursor  = params.before || params.to || new Date().toISOString();
+            let pending = null;
+            let more    = false;
+            scan: for (;;) {
+                const batch = await app.Database.all(
+                    `SELECT recorded_at, value
+                     FROM telemetry
+                     WHERE target_cid = ? AND recorded_at >= ? AND recorded_at < ?
+                     ORDER BY recorded_at DESC
+                     LIMIT ?`,
+                    [target_cid, from, cursor, _READINGS_SCAN_BATCH]
+                );
+                for (const row of batch) {
+                    const value = Number(row.value);
+                    if (pending && shown(pending.value) !== shown(value)) {
+                        readings.push(pending);
+                        if (readings.length === limit) { more = true; pending = null; break scan; }
+                    }
+                    pending = { recorded_at: row.recorded_at, value };
+                }
+                if (batch.length < _READINGS_SCAN_BATCH) break;
+                cursor = batch[batch.length - 1].recorded_at;
+            }
+            if (pending) readings.push(pending);   // the value at the start of the range
+
+            return {
+                target_cid,
+                unit:      unitOf(target_cid).unit,
+                kept_days: retentionDays(app.config?.retention_days).telemetry,
+                readings,
+                more,
             };
         },
 

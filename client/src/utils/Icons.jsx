@@ -192,6 +192,8 @@ const _FILE_MAP = {
     LayoutGrid:          'layout-grid',
     HardHat:             'hard-hat',
     ChartSpline:         'chart-spline',
+    // Sensor History's readings, as a table rather than a chart.
+    Table:               'table',
     Clapperboard:        'clapperboard',
     CalendarClock:       'calendar-clock',
     // The Reminders tab's three views: days with reminders, the month as a
@@ -382,6 +384,7 @@ export const DeveloperIcon        = (props) => <Glyph d={_d('HardHat')} {...prop
 // Curve entity, a schedule that drives a level, and borrowing it here would put
 // a thing the user can edit on a card that only reports.
 export const SensorHistoryIcon    = (props) => <Glyph d={_d('ChartSpline')} {...props} />;
+export const TableIcon            = (props) => <Glyph d={_d('Table')} {...props} />;
 export const RangeIcon            = (props) => <Glyph d={_d('Gauge')} {...props} />;
 export const CalcIcon             = (props) => <Glyph d={_d('Calculator')} {...props} />;
 export const InfoIcon             = (props) => <Glyph d={_d('Info')} {...props} />;

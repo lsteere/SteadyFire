@@ -279,6 +279,22 @@ export function serviceTimestampLabel(primaryAttr, firstSeen, settings, t) {
 // Compact elapsed-since label ("<1m" / "5m" / "2h" / "3d") for a timestamp:
 // an outage, a hold, a timed state. Returns null when no timestamp. Symbols
 // rather than words, so it needs no translation.
+// A length of time, its two largest parts: "2 hours 15m", "3 days 4 hours",
+// "45s". Days and hours in words, minutes and seconds abbreviated (user,
+// 2026-12-14); translated, unlike shared formatDurationWords (server messages).
+export function durationText(total_seconds, t) {
+    let s = Math.max(0, Math.round(Number(total_seconds) || 0));
+    const parts = [];
+    for (const [key, size] of [['days', 86400], ['hours', 3600], ['minutes', 60], ['seconds', 1]]) {
+        const n = Math.floor(s / size);
+        s -= n * size;
+        if (n > 0 || (key === 'seconds' && parts.length === 0)) parts.push(t(`duration.count_${key}`, { count: n }));
+        if (parts.length === 2) break;
+        if (parts.length === 1 && n === 0) break;
+    }
+    return parts.join(' ');
+}
+
 export function formatElapsedSince(since) {
     if (!since) return null;
     const ms = Date.now() - new Date(since).getTime();

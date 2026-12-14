@@ -9,26 +9,44 @@
 // the band keeps the peaks/troughs that a plain average would smooth away.
 // No charting library: a small hand-rolled SVG, sized via viewBox.
 //
+// ★ A point sits at its TIME, not at its place in the list. Most readings
+// report only when they change, so a quiet night is hours with no bucket at
+// all; spaced by index, those hours vanished and the day was stretched over
+// them. The line still runs across a quiet stretch — no report means the value
+// held — so it is never broken there.
+//
+// TelemetryReadings is the same reading as a table: each time the value
+// changed AS SHOWN in the range, newest first, with how long it held, a page at
+// a time (TELEMETRY_GET_READINGS; the rounding rule is shared/ShownValue.js, so
+// the server's "changed" and the printed value agree). Raw readings are kept
+// only retention_days.telemetry days, so a longer range lists those and says
+// why it stops.
+//
+// TelemetryHistory is one reading's history with its own chart/table switch
+// at its top — each history switches alone (user, 2026-12-14).
+//
 // TelemetrySection is the device-page integration: an expandable list of the
-// device's telemetry attributes, each opening its own chart on demand.
+// device's telemetry attributes, one time frame for the whole card.
 //
 // A reading that wears a Range draws its band EDGES as dashed rules, each band
 // named at the right of its stretch (design/Ranges_Design.md §1.8), converted
 // from the Range's unit back to the reading's (shared/Ranges.js). The scale
 // widens to take in the nearest edge above and below the data, but only one
 // data-span out — far enough to show how close the next band is, never so far
-// that the history flattens into a line.
+// that the history flattens into a line. In the table, each reading names the
+// band its value lies in.
 // ============================================================================
 
 import { useState, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
-import { ChevyRightIcon, SensorHistoryIcon } from '../utils/Icons.jsx';
+import { ChevyRightIcon, SensorHistoryIcon, TableIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import { useUser }        from '../context/UserContext.js';
 import { useLabel }       from '../context/LabelContext.jsx';
 import { qualifyLabel }   from '../utils/labels.js';
-import { formatTime, formatAttributeValue, isTemperatureType, tempUnitLabel } from '../utils/display.js';
-import { sortedBands, fromRangeUnit } from '../../../shared/Ranges.js';
+import { formatTime, isTemperatureType, tempUnitLabel, durationText } from '../utils/display.js';
+import { sortedBands, fromRangeUnit, toRangeUnit, bandForValue, bandById, isTemperatureKind } from '../../../shared/Ranges.js';
+import { shownValue } from '../../../shared/ShownValue.js';
 
 const RANGES = [
     { key: '24h',  label: '24h',  ms: 24   * 3600e3 },
@@ -39,6 +57,14 @@ const RANGES = [
     { key: '180d', label: '180d', ms: 180  * 24 * 3600e3 },
     { key: '1yr',  label: '1yr',  ms: 365  * 24 * 3600e3 },
     { key: '2yr',  label: '2yr',  ms: 730  * 24 * 3600e3 },
+];
+
+const rangeOf = (rangeKey) => RANGES.find(r => r.key === rangeKey) ?? RANGES[0];
+
+// The two ways to look at a reading's history.
+const VIEWS = [
+    { key: 'chart', Icon: SensorHistoryIcon, title: 'telemetry.view_chart' },
+    { key: 'table', Icon: TableIcon,         title: 'telemetry.view_table' },
 ];
 
 // SVG viewBox geometry (responsive: width 100%, fixed aspect via viewBox).
@@ -76,36 +102,38 @@ function fmtTickLines(iso, rangeKey, settings) {
     return sp === -1 ? [s] : [s.slice(0, sp), s.slice(sp + 1)];
 }
 
-function fmtNum(v) {
-    if (v == null) return '';
-    return Math.abs(v) >= 100 ? Math.round(v).toString() : (Math.round(v * 10) / 10).toString();
+// One value as the chart's axis and the table both print it — the shared rule
+// the server judges a change by. A temperature is converted to the user's
+// °F/°C and wears a degree sign, as formatAttributeValue prints it.
+function valueText(v, type, settings) {
+    const n = shownValue(v, type, settings?.temperature);
+    if (n == null) return '';
+    return isTemperatureKind(type) ? `${n.toFixed(1)}°` : String(n);
 }
+
+// The unit a reading is shown in: temperature follows the user's °F/°C
+// setting; every other type takes the unit the server resolved (already scaled
+// to base units by the attribute's multiplier), with the caller's `unit` as an
+// override. Server-sourced so no page has to plumb units.
+const displayUnit = (type, unit, serverUnit, settings) =>
+    isTemperatureType(type) ? tempUnitLabel(settings) : (unit ?? serverUnit ?? null);
 
 function TelemetryChart({ target_cid, unit, type, rangeKey, send, range = null, reading = null }) {
     const { t } = useT();
     const { settings } = useUser();
 
-    // Y-axis labels go through formatAttributeValue (same as the events card),
-    // which converts °C→°F per the user's temperature setting. The curve geometry
-    // stays in raw values — C→F is affine, so the shape is identical; only the
-    // axis labels and unit need to reflect the chosen scale.
-    const fmtLabel = v => formatAttributeValue(v, type, settings) ?? fmtNum(v);
+    // The curve geometry stays in raw values — C→F is affine, so the shape is
+    // identical; only the axis labels and unit reflect the chosen scale.
+    const fmtLabel = v => valueText(v, type, settings);
     const [data,     setData]     = useState(null);
     const [loading,  setLoading]  = useState(false);
 
-    // Display unit: temperature follows the user's °F/°C setting; every other
-    // type takes the server-resolved unit from the series response (already
-    // scaled to base units by the attribute's multiplier), with the optional
-    // `unit` prop as an override. Server-sourced so no page has to plumb units.
-    const dispUnit = isTemperatureType(type)
-        ? tempUnitLabel(settings)
-        : (unit ?? data?.unit ?? null);
+    const dispUnit = displayUnit(type, unit, data?.unit, settings);
 
     useEffect(() => {
         let cancelled = false;
-        const range = RANGES.find(r => r.key === rangeKey) ?? RANGES[0];
         const to    = new Date().toISOString();
-        const from  = new Date(Date.now() - range.ms).toISOString();
+        const from  = new Date(Date.now() - rangeOf(rangeKey).ms).toISOString();
         setLoading(true);
         send(COMMANDS.TELEMETRY_GET_SERIES, { target_cid, from, to })
             .then(d => { if (!cancelled) setData(d); })
@@ -140,9 +168,18 @@ function TelemetryChart({ target_cid, unit, type, rangeKey, send, range = null, 
         if (below && yMin - below.v <= span) yMin = below.v;
     }
 
+    // X domain: the range asked for, in time. A bucket is labelled by its
+    // START, so the first can begin a little before `from` — widen to it
+    // rather than draw it off the left edge.
+    const times = series.map(p => Date.parse(p.bucket));
+    let tMin = Math.min(Date.parse(data?.from), times[0]);
+    let tMax = Math.max(Date.parse(data?.to),   times[n - 1]);
+    if (!Number.isFinite(tMin) || !Number.isFinite(tMax)) { tMin = times[0]; tMax = times[n - 1]; }
+    if (!(tMax > tMin)) { tMin -= 1; tMax += 1; }
+
     const plotW = W - PAD.left - PAD.right;
     const plotH = H - PAD.top - PAD.bottom;
-    const x = i => PAD.left + (n <= 1 ? plotW / 2 : (i / (n - 1)) * plotW);
+    const x = i => PAD.left + ((times[i] - tMin) / (tMax - tMin)) * plotW;
     const y = v => PAD.top + plotH - ((v - yMin) / (yMax - yMin)) * plotH;
 
     // 7 evenly spaced ticks per axis (both endpoints + 5 interior labels).
@@ -152,7 +189,7 @@ function TelemetryChart({ target_cid, unit, type, rangeKey, send, range = null, 
     const xTicks = n
         ? Array.from({ length: TICKS }, (_, i) => {
               const frac = i / (TICKS - 1);
-              return { px: PAD.left + frac * plotW, bucket: series[Math.round(frac * (n - 1))].bucket,
+              return { px: PAD.left + frac * plotW, at: new Date(tMin + frac * (tMax - tMin)).toISOString(),
                        anchor: i === 0 ? 'start' : i === TICKS - 1 ? 'end' : 'middle' };
           })
         : [];
@@ -216,9 +253,9 @@ function TelemetryChart({ target_cid, unit, type, rangeKey, send, range = null, 
                     {n === 1 && (
                         <circle cx={x(0)} cy={y(series[0].avg_value)} r="4" style={{ fill: 'var(--chart-series)' }} />
                     )}
-                    {/* X labels (7 evenly spaced); AM/PM drops to a line below */}
+                    {/* X labels (7 evenly spaced in time); AM/PM drops to a line below */}
                     {xTicks.map((tick, i) => {
-                        const lines = fmtTickLines(tick.bucket, rangeKey, settings);
+                        const lines = fmtTickLines(tick.at, rangeKey, settings);
                         return (
                             <text key={i} x={tick.px} y={H - 6} textAnchor={tick.anchor}
                                   fontSize="20" fill="currentColor" fillOpacity="0.55">
@@ -237,19 +274,202 @@ function TelemetryChart({ target_cid, unit, type, rangeKey, send, range = null, 
     );
 }
 
-// Device-page section: one expandable "Sensor History" card that stacks a chart
-// for each of the device's telemetry attributes.
-// The time-frame row. Shared by Sensor History and the device page's Wi-Fi
-// sheet, so a chart offers the same ranges wherever it is drawn.
+// The calendar day a reading falls on, in the server's zone: "Today",
+// "Yesterday", else the weekday and date (and the year, once it is not this one).
+function dayLabel(d, settings, t) {
+    const tz  = settings?.timezone ? { timeZone: settings.timezone } : {};
+    const ymd = when => when.toLocaleDateString('en-CA', tz);
+    const day = ymd(d);
+    if (day === ymd(new Date()))                    return t('common.today');
+    if (day === ymd(new Date(Date.now() - 864e5)))  return t('common.yesterday');
+    const thisYear = day.slice(0, 4) === ymd(new Date()).slice(0, 4);
+    return d.toLocaleDateString(undefined, {
+        weekday: 'short', month: 'short', day: 'numeric',
+        ...(thisYear ? {} : { year: 'numeric' }), ...tz,
+    });
+}
+
+// A reading's time of day, to the second — a busy sensor reports twice a minute.
+function readingTime(d, settings) {
+    const tz = settings?.timezone ? { timeZone: settings.timezone } : {};
+    return d.toLocaleTimeString(undefined, {
+        hour: 'numeric', minute: '2-digit', second: '2-digit',
+        hour12: settings?.time_format !== '24h', ...tz,
+    });
+}
+
+/**
+ * One reading's history as a table: each change, newest first, under a heading
+ * for each day — its time, the value, how long it held, and the band the value
+ * lies in when the reading wears a Range. Older changes load a page at a time.
+ *
+ * How long a value held runs to the change listed above it; the newest one is
+ * still holding, so it reads "so far" (counted when the table was drawn — no
+ * ticking clock).
+ *
+ * The band is the one the VALUE lies in, by the Range's edges — not a replay
+ * of settle and waits, which decide when the live band moved, not where a
+ * value sits.
+ */
+function TelemetryReadings({ target_cid, unit, type, rangeKey, send, range = null, reading = null }) {
+    const { t } = useT();
+    const { settings } = useUser();
+    // A change is judged in the unit the user reads it in.
+    const temperature = settings?.temperature;
+    // { from, readings, more, unit, kept_days }
+    const [page,    setPage]    = useState(null);
+    const [loading, setLoading] = useState(false);
+
+    // A new reading or time frame starts the list again from now.
+    useEffect(() => {
+        let cancelled = false;
+        const from = new Date(Date.now() - rangeOf(rangeKey).ms).toISOString();
+        setPage(null);
+        setLoading(true);
+        send(COMMANDS.TELEMETRY_GET_READINGS, { target_cid, from, type, temperature })
+            .then(d => { if (!cancelled) setPage({ ...d, from }); })
+            .catch(() => { if (!cancelled) setPage(null); })
+            .finally(() => { if (!cancelled) setLoading(false); });
+        return () => { cancelled = true; };
+    }, [target_cid, rangeKey, type, temperature, send]);
+
+    const readings = page?.readings ?? [];
+
+    // The next page ends where this one does. A page that comes back after
+    // the time frame changed belongs to a list that is gone: dropped.
+    const loadOlder = () => {
+        const before = readings[readings.length - 1]?.recorded_at;
+        if (!before || loading) return;
+        const { from } = page;
+        setLoading(true);
+        send(COMMANDS.TELEMETRY_GET_READINGS, { target_cid, from, before, type, temperature })
+            .then(d => setPage(p => p?.from === from && p.readings.at(-1)?.recorded_at === before
+                ? { ...p, more: d.more, readings: [...p.readings, ...d.readings] }
+                : p))
+            .catch(() => {})
+            .finally(() => setLoading(false));
+    };
+
+    if (readings.length === 0) {
+        return (
+            <div className="dim font-md text-center p-xl">
+                {loading ? t('common.loading') : t('telemetry.no_data')}
+            </div>
+        );
+    }
+
+    const dispUnit = displayUnit(type, unit, page?.unit, settings);
+    const rangeUnit = range ? (range.unit ?? reading?.unit) : null;
+    const bandName = v => {
+        const band = bandById(range, bandForValue(range, toRangeUnit(v, reading, rangeUnit)));
+        return band ? (band.name || `${t('range.level_label')} ${band.level}`) : '—';
+    };
+    const columns = range ? 4 : 3;
+    const drawnAt = Date.now();
+
+    // A range longer than raw readings are kept stops short of its start:
+    // say so once the list has run out, or it reads as "nothing happened".
+    const keptMs = (page?.kept_days ?? Infinity) * 864e5;
+    const cutShort = !page?.more && rangeOf(rangeKey).ms > keptMs;
+
+    const rows = [];
+    let lastDay = null;
+    readings.forEach((r, i) => {
+        const d   = new Date(r.recorded_at);
+        const until = i === 0 ? drawnAt : Date.parse(readings[i - 1].recorded_at);
+        const held  = durationText((until - d.getTime()) / 1000, t);
+        const day = dayLabel(d, settings, t);
+        if (day !== lastDay) {
+            rows.push(
+                <tr key={`day-${i}`}>
+                    <td colSpan={columns} className="fw-bold pt-sm">{day}</td>
+                </tr>
+            );
+            lastDay = day;
+        }
+        rows.push(
+            <tr key={i}>
+                <td>{readingTime(d, settings)}</td>
+                <td className="text-right">{valueText(r.value, type, settings)}</td>
+                <td className="text-right">{i === 0 ? t('telemetry.held_so_far', { duration: held }) : held}</td>
+                {range && <td className="text-right">{bandName(r.value)}</td>}
+            </tr>
+        );
+    });
+
+    return (
+        <div className="pt-sm px-xs pb-xs col gap-sm">
+            <table className="w-full font-md">
+                <thead>
+                    <tr className="dim">
+                        <th className="text-left fw-normal">{t('telemetry.col_time')}</th>
+                        <th className="text-right fw-normal">
+                            {dispUnit ? `${t('common.value')} (${dispUnit})` : t('common.value')}
+                        </th>
+                        <th className="text-right fw-normal">{t('telemetry.col_held')}</th>
+                        {range && <th className="text-right fw-normal">{t('telemetry.col_band')}</th>}
+                    </tr>
+                </thead>
+                <tbody>{rows}</tbody>
+            </table>
+            {page?.more && (
+                <button className="btn btn-secondary" onClick={loadOlder} disabled={loading}>
+                    {loading ? t('common.loading') : t('telemetry.show_older')}
+                </button>
+            )}
+            {cutShort && (
+                <div className="dim font-sm">{t('telemetry.kept_days', { count: page.kept_days })}</div>
+            )}
+        </div>
+    );
+}
+
+// A row of choice buttons, the chosen one at full strength. The time frame
+// and the chart/table switch look alike: both pick one of a few.
+const _rowStyle    = { display: 'flex', flexWrap: 'wrap', gap: 'var(--space-sm)' };
+const _choiceStyle = on => ({
+    fontSize: 'var(--font-size-xs)', padding: 'var(--space-xs) var(--space-sm)', opacity: on ? 1 : 0.55,
+});
+
+/**
+ * One reading's history, as a chart or as a table of its changes, with its
+ * own switch at its top. Each history switches alone; the time frame is the
+ * caller's, shared by every history it draws.
+ */
+export function TelemetryHistory(props) {
+    const { t } = useT();
+    const [view, setView] = useState('chart');
+    return (
+        <div className="col gap-xs">
+            <div style={_rowStyle}>
+                {VIEWS.map(v => (
+                    <button
+                        key={v.key}
+                        className="btn btn-secondary"
+                        title={t(v.title)}
+                        aria-label={t(v.title)}
+                        aria-pressed={view === v.key}
+                        style={_choiceStyle(view === v.key)}
+                        onClick={() => setView(v.key)}
+                    ><v.Icon size={ICON_SIZE_SM} /></button>
+                ))}
+            </div>
+            {view === 'table' ? <TelemetryReadings {...props} /> : <TelemetryChart {...props} />}
+        </div>
+    );
+}
+
+// The time-frame row. Shared by Sensor History and the device page's signal
+// and battery sheets, so a history offers the same ranges wherever it is drawn.
 export function RangeButtons({ rangeKey, onChange }) {
     return (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-sm)' }}
-             onClick={e => e.stopPropagation()}>
+        <div style={_rowStyle} onClick={e => e.stopPropagation()}>
             {RANGES.map(r => (
                 <button
                     key={r.key}
                     className="btn btn-secondary"
-                    style={{ fontSize: 'var(--font-size-xs)', padding: 'var(--space-xs) var(--space-sm)', opacity: rangeKey === r.key ? 1 : 0.55 }}
+                    aria-pressed={rangeKey === r.key}
+                    style={_choiceStyle(rangeKey === r.key)}
                     onClick={() => onChange(r.key)}
                 >
                     {r.label}
@@ -259,12 +479,15 @@ export function RangeButtons({ rangeKey, onChange }) {
     );
 }
 
+// Device-page section: one expandable "Sensor History" card that stacks a
+// history for each of the device's telemetry attributes.
 export function TelemetrySection({ attrs, send }) {
     const { t } = useT();
     const { fromCid } = useLabel();
     const [open, setOpen] = useState(false);
-    // One shared time-frame for every chart on the card — hoisted off the
-    // individual charts so a multi-chart card ranges as a unit.
+    // One shared time-frame for every history on the card — hoisted off the
+    // individual charts so a multi-chart card ranges as a unit. Chart or table
+    // is each history's own.
     const [rangeKey, setRangeKey] = useState('24h');
 
     if (!attrs || attrs.length === 0) return null;
@@ -306,9 +529,9 @@ export function TelemetrySection({ attrs, send }) {
                         {a.range_name && (
                             <div className="font-sm dim mb-xs">{t('range.label')} {a.range_name}</div>
                         )}
-                        <TelemetryChart target_cid={a.target_cid} unit={a.unit} type={a.type}
-                                        rangeKey={rangeKey} send={send}
-                                        range={a.range ?? null} reading={a.reading ?? null} />
+                        <TelemetryHistory target_cid={a.target_cid} unit={a.unit} type={a.type}
+                                          rangeKey={rangeKey} send={send}
+                                          range={a.range ?? null} reading={a.reading ?? null} />
                     </div>
                 );
             })}
@@ -316,4 +539,3 @@ export function TelemetrySection({ attrs, send }) {
     );
 }
 
-export default TelemetryChart;

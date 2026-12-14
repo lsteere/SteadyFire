@@ -13,7 +13,7 @@
 
 import { useState } from 'react';
 import Sheet from './sheet.jsx';
-import TelemetryChart, { RangeButtons } from './telemetryChart.jsx';
+import { TelemetryHistory, RangeButtons } from './telemetryChart.jsx';
 import MeshPath from './meshPath.jsx';
 import { telemetryChartLabel } from '../utils/attributes.js';
 import { deviceLabel } from '../utils/labels.js';
@@ -106,8 +106,8 @@ function UnitHistorySheet({ open, onClose, send, title, initialRange, sections }
                         {s.charts.map(a => (
                             <div key={a.target_cid}>
                                 <div className="font-md dim mb-xs">{a.label}</div>
-                                <TelemetryChart target_cid={a.target_cid} unit={a.unit} type={a.type}
-                                                rangeKey={rangeKey} send={send} />
+                                <TelemetryHistory target_cid={a.target_cid} unit={a.unit} type={a.type}
+                                                  rangeKey={rangeKey} send={send} />
                             </div>
                         ))}
                     </div>
