@@ -137,7 +137,7 @@ const UNKNOWN_ORIGIN_META = { Icon: IssueIcon, labelKey: 'detail.origin_unknown'
  * one, and the words a tap opens beneath the row (a phone cannot hover, so the
  * icons' title is out of reach there).
  */
-function chainLinks({ cause, effect, initiated_by, is_level, method, t }) {
+function chainLinks({ cause, effect, initiated_by, is_level, method, self = null, t }) {
     // A row with no resolved chain still has its own origin to show.
     const chain = cause?.length ? cause : [{ origin: initiated_by ?? ORIGIN.DEVICE, name: null }];
 
@@ -216,6 +216,20 @@ function chainLinks({ cause, effect, initiated_by, is_level, method, t }) {
     // reader knows which row they are looking at) while rendering BESIDE the
     // arrow rather than instead of it, so it read as clutter. The chain is one
     // story, left to right.
+    //
+    // ★ …BUT A ROW THAT IS ITSELF AN ACTOR IS A LINK (user, 2026-12-14). A mode
+    // switch is a step everywhere else in the log — a device row reached
+    // through one reads watch → routine → mode → routine — so on its OWN row,
+    // leaving it out set the routine that switched it beside the routines it
+    // ran: routine → routine ×4, with the switch that joined them nowhere. It
+    // is drawn only between something before and something after, where it is
+    // missing; on a row that set nothing off it would only repeat what every
+    // line of the mode history already says. `self` is the caller's — the
+    // server's chains never contain the row itself.
+    if (self && after.length) {
+        const drawn = toLink(self);
+        if (drawn) links.push({ ...drawn, self: true });
+    }
     links.push(...after);
     return links;
 }
@@ -239,8 +253,10 @@ function iconRuns(links) {
     const runs = [];
     for (const link of links) {
         const last = runs[runs.length - 1];
-        if (last && last.Icon === link.Icon && last.tone === link.tone && last.effect === link.effect) last.count++;
-        else runs.push({ Icon: link.Icon, tone: link.tone, effect: !!link.effect, count: 1 });
+        // The row's own link never joins a run: a mode before it and the mode
+        // it is would read as one mode switch counted twice.
+        if (last && !last.self && !link.self && last.Icon === link.Icon && last.tone === link.tone && last.effect === link.effect) last.count++;
+        else runs.push({ Icon: link.Icon, tone: link.tone, effect: !!link.effect, self: !!link.self, count: 1 });
     }
     return runs;
 }
@@ -339,10 +355,13 @@ function EventRow({ timeStr, service, icons, details = null, children }) {
  */
 function chainTree(links, t) {
     if (!links.length) return null;
-    const causes  = links.filter(l => !l.effect);
+    const causes  = links.filter(l => !l.effect && !l.self);
     const effects = links.filter(l => l.effect);
+    // A row that is an actor (a mode switch) marks its place with its own glyph
+    // — still "This event", never a second copy of the row's text.
+    const selfIcon = links.find(l => l.self)?.Icon ?? LogsIcon;
     const tree = causes.map((link, i) => ({ ...link, depth: i }));
-    if (causes.length && effects.length) tree.push({ Icon: LogsIcon, label: t('detail.this_event'), depth: causes.length });
+    if (causes.length && effects.length) tree.push({ Icon: selfIcon, label: t('detail.this_event'), depth: causes.length });
     const branch = (under, depth) => effects.forEach((link, i) => {
         if (link.under !== under) return;
         tree.push({ ...link, depth });
@@ -509,10 +528,11 @@ export function EventLogList({ send, cids = [], subjectCid = null, reloadKey = 0
                                                 );
                                             }
                                             if (ev.event_type === LOG_EVENT.MODE_CHANGE) {
-                                                const links = chainLinks({ cause: ev.cause, effect: ev.effect,
-                                                                           initiated_by: ev.initiated_by, t });
                                                 const from = ev.old_value != null ? String(ev.old_value) : null;
                                                 const to   = ev.new_value != null ? String(ev.new_value) : t('detail.mode_cleared');
+                                                const links = chainLinks({ cause: ev.cause, effect: ev.effect,
+                                                                           initiated_by: ev.initiated_by,
+                                                                           self: { origin: ORIGIN.MODE, name: to }, t });
                                                 return (
                                                     <EventRow key={ev.event_id} timeStr={timeStr} service={svcName}
                                                         icons={
