@@ -1761,6 +1761,8 @@
   "notes.conflict_by": "by {name}",
   "notes.conflict_anon": "edited by someone",
   "notes.rename": "Rename",
+  "notes.text_smaller": "Smaller text",
+  "notes.text_larger": "Larger text",
   "telemetry.no_data": "No data yet",
   "telemetry.sensor_history": "Sensor History",
   "matter.title": "Matter Protocol",

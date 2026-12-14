@@ -15,6 +15,13 @@
 //   at once, syncs when it can, and meets a shared note's other editor the way
 //   it always has. A draft would hide their changes until Save, then clash.
 //
+// Text size: − and + beside the ⋮, one step a press, the whole note at once
+// (it is one plain text box, so there is no "new text only"). Kept on THIS
+// device for THIS person (user, 2026-12-14): eyes and screens differ, and a
+// shared note's other editor never has their text resized by ours — which is
+// also why the key names the person, for two people signing in on one phone.
+// The cards on Home and the Organizer are previews and stay as they are.
+//
 // The ⋮ menu: Rename · Favorite · Share (owner only) — and it is the only
 // menu here: the app's hamburger is left off (user, 2026-11-29). Archive and
 // delete stay the card's slides. Renaming swaps the header's name for its
@@ -32,13 +39,32 @@ import AutoTextarea       from '../parts/inputTextarea.jsx';
 import SheetNoteShare     from '../parts/sheetNoteShare.jsx';
 import { useOrganizer }   from '../context/OrganizerContext.jsx';
 import { useT }           from '../context/I18nContext.jsx';
+import { loadString, saveString } from '../utils/localPrefs.js';
 import {
     NotesIcon, EditIcon, ShareIcon, SaveIcon, FavoriteIcon, FavoriteFilledIcon, ICON_SIZE_SM,
+    IncreaseIcon, DecreaseIcon,
 } from '../utils/Icons.jsx';
 
-// Keep the input focused through the Save press, so the click commits the name
-// rather than the blur unmounting the button first.
+// Keep the input focused through a header press: the Save press commits the
+// name rather than the blur unmounting the button first, and a text-size press
+// leaves the keyboard up and the cursor where it was.
 const _noFocus = (e) => e.preventDefault();
+
+// The note's text sizes, as multiples of --font-size-lg (the size it always
+// had, so 1 is the start). The stored value is the multiple, not its place in
+// this list, so a step added later does not move anyone's chosen size.
+const _TEXT_SCALES        = [0.85, 1, 1.15, 1.3, 1.5, 1.75, 2];
+const _TEXT_SCALE_DEFAULT = 1;
+const _textScaleKey = (user_id) => `note_text_scale.${user_id}`;
+
+// The step nearest what is stored; nothing stored (or unreadable) is the start.
+function _loadTextStep(user_id) {
+    const stored = Number(loadString(_textScaleKey(user_id), ''));
+    const want   = Number.isFinite(stored) && stored > 0 ? stored : _TEXT_SCALE_DEFAULT;
+    let best = 0;
+    _TEXT_SCALES.forEach((v, i) => { if (Math.abs(v - want) < Math.abs(_TEXT_SCALES[best] - want)) best = i; });
+    return best;
+}
 
 export default function NoteEditPage({ open, entry_id, focus = false, onClose, showToast, favorites, onToggleFavorite }) {
     const { t } = useT();
@@ -48,7 +74,13 @@ export default function NoteEditPage({ open, entry_id, focus = false, onClose, s
     const [renaming,   setRenaming]   = useState(false);
     const [titleDraft, setTitleDraft] = useState('');
     const [sharing,    setSharing]    = useState(false);
+    const [textStep,   setTextStep]   = useState(() => _loadTextStep(organizer.user_id));
     const bodyRef = useRef(null);
+
+    // The person may be known only after the first render.
+    useEffect(() => {
+        if (organizer.user_id) setTextStep(_loadTextStep(organizer.user_id));
+    }, [organizer.user_id]);
 
     // A note just created opens ready to type.
     useEffect(() => {
@@ -71,6 +103,12 @@ export default function NoteEditPage({ open, entry_id, focus = false, onClose, s
     const isOwner    = card.owner_user_id === organizer.user_id;
     const shared     = card.shared_with != null;
     const isFavorite = !!favorites?.has(card.entry_id);
+
+    function stepText(dir) {
+        const next = Math.min(_TEXT_SCALES.length - 1, Math.max(0, textStep + dir));
+        setTextStep(next);
+        if (organizer.user_id) saveString(_textScaleKey(organizer.user_id), String(_TEXT_SCALES[next]));
+    }
 
     function startRename() {
         setTitleDraft(card.title || '');
@@ -110,7 +148,11 @@ export default function NoteEditPage({ open, entry_id, focus = false, onClose, s
     const actions = renaming ? (
         <button className="btn btn-icon" title={t('common.save')}
                 onMouseDown={_noFocus} onClick={commitRename}><SaveIcon /></button>
-    ) : (
+    ) : (<>
+        <button className="btn btn-icon" title={t('notes.text_smaller')} aria-label={t('notes.text_smaller')}
+                disabled={textStep === 0} onMouseDown={_noFocus} onClick={() => stepText(-1)}><DecreaseIcon /></button>
+        <button className="btn btn-icon" title={t('notes.text_larger')} aria-label={t('notes.text_larger')}
+                disabled={textStep === _TEXT_SCALES.length - 1} onMouseDown={_noFocus} onClick={() => stepText(1)}><IncreaseIcon /></button>
         <CardMenu>
             {close => menuItems.map(m => (
                 <div key={m.key} className="drawer-item" onClick={() => { close(); m.run(); }}>
@@ -118,7 +160,7 @@ export default function NoteEditPage({ open, entry_id, focus = false, onClose, s
                 </div>
             ))}
         </CardMenu>
-    );
+    </>);
 
     return (
         <Page open={open} title={title} titleIcon={<NotesIcon size={ICON_SIZE_SM} />} onClose={onClose} actions={actions} menu={false}>
@@ -133,6 +175,8 @@ export default function NoteEditPage({ open, entry_id, focus = false, onClose, s
                         // on it directly (user, 2026-11-29). .editable-text is
                         // the borderless text the to-do rows already use.
                         className="editable-text"
+                        // A size built from the scale's token, not a raw value.
+                        style={{ fontSize: `calc(var(--font-size-lg) * ${_TEXT_SCALES[textStep]})` }}
                         onChange={e => organizer.patchEntry(card.entry_id, { body: e.target.value })}
                     />
                 </div>

@@ -36,7 +36,9 @@ const AutoTextarea = forwardRef(function AutoTextarea({ value, minRows = 2, styl
         fit();
         window.addEventListener('resize', fit);
         return () => window.removeEventListener('resize', fit);
-    }, [value]);
+        // A caller's font size rewraps the text just as a width change does
+        // (the note editor's text size buttons).
+    }, [value, style?.fontSize]);
 
     return (
         <textarea
