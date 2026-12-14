@@ -26,6 +26,7 @@
 //   onAdd    — optional Header add button handler
 //   actions  — optional extra Header content (right of the title)
 //   menu     — false leaves the app's hamburger off this page (default true)
+//   quickNote — false leaves the Quick Note button off this page (default true)
 //   severity — optional level (1-3) tinting the page's own edge, the same way a
 //              card's edge is tinted. A page whose record is broken has to say so
 //              at the page level too: the card said it in the list the user just
@@ -40,7 +41,7 @@ import Header from './header.jsx';
 import { useConnection } from '../context/ConnectionContext.js';
 import { useT } from '../context/I18nContext.jsx';
 
-export default function Page({ open, title, titleIcon, onClose, onAdd, actions, menu = true, severity, needsServer = false, children }) {
+export default function Page({ open, title, titleIcon, onClose, onAdd, actions, menu = true, quickNote = true, severity, needsServer = false, children }) {
     const { stale } = useConnection() ?? {};
     const { t } = useT();
     if (!open) return null;
@@ -49,7 +50,7 @@ export default function Page({ open, title, titleIcon, onClose, onAdd, actions, 
             className="drawer-container--fullscreen"
             data-severity={severity || undefined}
         >
-            <Header title={title} titleIcon={titleIcon} onClose={onClose} onAdd={onAdd} actions={actions} menu={menu} />
+            <Header title={title} titleIcon={titleIcon} onClose={onClose} onAdd={onAdd} actions={actions} menu={menu} quickNote={quickNote} />
             {/* A page that is nothing but live state (needsServer) says so
                 rather than showing it old — see bannerConnection.jsx. */}
             {needsServer && stale

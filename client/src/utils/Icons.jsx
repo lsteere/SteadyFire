@@ -157,6 +157,8 @@ const _FILE_MAP = {
     CirclePlus:          'circle-plus',
     Plus:                'plus',
     Minus:               'minus',
+    Undo:                'undo-2',
+    Redo:                'redo-2',
     Check:               'check',
     X:                   'x',
     Pencil:              'pencil',
@@ -290,6 +292,9 @@ export const AddIcon              = (props) => <Glyph d={_d('CirclePlus')} {...p
 // glyph, and borrowing it here would put "add" on a control that adds nothing.
 export const IncreaseIcon         = (props) => <Glyph d={_d('Plus')} {...props} />;
 export const DecreaseIcon         = (props) => <Glyph d={_d('Minus')} {...props} />;
+// Take back / put back the last change to typed text (the note editor's bar).
+export const UndoIcon             = (props) => <Glyph d={_d('Undo')} {...props} />;
+export const RedoIcon             = (props) => <Glyph d={_d('Redo')} {...props} />;
 export const EditIcon             = (props) => <Glyph d={_d('Pencil')} {...props} />;
 // The record of what happened — a LOG, not a list: it opens the event history,
 // never a picklist of things to choose from.

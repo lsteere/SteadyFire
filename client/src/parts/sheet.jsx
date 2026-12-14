@@ -77,6 +77,7 @@ import { useState, useEffect, useRef } from 'react';
 import { flushSync, createPortal } from 'react-dom';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 import { useTouchScrollContain } from '../hooks/useTouchScrollContain.js';
+import { useKeyboardInset } from '../hooks/useKeyboardInset.js';
 import { useT } from '../context/I18nContext.jsx';
 import { locationPathFull } from '../utils/labels.js';
 import { CancelIcon, CheckIcon, SaveIcon } from '../utils/Icons.jsx';
@@ -137,7 +138,11 @@ export default function Sheet({ open, title, help, options = [], value, values, 
     const [show,     setShow]     = useState(false);
     const [animOpen, setAnimOpen] = useState(false);
     const [search,   setSearch]   = useState('');
-    const [kbInset,  setKbInset]  = useState(0);
+    // Hold the sheet above the on-screen keyboard by padding the overlay by the
+    // part of the screen the keyboard covers. Not opt-in: with no keyboard up
+    // the gap is 0, so a sheet without a text field is untouched, and no caller
+    // wants its field left underneath the keyboard.
+    const kbInset = useKeyboardInset(show);
     const bodyRef    = useRef(null);
     const overlayRef = useRef(null);
 
@@ -201,22 +206,6 @@ export default function Sheet({ open, title, help, options = [], value, values, 
         const timer = setTimeout(finishClose, _UNMOUNT_MS);
         return () => clearTimeout(timer);
     }, [open]);
-
-    // Hold the sheet above the on-screen keyboard by padding the overlay by the
-    // part of the layout viewport the keyboard covers. Not opt-in: with no
-    // keyboard up the gap is 0, so a sheet without a text field is untouched,
-    // and no caller wants its field left underneath the keyboard. (While the
-    // page is pinch-zoomed this also keeps the sheet at the visible bottom
-    // edge, which is where it belongs.)
-    useEffect(() => {
-        const vv = window.visualViewport;
-        if (!show || !vv) { setKbInset(0); return; }
-        const update = () => setKbInset(Math.max(0, window.innerHeight - vv.height - vv.offsetTop));
-        update();
-        vv.addEventListener('resize', update);
-        vv.addEventListener('scroll', update);
-        return () => { vv.removeEventListener('resize', update); vv.removeEventListener('scroll', update); };
-    }, [show]);
 
     if (!show) return null;
 

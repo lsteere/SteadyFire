@@ -15,8 +15,17 @@
 //   at once, syncs when it can, and meets a shared note's other editor the way
 //   it always has. A draft would hide their changes until Save, then clash.
 //
-// Text size: − and + beside the ⋮, one step a press, the whole note at once
-// (it is one plain text box, so there is no "new text only"). Kept on THIS
+// The editor's own bar along the bottom (barEditor.jsx, user 2026-12-14):
+// undo · redo · smaller · larger. It rides on top of the phone's keyboard, and
+// its buttons leave the keyboard up and the cursor where it was.
+//
+// Undo / redo (hooks/useTextUndo.js): typing bursts are steps, a paste or cut
+// is a step of its own, Ctrl+Z / Ctrl+Y use the same history. ★★ A change from
+// a shared note's other editor clears the history, so an undo can never write
+// our old text over theirs. Leaving the note ends it; it is never saved.
+//
+// Text size: one step a press, the whole note at once (it is one plain text
+// box, so there is no "new text only"). Kept on THIS
 // device for THIS person (user, 2026-12-14): eyes and screens differ, and a
 // shared note's other editor never has their text resized by ours — which is
 // also why the key names the person, for two people signing in on one phone.
@@ -26,6 +35,8 @@
 // menu here: the app's hamburger is left off (user, 2026-11-29). Archive and
 // delete stay the card's slides. Renaming swaps the header's name for its
 // input, with Save the only icon beside it — the card header's rule.
+// The Quick Note button is left off too (user, 2026-12-14): it starts a note,
+// and this page is one being written.
 //
 // A note that stops being here while it is open (deleted, archived, unshared
 // — on this phone or by sync) returns to where it was opened from, with a
@@ -37,17 +48,18 @@ import Page               from '../parts/page.jsx';
 import CardMenu           from '../parts/cardMenu.jsx';
 import AutoTextarea       from '../parts/inputTextarea.jsx';
 import SheetNoteShare     from '../parts/sheetNoteShare.jsx';
+import EditorBar, { EditorBarButton } from '../parts/barEditor.jsx';
+import { useTextUndo }    from '../hooks/useTextUndo.js';
 import { useOrganizer }   from '../context/OrganizerContext.jsx';
 import { useT }           from '../context/I18nContext.jsx';
 import { loadString, saveString } from '../utils/localPrefs.js';
 import {
     NotesIcon, EditIcon, ShareIcon, SaveIcon, FavoriteIcon, FavoriteFilledIcon, ICON_SIZE_SM,
-    IncreaseIcon, DecreaseIcon,
+    IncreaseIcon, DecreaseIcon, UndoIcon, RedoIcon,
 } from '../utils/Icons.jsx';
 
-// Keep the input focused through a header press: the Save press commits the
-// name rather than the blur unmounting the button first, and a text-size press
-// leaves the keyboard up and the cursor where it was.
+// Keep the input focused through the Save press, so the click commits the name
+// rather than the blur unmounting the button first.
 const _noFocus = (e) => e.preventDefault();
 
 // The note's text sizes, as multiples of --font-size-lg (the size it always
@@ -76,6 +88,14 @@ export default function NoteEditPage({ open, entry_id, focus = false, onClose, s
     const [sharing,    setSharing]    = useState(false);
     const [textStep,   setTextStep]   = useState(() => _loadTextStep(organizer.user_id));
     const bodyRef = useRef(null);
+
+    // One history per opening of one note.
+    const textUndo = useTextUndo({
+        value:    card?.body || '',
+        setValue: body => organizer.patchEntry(entry_id, { body }),
+        inputRef: bodyRef,
+        resetKey: `${entry_id}:${open}`,
+    });
 
     // The person may be known only after the first render.
     useEffect(() => {
@@ -148,11 +168,7 @@ export default function NoteEditPage({ open, entry_id, focus = false, onClose, s
     const actions = renaming ? (
         <button className="btn btn-icon" title={t('common.save')}
                 onMouseDown={_noFocus} onClick={commitRename}><SaveIcon /></button>
-    ) : (<>
-        <button className="btn btn-icon" title={t('notes.text_smaller')} aria-label={t('notes.text_smaller')}
-                disabled={textStep === 0} onMouseDown={_noFocus} onClick={() => stepText(-1)}><DecreaseIcon /></button>
-        <button className="btn btn-icon" title={t('notes.text_larger')} aria-label={t('notes.text_larger')}
-                disabled={textStep === _TEXT_SCALES.length - 1} onMouseDown={_noFocus} onClick={() => stepText(1)}><IncreaseIcon /></button>
+    ) : (
         <CardMenu>
             {close => menuItems.map(m => (
                 <div key={m.key} className="drawer-item" onClick={() => { close(); m.run(); }}>
@@ -160,10 +176,10 @@ export default function NoteEditPage({ open, entry_id, focus = false, onClose, s
                 </div>
             ))}
         </CardMenu>
-    </>);
+    );
 
     return (
-        <Page open={open} title={title} titleIcon={<NotesIcon size={ICON_SIZE_SM} />} onClose={onClose} actions={actions} menu={false}>
+        <Page open={open} title={title} titleIcon={<NotesIcon size={ICON_SIZE_SM} />} onClose={onClose} actions={actions} menu={false} quickNote={false}>
             <main className="card-grid">
                 <div className="editor-content">
                     <AutoTextarea
@@ -177,10 +193,25 @@ export default function NoteEditPage({ open, entry_id, focus = false, onClose, s
                         className="editable-text"
                         // A size built from the scale's token, not a raw value.
                         style={{ fontSize: `calc(var(--font-size-lg) * ${_TEXT_SCALES[textStep]})` }}
-                        onChange={e => organizer.patchEntry(card.entry_id, { body: e.target.value })}
+                        onChange={textUndo.onChange}
+                        onKeyDown={textUndo.onKeyDown}
                     />
                 </div>
             </main>
+            <EditorBar label={t('notes.editor_tools')}>
+                <EditorBarButton label={t('notes.undo')} disabled={!textUndo.canUndo} onClick={textUndo.undo}>
+                    <UndoIcon />
+                </EditorBarButton>
+                <EditorBarButton label={t('notes.redo')} disabled={!textUndo.canRedo} onClick={textUndo.redo}>
+                    <RedoIcon />
+                </EditorBarButton>
+                <EditorBarButton label={t('notes.text_smaller')} disabled={textStep === 0} onClick={() => stepText(-1)}>
+                    <DecreaseIcon />
+                </EditorBarButton>
+                <EditorBarButton label={t('notes.text_larger')} disabled={textStep === _TEXT_SCALES.length - 1} onClick={() => stepText(1)}>
+                    <IncreaseIcon />
+                </EditorBarButton>
+            </EditorBar>
             <SheetNoteShare card={sharing ? card : null} onClose={() => setSharing(false)} />
         </Page>
     );

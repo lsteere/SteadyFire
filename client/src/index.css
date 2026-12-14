@@ -790,8 +790,14 @@ body { font-family: 'Barlow', sans-serif; color: var(--text); }
    without this the browser's default fill shows wherever a page does not
    reach — and a mobile toolbar sliding in or out uncovers a band of it for a
    frame or two. That fill is near --surface in dark mode, so the band read as
-   the nav bar or the header stretching. */
-html { background: var(--bg); }
+   the nav bar or the header stretching.
+   The scroll padding: when the browser scrolls the line being typed into view,
+   it stops above an editor's own bar (barEditor.jsx) rather than under it —
+   0 with no bar up. */
+html {
+    background: var(--bg);
+    scroll-padding-bottom: var(--editor-bar-height, 0px);
+}
 button { -webkit-appearance: none; appearance: none; }
 
 /* ============================================================
@@ -879,7 +885,7 @@ h1 img {
        the LARGE viewport, and a page with nothing in it would be scrollable by
        the height of the bar and by nothing else. The pane's own bottom padding
        is subtracted so the two together come to exactly one screen. */
-    min-height: calc(100dvh - var(--nav-bar-height, 0px));
+    min-height: calc(100dvh - var(--nav-bar-height, 0px) - var(--editor-bar-height, 0px));
     /* Reserved severity edge, same mechanism as .card (see the severity token
        block) — just at double the weight, because this frames the whole page
        rather than a card-sized box. Reserved rather than added on demand so
@@ -943,8 +949,10 @@ h1 img {
        of the document. Height comes from the bar itself (barNav.jsx measures and
        publishes it) and falls back to 0px, which is also what the bar sets when
        it unmounts — so a page with no bar keeps its full height rather than a
-       strip of dead space. */
-    padding-bottom: var(--nav-bar-height, 0px);
+       strip of dead space. An editor's own bar (barEditor.jsx) floats there the
+       same way and publishes its own height; the two never show together, so
+       the sum is whichever one is up. */
+    padding-bottom: calc(var(--nav-bar-height, 0px) + var(--editor-bar-height, 0px));
 }
 
 /* Every pane that is not the one in flow: a full-screen, opaque layer holding
