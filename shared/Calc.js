@@ -27,7 +27,14 @@ const _MAGNUS_B = 243.12;
 
 /**
  * The temperature at which this air's water condenses, in °C.
- * Null when either input is missing or the humidity cannot be a real reading.
+ * Null when either input is missing or the humidity is zero or below.
+ *
+ * ★ A humidity over 100% counts AS 100% (user, 2026-12-14). A sensor reads
+ * a little over while the air is saturated, and refusing it blanked the dew
+ * point gap at the one moment it should read 0. Air cannot hold more than
+ * saturation, so the dew point never passes the air temperature and the gap
+ * never goes below 0 — a negative number is the condensation margin, a
+ * SURFACE against the air (dropped, D5), not this.
  *
  * @param {number} temperature_c
  * @param {number} humidity_pct
@@ -35,7 +42,8 @@ const _MAGNUS_B = 243.12;
  */
 export function dewPoint(temperature_c, humidity_pct) {
     if (!Number.isFinite(temperature_c) || !Number.isFinite(humidity_pct)) return null;
-    if (humidity_pct <= 0 || humidity_pct > 100) return null;
+    if (humidity_pct <= 0) return null;
+    humidity_pct = Math.min(humidity_pct, 100);
     const gamma = Math.log(humidity_pct / 100) + (_MAGNUS_A * temperature_c) / (_MAGNUS_B + temperature_c);
     return (_MAGNUS_B * gamma) / (_MAGNUS_A - gamma);
 }
