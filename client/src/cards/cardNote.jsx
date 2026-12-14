@@ -44,7 +44,7 @@ import {
     ShareIcon, AddIcon, CircleIcon, CircleCheckIcon,
     UnsyncedIcon, StarIcon, StarFilledIcon,
     DragIcon, ArchiveIcon, MoveIcon, EditIcon, FavoriteIcon, FavoriteFilledIcon,
-    NotesIcon, TodoListIcon, SaveIcon, DueIcon, ICON_SIZE_SM,
+    SaveIcon, DueIcon, ICON_SIZE_SM,
 } from '../utils/Icons.jsx';
 import CardMenu             from '../parts/cardMenu.jsx';
 import styles from './cardNote.module.css';
@@ -368,12 +368,9 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                  onClick={cardActivate(editing ? null : onToggleCollapsed)}>
                 {/* Standalone collapse chevron (ICON_SIZE) leads every header. */}
                 <CollapseChevron open={!collapsed} onToggle={onToggleCollapsed} />
-                {/* The card's KIND, readable collapsed — the same glyph the quick
-                    capture menu and the New Note chooser use for each type. */}
-                <span className="row-inline shrink-0"
-                      title={t(card.type === 'todo' ? 'notes.type_todo' : 'notes.type_text')}>
-                    {card.type === 'todo' ? <TodoListIcon size={ICON_SIZE_SM} /> : <NotesIcon size={ICON_SIZE_SM} />}
-                </span>
+                {/* No type glyph (user, 2026-12-14): To-Dos and Notes are
+                    separate tabs, so a card's kind is said by where it sits —
+                    and on Home a to-do still carries its count pill. */}
                 {/* Sync indicator is only meaningful while a save is pending — hide it
                     once synced. */}
                 {!synced && (

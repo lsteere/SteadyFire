@@ -1754,8 +1754,6 @@
   "notes.no_matches": "Nada coincide",
   "notes.empty_hint_1": "Toca ",
   "notes.no_match_filters": "Nada de aquí coincide con los filtros actuales.",
-  "notes.type_text": "Nota de texto",
-  "notes.type_todo": "Lista de tareas",
   "notes.share_with": "Compartir tarjeta con",
   "notes.todo_mark_done": "Marcar como hecho",
   "notes.todo_mark_undone": "Marcar como no hecho",

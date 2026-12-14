@@ -1753,8 +1753,6 @@
   "notes.no_matches": "Nothing matches",
   "notes.empty_hint_1": "Tap ",
   "notes.no_match_filters": "Nothing here matches the current filters.",
-  "notes.type_text": "Text note",
-  "notes.type_todo": "To-do list",
   "notes.share_with": "Share card with",
   "notes.todo_mark_done": "Mark done",
   "notes.todo_mark_undone": "Mark undone",
