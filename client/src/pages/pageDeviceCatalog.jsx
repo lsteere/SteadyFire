@@ -31,7 +31,7 @@ import { COMMANDS } from '../../../shared/Shared.js';
 import { COMPARISONS, isRangeOperator } from '../../../shared/Severity.js';
 import { isDefaultImageRow, isLevelImageRow, IMAGE_SUBJECT, LEVEL_OPERATORS, HEADLINE_CAPTIONS, SERVICE_RANKS, SERVICE_RANK_DEFAULT } from '../../../shared/ImageStates.js';
 import { LEVELS } from '../../../shared/Ranges.js';
-import { AddIcon, DeleteIcon, DragIcon, serviceImageVariants } from '../utils/Icons.jsx';
+import { AddIcon, DeleteIcon, DragIcon, serviceImageVariants, protocolIcon, KIND_ICONS, ServerIcon } from '../utils/Icons.jsx';
 import SaveButton from '../parts/buttonSave.jsx';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import Page               from '../parts/page.jsx';
@@ -46,6 +46,11 @@ import { kitRoleLabel }   from '../utils/kitTypes.js';
 // Shared tab-strip styles (same reuse as pageDevices).
 
 // The editable attribute_dict flags, in display order (label via i18n).
+// The protocol tabs' glyphs: a protocol's own lettermark (protocolIcon), else
+// what the catalog's other two "protocols" are — a kit type, and the Local
+// protocol, which is this server's own outputs.
+const _PROTOCOL_TAB_ICONS = { Kit: KIND_ICONS.kit, Local: ServerIcon };
+
 const _ATTR_FLAGS = [
     'suppress_watch', 'suppress_routine', 'log_changes',
     'user_interactive', 'earns_control', 'is_telemetry', 'display_in_ui',
@@ -660,7 +665,7 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
             }>
             {loaded && meta && (
                 <BarTabs active={activeProtocol} onChange={setTab}
-                    tabs={protocols.map(p => ({ key: p, label: p }))} />
+                    tabs={protocols.map(p => ({ key: p, label: p, Icon: _PROTOCOL_TAB_ICONS[p] ?? protocolIcon(p) }))} />
             )}
             <main className="card-grid">
                 {loadError && <p className="status-error">{t('devicecatalog.load_failed')}</p>}

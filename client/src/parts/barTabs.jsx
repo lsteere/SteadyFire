@@ -4,8 +4,13 @@
 // ============================================================================
 // barTabs.jsx — a page's tab strip (Devices, Routines, Schedules, Catalog, Notes)
 // ============================================================================
-// One strip of large tabs across the top of a page, each an optional glyph,
-// its name, and an optional count pip. The pages used to write this markup out
+// One strip of large tabs across the top of a page, each a glyph, its name,
+// and an optional count pip.
+//
+// ★ EVERY TAB CARRIES A GLYPH (user, 2026-12-14). A tab is where a glyph sits
+// beside its name, which is what teaches it for the places it appears alone —
+// so a page whose tabs have none is the odd one out. Use the glyph the app
+// already draws for that thing; invent one only where none exists. The pages used to write this markup out
 // by hand, so a change to one (a count, a glyph) left its siblings looking like
 // a different control.
 //

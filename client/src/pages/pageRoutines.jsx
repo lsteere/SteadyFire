@@ -16,6 +16,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import Page            from '../parts/page.jsx';
 import BarTabs         from '../parts/barTabs.jsx';
+import { UserActionIcon, ServerIcon } from '../utils/Icons.jsx';
 import CardRoutine from '../cards/cardRoutine.jsx';
 import { useDeleteConfirm, ImpactList } from '../parts/editorFooter.jsx';
 import { useRoutineRun } from '../parts/routineValue.jsx';
@@ -152,8 +153,9 @@ export default function RoutineManagerPage({ open, onClose, send, devices, routi
                 system_key is the whole test, and it is the same field that
                 makes them undeletable: what the server reaches by name is
                 exactly what the user did not create. */}
+            {/* A person made it, or the server did. */}
             <BarTabs active={tab} onChange={setTab} tabs={['user', 'system'].map(k => ({
-                key: k, label: t(`routines.tab_${k}`),
+                key: k, label: t(`routines.tab_${k}`), Icon: k === 'system' ? ServerIcon : UserActionIcon,
                 count: countsKnown ? routines.filter(r => (k === 'system') === isSystemRoutine(r)).length : undefined,
             }))} />
             <main className="card-grid">

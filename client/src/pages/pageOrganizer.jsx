@@ -41,7 +41,7 @@ import { useUser }   from '../context/UserContext.js';
 import NoteCard      from '../cards/cardNote.jsx';
 import SheetNoteShare from '../parts/sheetNoteShare.jsx';
 import HighPriorityCard, { HP_COLLAPSE_KEY } from '../cards/cardHighPriority.jsx';
-import { AddIcon } from '../utils/Icons.jsx';
+import { AddIcon, TodoListIcon, NotesIcon, CalendarGridIcon } from '../utils/Icons.jsx';
 import ArchivedButton    from '../parts/buttonArchived.jsx';
 import RemindersSection  from '../parts/sectionReminders.jsx';
 import DateSheet         from '../parts/sheetDate.jsx';
@@ -62,6 +62,8 @@ const MOVE_TO_NEW_LIST = '__new_list__';
 // The tabs, in order, and the kind of card each of the first two draws.
 const TABS = ['todos', 'notes', 'dates'];
 const TAB_TYPE = { todos: 'todo', notes: 'text' };
+// Each tab's glyph — the one the Quick Note menu and the Calendar view use.
+const _TAB_ICONS = { todos: TodoListIcon, notes: NotesIcon, dates: CalendarGridIcon };
 
 export default function OrganizerPage({ open, connected, user, onClose, showToast, favorites, onToggleFavorite,
                                        initialView, openDate, onOpenArchived, onOpenNote }) {
@@ -296,7 +298,7 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
         >
             <BarTabs active={view} onChange={setView}
                      tabs={TABS.filter(k => k !== 'dates' || showDatesTab).map(k => ({
-                key: k, label: t(`notes.tab_${k}`),
+                key: k, label: t(`notes.tab_${k}`), Icon: _TAB_ICONS[k],
             }))} />
 
             {view === 'dates' ? (

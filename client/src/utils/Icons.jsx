@@ -182,6 +182,7 @@ const _FILE_MAP = {
     Funnel:              'filter',               // Lucide renamed filter -> funnel; same glyph
     Settings2:           'settings-2',
     ServerCog:           'server-cog',
+    Server:              'server',
     Activity:            'activity',
     Share2:              'share-2',
     Group:               'toolbox',
@@ -380,6 +381,10 @@ export const RangeIcon            = (props) => <Glyph d={_d('Gauge')} {...props}
 export const CalcIcon             = (props) => <Glyph d={_d('Calculator')} {...props} />;
 export const InfoIcon             = (props) => <Glyph d={_d('Info')} {...props} />;
 export const ServerConfigIcon     = (props) => <Glyph d={_d('ServerCog')} {...props} />;
+// THIS SERVER ITSELF, as the maker or the home of a thing: a system routine
+// (made by the server, not a person) and the Local protocol (the server's own
+// outputs). Not ServerConfigIcon — the cog is its settings.
+export const ServerIcon           = (props) => <Glyph d={_d('Server')} {...props} />;
 export const SystemMonitorIcon    = (props) => <Glyph d={_d('Activity')} {...props} />;
 export const BluetoothIcon        = (props) => <Glyph d={_d('Bluetooth')} {...props} />;
 export const DatabaseIcon         = (props) => <Glyph d={_d('Database')} {...props} />;
@@ -567,6 +572,16 @@ const _PROTOCOL_GLYPHS = {
     Matter: 'MatterLogo',
     YoLink: 'YoLinkLogo',
 };
+
+// A protocol's lettermark as an ordinary icon component ({ size, … }), or null
+// for a protocol with none — where ProtoBadge would print the name instead,
+// which beside the name itself (a tab) would say it twice. Cached, so a caller
+// gets the same component every render.
+const _protocolIcons = {};
+export function protocolIcon(protocol) {
+    if (!_PROTOCOL_GLYPHS[protocol]) return null;
+    return _protocolIcons[protocol] ??= (props) => <ProtoBadge protocol={protocol} {...props} />;
+}
 
 export function ProtoBadge({ protocol, size = ICON_SIZE, className }) {
     const key = _PROTOCOL_GLYPHS[protocol];
