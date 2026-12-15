@@ -1,8 +1,8 @@
 # SteadyFire
 
-What is SteadyFire? A home automation platform built on Node.js, React, and JavaScript that connects to and controls your smart-home devices: Matter and YoLink (Web). Why Matter and YoLink? Because those are the two we currently use in our home. Others may be added if enough people ask - the software architecture is deliberately protocol agnostic, so adding other protocols is relatively straightforward.
+What is SteadyFire? A home automation and personal productivity platform built on Node.js, React, and JavaScript that connects to and controls your smart-home devices: Matter and YoLink (Web). 
 
-SteadyFire server is designed to run on a Raspberry Pi 4 or 5 — running the **64-bit** Raspberry Pi OS. The user interface is a phone-friendly web app - no install needed for the app since it uses a PWA architecture. Just point your browser at your SteadyFire server and you're good to go. The app also works well on larger screens but is designed and optimized for small, phone-sized screens - even the server admin features.
+SteadyFire server is designed to run on a Raspberry Pi 3, 4 or 5 — running the **64-bit** Raspberry Pi OS. The user interface is a phone-friendly web app - no install needed for the app since it uses a PWA architecture. Just point your browser at your SteadyFire server and you're good to go. The app also works well on larger screens but is designed and optimized for small, phone-sized screens - even the server admin features.
 
 > **⚠️ Read the [Disclaimer](DISCLAIMER.md) before connecting anything safety- or security-related** (locks, valves, sirens, leak/smoke sensors). SteadyFire is not a certified life-safety or security system — see the disclaimer for what that means and why it matters.
 
@@ -11,10 +11,10 @@ SteadyFire server is designed to run on a Raspberry Pi 4 or 5 — running the **
 | Component | Requirement |
 |---|---|
 | Hardware | Raspberry Pi 4/5 with 2+ GB of RAM, running headless, 4+ GB of RAM if running a UI. It will run on a Pi 3, but with 1 GB of RAM you will need to run it headless and limit optional features such as TTS. |
-| OS | **Raspberry Pi OS, 64-bit only** — the only OS SteadyFire has been tested on. Other 64-bit Linux will probably work, but hasn't been tested. The installer refuses to run on a 32-bit system. |
+| OS | **Raspberry Pi OS, 64-bit only** — the only OS SteadyFire has been tested on. Other 64-bit Linux may work, but haven't been tested. The installer refuses to run on a 32-bit system. |
 | Node.js | Nothing to do: the installer uses a Node.js 22 or newer that is already there, and otherwise installs its own copy (Node.js 24, kept apart from the rest of the system) |
 
-> **⚠️ Raspberry Pi owners, read this one.** A Pi 3, 4, 5 or Zero 2 W is 64-bit *hardware* — but Raspberry Pi Imager will happily write the **32-bit** Raspberry Pi OS onto it, and then `uname -m` prints `armv7l` and SteadyFire won't install. Choose a **64-bit** image (in Raspberry Pi Imager, look under *Raspberry Pi OS (other)* if the 64-bit build isn't offered as the default). There is no way to convert an existing 32-bit install — it needs a fresh card.
+> **⚠️ Read this one.** A Pi 3, 4, 5 or Zero 2 W is 64-bit *hardware* — but Raspberry Pi Imager will happily write the **32-bit** Raspberry Pi OS onto it, and then `uname -m` prints `armv7l` and SteadyFire won't install. Choose a **64-bit** image (in Raspberry Pi Imager, look under *Raspberry Pi OS (other)* if the 64-bit build isn't offered as the default). There is no way to convert an existing 32-bit install — it needs a fresh card.
 >
 > Older boards — the Pi 1, Pi 2, and the original Pi Zero and Zero W — are 32-bit hardware. They can't run a 64-bit OS, so SteadyFire can't be installed on them at all.
 
