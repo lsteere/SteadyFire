@@ -526,6 +526,13 @@ export class MatterFabric {
         const label = fabricLabel(server_name, this._Fabric.globalId);
         if (label !== Admin_.adminFabricLabel) {
             await this._Fabric.setLabel(label);
+            // ★ The controller starts on first touch, and its start awaits. set()
+            // touches it synchronously, so on its own it would start the
+            // controller inside set's transaction, refuse ("still initializing"),
+            // and roll back underneath that start — crashing the controller
+            // until the node closes, on every retry. Every server with no name
+            // ran no Matter at all (v0.15.0, tst). Wait for it to be up first.
+            await this._Node.act('controller', Agent => Agent.load(ControllerBehavior));
             await this._Node.set({ controller: { adminFabricLabel: label } });
         }
 
