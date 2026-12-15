@@ -90,11 +90,27 @@ To go back to the previous release, see [Rolling back an update](TROUBLESHOOTING
 1. **Switch Matter on.** In the app, open **System Settings → Protocol Adapters → Matter**, switch on **Enable Matter**, and press **Save**. The server restarts.
 2. **Wi-Fi devices only: enter your Wi-Fi details.** On the same page, under **Wi-Fi Credentials**, press **Set**, enter your network name and password, and save. A new Wi-Fi device is given these when it is added.
 3. **Thread devices only: set up a Thread border router.** See [Thread devices](OPTIONAL-FEATURES.md#thread-devices-openthread-border-router).
-4. **Put the device in pairing mode** (see its instructions). A new device is usually added over Bluetooth. The server's reaches about 3 m (10 ft). An Android phone can use its own instead, next to the device: in a browser that can do it, or with the small SteadyFire Helper app, which **Add Device** tells you how to install from your own server.
+4. **Put the device in pairing mode** (see its instructions). A new device is usually added over Bluetooth. The server's reaches about 3 m (10 ft). An Android phone can use its own instead, next to the device: in a browser that can do it, or with the small [SteadyFire Helper](#steadyfire-helper-for-android) app.
 5. **Add it.** Press **+** (**Add Device**) on Home or on the Devices page, then scan the device's Matter QR code or type its setup code. A device that is found by itself shows up on Home under **Newly Discovered Devices** — press **Add** there instead. Most devices finish in under a minute; battery locks can take several.
 6. **Name it.** The device appears on Home under **Newly Commissioned Devices**, where you give it a name and a location.
 
 Scanning a QR code needs the camera, which a browser only allows over HTTPS; over plain HTTP, use **Enter Code**.
+
+## SteadyFire Helper for Android
+
+SteadyFire Helper is a small, optional Android app that lends a phone's Bluetooth to your server while you add a Matter device. The server's own Bluetooth reaches only about 3 m (10 ft); with the helper, you hold the phone next to the device instead. It does nothing the rest of the time.
+
+A browser such as Chrome can lend the phone's Bluetooth without it, but only over HTTPS. The helper also works over plain HTTP, the way the app is normally reached, and with any browser, Firefox included.
+
+It needs Android 8 or newer, and Matter switched on. There is no iPhone version.
+
+> **⚠️ Read [the helper's section of the Disclaimer](DISCLAIMER.md#the-steadyfire-helper-app-for-android) first.** While it runs, your server can use the phone's Bluetooth to reach any nearby Bluetooth device, so only use it with a server you run yourself or fully trust.
+
+1. **Open the install page on the phone:** `http://<your-server-ip>:8443/helper/en.html`, or in the app, **My Settings → How to install the SteadyFire Helper**. Your server offers the helper that matches its own release.
+2. **Download and install it.** It does not come from an app store, so Android warns you about it and asks whether your browser may install apps. On a Samsung phone, Auto Blocker has to be off while you install it; turn it back on afterward. The page walks you through each step.
+3. **Add a device with it.** In SteadyFire on that phone, press **+**, then **Search with this phone**. The helper opens and lists the devices nearby that are waiting to be added: choose one, type its code and press **Pair**. The first time, the helper asks you to accept its disclaimer, whether to help your server, and whether it may reach nearby devices. From then on, SteadyFire uses it on that phone by itself.
+
+The helper does not update itself. When your server has a newer one, **My Settings** and **Add Device** say so: install it again from the same page, and it replaces the one you have.
 
 ## YoLink devices
 
