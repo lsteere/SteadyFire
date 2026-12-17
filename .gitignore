@@ -11,6 +11,8 @@ config.json
 setup-code
 auto-server.pid
 steadyfire-server.pid
+# "Started" for the server update's check (server/classes/host/ReadyFile.js), and its temporary name.
+steadyfire-server.ready*
 
 # Developer guide — kept local, not published with the public repo.
 Developer.md

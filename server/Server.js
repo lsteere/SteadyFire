@@ -113,6 +113,7 @@ import { BluetoothRelay }    from './classes/client/BluetoothRelay.js';
 import { Config, RUNTIME_SECRETS, applyTimezone, isDebugForced, installRoot, remoteAccessOffered } from './classes/Config.js';
 import { Host }              from './classes/host/Host.js';
 import { acquireInstanceLock, releaseInstanceLock } from './classes/host/InstanceLock.js';
+import { ReadyFile }         from './classes/host/ReadyFile.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname  = path.dirname(__filename);
@@ -280,6 +281,7 @@ class AutoServer {
         // ====================================================================
         this._shuttingDown = false;
         this._pidFile      = path.join(installRoot(), `${SLUG}-server.pid`);
+        this._readyFile    = path.join(installRoot(), `${SLUG}-server.ready`);
 
         // ====================================================================
         // Classes
@@ -339,6 +341,7 @@ class AutoServer {
         this.Notification    = null;
         this.Sound           = null;
         this.Pairing         = null;   // pairings in progress (managers/Pairing.js)
+        this.ReadyFile       = null;   // "started", for the server update's check (host/ReadyFile.js)
         this.BluetoothRelay  = null;   // phones lending their Bluetooth to a pairing
         this.Session         = null;
         this.SetupCode       = null;
@@ -726,6 +729,11 @@ class AutoServer {
 
             this.log('INFO', 'Server', 'Initialization complete');
 
+            // Last, so the file means everything above succeeded: the server
+            // update judges a new version by it (host/ReadyFile.js).
+            this.ReadyFile = new ReadyFile(this, this._readyFile);
+            this.ReadyFile.start();
+
             return true;
         } catch (error) {
             this.log('ERROR', 'Server', 'Initialization failed', error);
@@ -949,6 +957,8 @@ class AutoServer {
 
         this.log('INFO', 'Server', 'Shutting down...');
 
+        // First: from here on it is no longer a server that has started.
+        this.ReadyFile?.stop();
         this.Health?.stop();
         await this.Remote?.stop();
         this.Maintenance?.stop();
