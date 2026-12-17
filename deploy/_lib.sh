@@ -978,6 +978,42 @@ need() {
 }
 
 # ----------------------------------------------------------------------------
+# take_update_lock — one install or update at a time on this machine
+#
+# Two at once each unpack, run npm, rewrite the units, stop and start the
+# server, and flip `current`, and nothing says which one ends up running. Held
+# on fd 9 until the script exits; refused at once rather than waited for, so a
+# person (or the app's update, design/Server_Update_Design.md D13) is told.
+#
+# ★ ROOT ONLY. The lock guards the machine's install, which only root can
+# change. An unprivileged run (a scratch install into a prefix of its own)
+# skips it, and could not create a lock in /run/lock that root had made.
+# ★ A stepping stone's own update.sh runs INSIDE this update (SteppingStone.js)
+# and would be refused by its parent's lock. $UPDATE_LOCK_HELD, exported here
+# and inherited by every child, says the lock is already this update's.
+# ★ Updaters from before this lock do not take it, so one of those run by hand
+# can still overlap. Every release from this one on does.
+# ⚠ fd 9 is inherited by children. Nothing started here outlives the script
+# (the server is started by systemd, not as a child), so the lock goes with it.
+# ⚠ /run/lock is world-writable and sticky. A file another account left there
+# under this name is refused by the kernel (fs.protected_regular) rather than
+# followed, so the worst it can do is make this fail.
+# ----------------------------------------------------------------------------
+UPDATE_LOCK="/run/lock/$SLUG-update.lock"
+
+take_update_lock() {
+    [ "$(id -u)" -eq 0 ] || return 0
+    # Resolved before the comparison below, so a parent and its child agree.
+    [ -d "$(dirname "$UPDATE_LOCK")" ] || UPDATE_LOCK="/run/$SLUG-update.lock"
+    [ "${UPDATE_LOCK_HELD:-}" = "$UPDATE_LOCK" ] && return 0
+    command -v flock >/dev/null 2>&1 \
+        || { say "WARNING: flock is missing, so another update running at the same time cannot be detected."; return 0; }
+    exec 9>>"$UPDATE_LOCK" || fail "Could not open $UPDATE_LOCK."
+    flock -n 9 || fail "Another $BRAND install or update is running on this machine. Wait for it to finish, then run this again."
+    export UPDATE_LOCK_HELD="$UPDATE_LOCK"
+}
+
+# ----------------------------------------------------------------------------
 # ensure_node — a Node.js this release can run on, installed when there is none
 # (design/Roadmap.md Step 15)
 #

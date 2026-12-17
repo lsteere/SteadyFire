@@ -77,6 +77,9 @@ if [ "$NO_SYSTEMD" -eq 0 ]; then
     command -v systemctl >/dev/null 2>&1 || fail "systemd is required (systemctl not found). Use --no-systemd to install without services."
 fi
 
+# Before anything changes: one install or update at a time (_lib.sh).
+take_update_lock
+
 need curl "Install it with: sudo apt install curl"
 need tar
 # Before anything below: this script itself runs node (GitHub's answer,

@@ -55,6 +55,9 @@ PREFIX="${PREFIX:-/opt/$SLUG}"
 
 [ -d "$PREFIX/releases" ] || fail "No $BRAND install found at $PREFIX (use --prefix)."
 
+# Before anything changes: one install or update at a time (_lib.sh).
+take_update_lock
+
 # The node this server runs on: this release's own copy where the machine was
 # given one (not on sudo's PATH), else the machine's.
 ensure_node
