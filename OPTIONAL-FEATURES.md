@@ -83,11 +83,12 @@ the same Thread network, so the System Monitor reports Thread down if none can
 be heard.
 
 If the System Monitor says this server has no route to the Thread network,
-check that it is taking the route the border router advertises:
+check that it is taking the route the border router advertises. Replace `wlan0`
+with your network interface; the route may take several minutes to appear:
 
 ```bash
-sudo sysctl -w net.ipv6.conf.wlan0.accept_ra_rt_info_max_plen=64   # your network interface
-ip -6 route show | grep '^fd'                                      # may take several minutes
+sudo sysctl -w net.ipv6.conf.wlan0.accept_ra_rt_info_max_plen=64
+ip -6 route show | grep '^fd'
 ```
 
 Installs and updates set this for you. If it is already 64 and the route still

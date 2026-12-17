@@ -254,19 +254,21 @@ stamps its own lines, so without it every line carries the time twice.
 
 A server cannot go back past v0.7.0-alpha, the release that moved Matter into the server: the release after it removes the old Matter server and its settings.
 
-Stop the server and point `current` back at the previous release:
+Stop the server, list the versions still on disk, and point `current` back at the previous release:
 
 ```bash
 sudo systemctl stop steadyfire-server
-ls /opt/steadyfire/releases/                     # the versions still on disk
+ls /opt/steadyfire/releases/
 sudo ln -sfn /opt/steadyfire/releases/<previous-version> /opt/steadyfire/current
 ```
 
 If the update changed the database schema, you must also restore the backup taken just before it — an older server refuses to start against a newer database. The backup is named for the schema version it was taken *before* migrating to, e.g. `auto.db.bak-v3004-<timestamp>`; use the newest one. If there is no backup from the update's date, the update did not touch the database and you can skip this step.
 
+The `rm` line deletes the database's stale side files, which would corrupt the restore.
+
 ```bash
 ls -l /opt/steadyfire/data/auto.db.bak-*
-sudo rm -f /opt/steadyfire/data/auto.db-wal /opt/steadyfire/data/auto.db-shm   # stale side files would corrupt the restore
+sudo rm -f /opt/steadyfire/data/auto.db-wal /opt/steadyfire/data/auto.db-shm
 sudo cp /opt/steadyfire/data/auto.db.bak-v<NNNN>-<timestamp> /opt/steadyfire/data/auto.db
 ```
 

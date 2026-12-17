@@ -47,10 +47,17 @@ SteadyFire server is designed to run on a Raspberry Pi 3, 4 or 5 — running the
 ### Running the server
 
 ```bash
-sudo systemctl stop steadyfire-server      # shut it down
-sudo systemctl start steadyfire-server     # start it again
-sudo systemctl restart steadyfire-server   # stop and start in one step
-systemctl status steadyfire-server         # is it running?
+# shut it down
+sudo systemctl stop steadyfire-server
+
+# start it again
+sudo systemctl start steadyfire-server
+
+# stop and start in one step
+sudo systemctl restart steadyfire-server
+
+# is it running?
+systemctl status steadyfire-server
 ```
 
 The service starts by itself at boot, so `stop` only lasts until the next restart. To keep it off across reboots, use `sudo systemctl disable --now steadyfire-server` instead.
@@ -133,13 +140,15 @@ Each night SteadyFire looks after itself in one order: the bootable backup (if y
 
 ## Uninstall
 
+The last line removes the database too — back it up first if you care.
+
 ```bash
 sudo systemctl disable --now steadyfire-server
 sudo rm /etc/systemd/system/steadyfire-server.service /etc/sudoers.d/steadyfire
 sudo rm -f /etc/systemd/system/steadyfire-os-update.service /usr/local/sbin/steadyfire-os-update
 sudo rm -rf /var/lib/steadyfire
 sudo systemctl daemon-reload
-sudo rm -rf /opt/steadyfire        # removes the database too — back it up first if you care
+sudo rm -rf /opt/steadyfire
 ```
 
 If you set up voice alerts or bootable backups, remove those too:
