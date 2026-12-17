@@ -176,7 +176,11 @@ node --check "$STAGE/server/Server.js" || fail "server/Server.js does not parse.
 
 # --- Pack --------------------------------------------------------------------
 OUT="$OUTDIR/$SLUG-$VERSION.tar.gz"
-tar -czf "$OUT" -C "$STAGE" .
+# Stored as root's and writable by nobody else, not as the builder's account
+# with group write: an updater that unpacks as root and keeps what is stored
+# hands the new scripts to that uid until secure_install. unpack_release no
+# longer keeps it, but older updaters install this tarball too.
+tar -czf "$OUT" -C "$STAGE" --owner=0 --group=0 --numeric-owner --mode=go-w .
 say "Wrote $OUT ($(du -h "$OUT" | cut -f1))"
 
 # --- Standalone install.sh (second release asset) ----------------------------

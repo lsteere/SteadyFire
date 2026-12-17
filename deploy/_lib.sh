@@ -1163,17 +1163,26 @@ download_release_asset() {
 # ----------------------------------------------------------------------------
 unpack_release() {
     local tarball="$1" stage version dest
-    stage=$(mktemp -d)
-    tar -xzf "$tarball" -C "$stage"
+    stage=$(mktemp -d) || fail "Could not make a directory to unpack into."
+    # ★★ ROOT'S, AND NOBODY ELSE'S TO WRITE, FROM THE MOMENT IT EXISTS. As root,
+    # tar keeps the owner and modes stored in the archive: the account that built
+    # it, which is usually the account the server runs as, with group write. The
+    # new release's scripts run as root before secure_install takes the tree back
+    # (SchemaCheck, converge_host), so that account could rewrite them in between.
+    # The stage is mktemp's 0700 until this is done.
+    tar -xzf "$tarball" -C "$stage" --no-same-owner --no-same-permissions \
+        || { rm -rf "$stage"; fail "Could not unpack $tarball."; }
+    [ "$(id -u)" -ne 0 ] || chown -R root:root "$stage"
+    # ⚠ This also sets the stage itself 0755: mktemp -d is 0700, and moving it
+    # into place once made the release tree 0700 — inherited rather than chosen.
+    chmod -R u=rwX,go=rX "$stage"
     # Tarball content is at the stage root (no wrapper dir).
-    [ -f "$stage/server/package.json" ] || fail "Tarball is missing server/package.json — not a $BRAND release."
+    [ -f "$stage/server/package.json" ] || { rm -rf "$stage"; fail "Tarball is missing server/package.json — not a $BRAND release."; }
     version=$(node -p "require('$stage/server/package.json').version")
+    # It names a directory that may be replaced below.
+    [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]] \
+        || { rm -rf "$stage"; fail "The release's version ($version) is not one this can install."; }
     dest="$PREFIX/releases/$version"
-
-    # ⚠ mktemp -d is 0700, and moving that directory into place made the release
-    # tree 0700 while every other directory here is 0775 — inherited rather than
-    # chosen. Set it explicitly so the mode is a decision.
-    chmod 0755 "$stage"
 
     if [ -e "$dest" ]; then
         # ★ Re-running the installer is the natural way to repair a run that died
@@ -1195,12 +1204,12 @@ unpack_release() {
         # Swap rather than delete-then-extract, so an interrupted replace cannot
         # leave `current` pointing at nothing.
         rm -rf "$dest.replacing"
-        mv "$dest" "$dest.replacing"
-        mv "$stage" "$dest"
+        mv "$dest" "$dest.replacing" || fail "Could not move the old $dest aside."
+        mv "$stage" "$dest" || { mv "$dest.replacing" "$dest"; fail "Could not put release $version in place."; }
         rm -rf "$dest.replacing"
     else
-        mkdir -p "$PREFIX/releases"
-        mv "$stage" "$dest"
+        mkdir -p "$PREFIX/releases" || fail "Could not make $PREFIX/releases."
+        mv "$stage" "$dest" || fail "Could not put release $version in place."
     fi
 
     echo "$version"
