@@ -1108,8 +1108,8 @@ _install_node() {
 # with Accept: octet-stream — that works both authenticated and anonymous.
 # ----------------------------------------------------------------------------
 
-# github_latest_release — set TAG and URL ("<tag>", "<asset-api-url>") for the
-# newest release, or stop the script.
+# github_latest_release — set TAG, URL and DIGEST ("<tag>", "<asset-api-url>",
+# "sha256:<hex>" or "") for the newest release, or stop the script.
 #
 # ⚠ It sets globals rather than printing, and the difference is the bug it
 # fixes. Callers used to read its output with `read TAG URL <<< "$(...)"`, and a
@@ -1143,11 +1143,28 @@ _github_release() {
             const slug  = process.argv[1];
             const asset = (rel.assets || []).find(a => a.name.startsWith(slug + "-") && a.name.endsWith(".tar.gz"));
             if (!asset) { console.error("No " + slug + "-*.tar.gz asset on release " + rel.tag_name); process.exit(1); }
-            console.log(rel.tag_name + " " + asset.url);
+            console.log(rel.tag_name + " " + asset.url + " " + (asset.digest || "-"));
         });
     ' "$SLUG") || fail "Could not look up $2 of $REPO (see the message above)."
-    read -r TAG URL <<< "$out"
+    read -r TAG URL DIGEST <<< "$out"
+    [ "$DIGEST" != "-" ] || DIGEST=""
     [ -n "$TAG" ] && [ -n "$URL" ] || fail "$2 of $REPO has no $SLUG-*.tar.gz to install."
+}
+
+# check_release_digest <file> — the download is the asset GitHub published: its
+# sha256 against the DIGEST github_latest_release read. GitHub has computed one
+# for every asset uploaded since June 2025; a release without one is checked by
+# HTTPS alone, and says so.
+check_release_digest() {
+    local want got
+    [ -n "${DIGEST:-}" ] || { say "GitHub reports no checksum for this release; relying on HTTPS alone."; return 0; }
+    case "$DIGEST" in
+        sha256:*) want=${DIGEST#sha256:} ;;
+        *) say "GitHub reports a checksum this cannot check ($DIGEST); relying on HTTPS alone."; return 0 ;;
+    esac
+    command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is missing, so the download cannot be checked."
+    got=$(sha256sum "$1" | awk '{print $1}')
+    [ "$got" = "$want" ] || fail "The download does not match the checksum GitHub published for it — not installed."
 }
 
 # download_release_asset <asset-api-url> <dest-file>

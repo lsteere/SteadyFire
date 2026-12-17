@@ -80,6 +80,7 @@ if [ -z "$TARBALL" ]; then
     TARBALL=$(mktemp /tmp/$SLUG-release-XXXX.tar.gz)
     trap 'rm -f "$TARBALL"' EXIT
     download_release_asset "$URL" "$TARBALL"
+    check_release_digest "$TARBALL"
 fi
 
 VERSION=$(unpack_release "$TARBALL" | tail -n1)

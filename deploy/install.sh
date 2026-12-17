@@ -140,6 +140,7 @@ if [ -z "$TARBALL" ]; then
     trap 'rm -f "$TARBALL"' EXIT
     say "Downloading $URL"
     download_release_asset "$URL" "$TARBALL"
+    check_release_digest "$TARBALL"
 fi
 
 mkdir -p "$PREFIX"

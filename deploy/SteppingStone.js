@@ -61,7 +61,7 @@ export async function stepThrough({ release, through, prefix, root, db, say }) {
         // The same lookup and download update.sh uses — the API asset URL, with
         // GITHUB_TOKEN when it is set — so wherever this update could be
         // fetched, its stepping stone can be too.
-        if (!runLib(root, prefix, 'REPO="$1"; github_release_by_tag "$2"; download_release_asset "$URL" "$3"',
+        if (!runLib(root, prefix, 'REPO="$1"; github_release_by_tag "$2"; download_release_asset "$URL" "$3"; check_release_digest "$3"',
                 [REPO, release, tarball])) {
             say(`Could not download ${release}.`);
             return false;
