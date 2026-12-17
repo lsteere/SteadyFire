@@ -73,5 +73,10 @@ export const REPO = 'lsteere/SteadyFire';
 // as copy-paste shell commands, which is exactly how a drift would go unnoticed
 // until it reached someone's terminal.
 export const PREFIX       = `/opt/${SLUG}`;
+// How the server names itself to an outside service — GitHub's update check,
+// OpenStreetMap's place search, Open-Meteo's time zone lookup. One value, so
+// every request says the same product name (Nominatim's usage policy requires
+// an identifying User-Agent, and a generic one can be refused).
+export const USER_AGENT   = `${SLUG}-server`;
 export const SERVICE_UNIT = `${SLUG}-server.service`;
 export const SUDOERS_FILE = `/etc/sudoers.d/${SLUG}`;

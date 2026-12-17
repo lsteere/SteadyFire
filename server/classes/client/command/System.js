@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
-import { CommandError, actingPerson, getLatestRelease, isNewerVersion, requireParams } from './_shared.js';
+import { CommandError, actingPerson, requireParams } from './_shared.js';
 import { cidName, log } from '../../../../shared/Utils.js';
 import { REPO } from '../../../../shared/Brand.js';
 import { inventoryCounts, inventoryList } from '../../monitor/Inventory.js';
@@ -288,26 +288,20 @@ export function systemHandlers(app) {
 
         // What this server IS — version, schema, update notice, source repo —
         // for the System Monitor's System card and the About page (version and
-        // source link). Fetched once on open, NOT on
-        // the SYSTEM_STATUS tick: the update notice is a GitHub round trip, and
-        // getLatestRelease caches only a success, so an offline house would
-        // pay a 3s timeout every 12s on Home as well.
+        // source link). Fetched once on open, NOT on the SYSTEM_STATUS tick.
+        // The newest release is App.UpdateCheck's daily answer, never asked of
+        // GitHub here, so opening the page never waits on the internet.
         //
         // `read`, like system.status: About is open to every account, because
         // the AGPL s13 source link is owed to every remote user, not only
         // admins.
         [COMMANDS.SYSTEM_INFO]: async (_params, _user) => {
-            // Release repo is configurable (a fork points it at its own); the
-            // check can be disabled entirely via update_check.enabled = false.
-            const update_check       = app.config.update_check ?? {};
-            const repo               = update_check.repo ?? REPO;
-            const app_latest_version = update_check.enabled === false
-                ? null
-                : await getLatestRelease(repo);
+            // Release repo is configurable (a fork points it at its own).
+            const repo = app.config.update_check?.repo ?? REPO;
             return {
                 app_version:          app.version ?? null,
-                app_latest_version,
-                app_update_available: isNewerVersion(app.version, app_latest_version),
+                app_latest_version:   app.UpdateCheck?.latest ?? null,
+                app_update_available: !!app.UpdateCheck?.update_available,
                 schema_version:       app.Migrator?.schemaVersionLabel ?? null,
                 source_repo:          repo,
                 device_counts:        await deviceCounts(app),

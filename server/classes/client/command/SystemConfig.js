@@ -5,7 +5,7 @@
 // SYSTEM CONFIG HANDLERS — admin-only access to config.json and .env
 // ============================================================================
 
-import { CommandError, requireParams, USER_AGENT } from './_shared.js';
+import { CommandError, requireParams } from './_shared.js';
 import { sudoersRule } from '../../host/Host.js';
 import { currentTimezone, isValidTimezone, isDebugForced, RUNTIME_SECRETS } from '../../Config.js';
 import { listAdapters } from '../../host/Bluetooth.js';
@@ -13,7 +13,7 @@ import { chooseBluetoothAdapter, bluetoothHeld, restartForBluetooth, radioPlan, 
 import { isBleGap, orderGaps } from '../../../../shared/CommissionReadiness.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { log } from '../../../../shared/Utils.js';
-import { NAME as BRAND } from '../../../../shared/Brand.js';
+import { NAME as BRAND, USER_AGENT } from '../../../../shared/Brand.js';
 import os from 'os';
 import { exec } from 'child_process';
 import { promises as fsp } from 'fs';

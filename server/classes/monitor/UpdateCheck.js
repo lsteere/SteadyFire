@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// UPDATE CHECK — is a newer release of this server out?
+// ============================================================================
+// Mounted on App.UpdateCheck. Asks GitHub once a day for the latest release,
+// holds the answer for System Maintenance and About to read (SYSTEM_INFO), and
+// tells the admins once per release through the `server.update_available`
+// system routine (migration 5041), which lands in Home's Notifications card.
+//
+// ★ A DAILY CHECK, NOT ONE WHEN A PAGE OPENS. It used to ask only when someone
+// opened System Maintenance or About, so nobody learned of a release without
+// going to look — Firmware's lesson: a surface that waits to be visited never
+// reports.
+//
+// ★ ONE NOTICE PER RELEASE. Which release was announced is an event_log row
+// (LOG_EVENT.RELEASE), read back so a restart does not announce it again. It
+// is written after the notice is sent, so a notice that fails is retried by the
+// next check. ⚠ Rows age out of event_log (90 days by default): a release still
+// not installed by then is announced once more.
+//
+// `features.update_check` switches the whole check off — the server then never
+// asks GitHub. `update_check.repo` points a fork at its own releases.
+// ============================================================================
+
+import { log }                       from '../../../shared/Utils.js';
+import { LOG_EVENT, ORIGIN, featureOn } from '../../../shared/Shared.js';
+import { REPO, USER_AGENT }          from '../../../shared/Brand.js';
+import { isNewerVersion }            from '../../../shared/Version.js';
+import { Periodic }                  from '../Periodic.js';
+
+export class UpdateCheck {
+    // Releases come out every week or two; a daily check is soon enough and
+    // asks GitHub as little as is useful.
+    static CHECK_MS = 24 * 60 * 60 * 1000;
+
+    // The first check waits for the server to finish coming up, so the notice
+    // it may send has a routine engine to run it.
+    static FIRST_CHECK_MS = 60 * 1000;
+
+    // A background check can wait longer than a page could, but not forever.
+    static FETCH_TIMEOUT_MS = 15 * 1000;
+
+    constructor(app) {
+        this.App = app;
+
+        this._Check = new Periodic(app, {
+            name:            'Update check',
+            run:             () => this.check(),
+            default_seconds: UpdateCheck.CHECK_MS / 1000,
+            min_seconds:     UpdateCheck.CHECK_MS / 1000,
+        });
+        this._firstTimer = null;
+        this._armed      = false;
+
+        // The newest release tag GitHub last gave ("v0.15.2"), or null before
+        // the first answer. A failed check keeps the last good one.
+        this._latest = null;
+    }
+
+    /** Whether the check is switched on (Features: Check for New Versions). */
+    get enabled() {
+        return featureOn(this.App.config?.features, 'update_check');
+    }
+
+    /** The newest release tag known, or null when off or not yet known. */
+    get latest() {
+        return this.enabled ? this._latest : null;
+    }
+
+    /** Whether the latest release outranks the one running. */
+    get update_available() {
+        return isNewerVersion(this.App.version, this.latest);
+    }
+
+    start() {
+        this.stop();
+        if (!this.enabled) {
+            log(this.App, 'INFO', 'UpdateCheck', 'Checking for new versions is switched off');
+            return;
+        }
+        this._firstTimer = setTimeout(() => {
+            this._firstTimer = null;
+            this._Check.start({ immediate: true });
+        }, UpdateCheck.FIRST_CHECK_MS);
+        this._firstTimer.unref?.();
+        this._armed = true;
+    }
+
+    stop() {
+        this._Check.stop();
+        if (this._firstTimer) { clearTimeout(this._firstTimer); this._firstTimer = null; }
+        this._armed = false;
+    }
+
+    /**
+     * Any Features switch was saved. Acts only when THIS one changed, so
+     * saving another switch does not send another request to GitHub.
+     */
+    reload() {
+        if (this.enabled !== this._armed) this.start();
+    }
+
+    /** Ask GitHub now, and announce a newer release not yet announced. */
+    async check() {
+        if (!this.enabled) return;
+        const tag = await this._fetchLatest();
+        if (!tag) return;
+        if (tag !== this._latest) {
+            log(this.App, 'INFO', 'UpdateCheck', `Latest release is ${tag} (running ${this.App.version})`);
+        }
+        this._latest = tag;
+        if (this.update_available) await this._announceOnce(tag);
+    }
+
+    // ========================================================================
+    // PRIVATE
+    // ========================================================================
+
+    async _fetchLatest() {
+        const repo = this.App.config?.update_check?.repo ?? REPO;
+        try {
+            const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+                headers: { 'Accept': 'application/vnd.github+json', 'User-Agent': USER_AGENT },
+                signal:  AbortSignal.timeout(UpdateCheck.FETCH_TIMEOUT_MS),
+            });
+            if (!res.ok) {
+                log(this.App, 'WARN', 'UpdateCheck', `GitHub answered ${res.status} for ${repo}`);
+                return null;
+            }
+            const data = await res.json();
+            return data.tag_name ?? null;
+        } catch (err) {
+            log(this.App, 'WARN', 'UpdateCheck', `Could not ask GitHub for the latest release of ${repo}`, err);
+            return null;
+        }
+    }
+
+    async _announceOnce(tag) {
+        const Told = await this.App.Database.get(
+            'SELECT 1 AS told FROM event_log WHERE event_type = ? AND new_value = ? LIMIT 1',
+            [LOG_EVENT.RELEASE, tag]);
+        if (Told) return;
+
+        const version = String(tag).replace(/^v/, '');
+        await this.App.Notification?.fireSystem('server.update_available', {
+            version,
+            running: this.App.version,
+        });
+        this.App.EventLog?.record({
+            event_type:   LOG_EVENT.RELEASE,
+            source:       'system',
+            target_cid:   null,
+            new_value:    tag,
+            initiated_by: ORIGIN.TIMER,
+            metadata:     { running: this.App.version },
+        });
+        log(this.App, 'INFO', 'UpdateCheck', `Version ${version} is available (running ${this.App.version})`);
+    }
+}

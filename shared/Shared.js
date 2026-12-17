@@ -564,6 +564,12 @@ export const FEATURES = [
     // Backups: off stops scheduled backups, not just the offer to adopt a disk
     // (design/Backup_Design.md §6, user decision 2026-10-06).
     'backup',
+    // Asking GitHub once a day whether a newer release is out (App.UpdateCheck),
+    // for System Maintenance's badge and a notice to the admins. Off, the
+    // server never asks. ★ It ships ON on a fresh install, as it did while it
+    // was `update_check.enabled`: with it off a new server never hears of a
+    // fix. Config.upgradeLegacyKeys carries an old false across once.
+    'update_check',
     // The operating system's own updates (App.OsUpdates). Off stops them and
     // hides their card. ★ It reads ABSENT as OFF (_ABSENT_OFF below): it
     // changes the whole machine, so it never starts unasked — not on an
@@ -816,6 +822,11 @@ export const LOG_EVENT = Object.freeze({
     // reclaimed_bytes carry forward from night to night, so the newest row
     // always says when the last compaction was. No target_cid.
     DB_CHECK:         'db_check',
+    // A newer release of this server was announced to the admins
+    // (App.UpdateCheck), once per release. new_value is its tag ("v0.15.2");
+    // metadata = { running }. Read back so a restart does not announce it
+    // again. No target_cid: it is the server's, not a device's.
+    RELEASE:          'release',
     // The server got a stuck WiFi adapter back on its network (HealthMonitor
     // ._recoverWifi). Written once it is seen connected again, not when it
     // was asked. new_value 'connected'; metadata = { device, fault

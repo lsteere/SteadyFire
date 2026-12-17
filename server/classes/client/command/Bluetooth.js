@@ -5,7 +5,8 @@ import fs   from 'fs';
 import path from 'path';
 import { COMMANDS, ERRORS, EVENTS, HELPER_PROTOCOL_NEEDED, HELPER_UPDATE, HELPER_WORDS }
                                                     from '../../../../shared/Shared.js';
-import { CommandError, requireParams, actingPerson, isNewerVersion } from './_shared.js';
+import { CommandError, requireParams, actingPerson } from './_shared.js';
+import { isNewerVersion } from '../../../../shared/Version.js';
 import { HelperVisit } from '../HelperVisit.js';
 import { log } from '../../../../shared/Utils.js';
 

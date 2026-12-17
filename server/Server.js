@@ -94,6 +94,7 @@ import { UserService }       from './classes/managers/UserService.js';
 import { HealthMonitor }      from './classes/monitor/HealthMonitor.js';
 import { Maintenance }        from './classes/storage/Maintenance.js';
 import { Firmware }           from './classes/monitor/Firmware.js';
+import { UpdateCheck }        from './classes/monitor/UpdateCheck.js';
 import { Backup }             from './classes/host/Backup.js';
 import { OsUpdates }          from './classes/host/OsUpdates.js';
 import { Upkeep }             from './classes/host/Upkeep.js';
@@ -671,6 +672,11 @@ class AutoServer {
             this.Firmware = new Firmware(this);
             this.Firmware.start();
 
+            // Ask GitHub once a day whether a newer release of this server is
+            // out, for System Maintenance and a notice to the admins.
+            this.UpdateCheck = new UpdateCheck(this);
+            this.UpdateCheck.start();
+
             // Bootable backups to an adopted removable disk. Nothing runs until
             // a disk is adopted; its history is read back from event_log.
             this.Backup = new Backup(this);
@@ -950,6 +956,7 @@ class AutoServer {
         this.TelemetryLog?.stop();
         this.Discovery?.stop();
         this.Firmware?.stop();
+        this.UpdateCheck?.stop();
         this.Backup?.stop();
         this.Upkeep?.stop();
         this.ScheduleDoEngine?.shutdown();

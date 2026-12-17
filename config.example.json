@@ -17,10 +17,6 @@
         "path": "./data/auto.db"
     },
 
-    "update_check": {
-        "enabled": true
-    },
-
     "ntfy": {
         "base_url": "http://localhost:8090"
     },
@@ -64,7 +60,8 @@
         "nested_locations":   false,
         "backup":             false,
         "os_updates":         false,
-        "discovery":          true
+        "discovery":          true,
+        "update_check":       true
     },
 
     "organizer": {

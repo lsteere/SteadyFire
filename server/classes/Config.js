@@ -745,6 +745,8 @@ export class Config {
      * ★ `discovery.enabled` became the Feature `features.discovery` (2026-11-25).
      * Absent reads ON, so only an old `false` needs carrying — dropping it
      * instead would quietly start scanning in a house that had turned it off.
+     * `update_check.enabled` became `features.update_check` (2026-12-16) the
+     * same way, for the same reason: it would start asking GitHub.
      */
     async upgradeLegacyKeys() {
         const cfg     = this.App.config;
@@ -752,12 +754,14 @@ export class Config {
             .filter(key => Object.prototype.hasOwnProperty.call(cfg, key));
         const discovery_moved = this._isPlainObject(cfg.discovery)
             && Object.prototype.hasOwnProperty.call(cfg.discovery, 'enabled');
+        const update_check_moved = this._isPlainObject(cfg.update_check)
+            && Object.prototype.hasOwnProperty.call(cfg.update_check, 'enabled');
         // Each protocol's own retired settings. Every one is asked: the edit IS
         // the question, so this must not stop at the first.
         const protocols = (this.App.SwitchableAdapters ?? [])
             .filter(Class => Class.upgradeConfig(cfg))
             .map(Class => Class.PROTOCOL);
-        if (retired.length === 0 && !discovery_moved && protocols.length === 0) return;
+        if (retired.length === 0 && !discovery_moved && !update_check_moved && protocols.length === 0) return;
 
         // write() serializes this.App.config wholesale, so deleting the keys from
         // the live object before the write is what removes them from disk.
@@ -767,6 +771,14 @@ export class Config {
                 cfg.features = { ...(cfg.features ?? {}), discovery: false };
             }
             delete cfg.discovery.enabled;
+        }
+        if (update_check_moved) {
+            if (cfg.update_check.enabled === false) {
+                cfg.features = { ...(cfg.features ?? {}), update_check: false };
+            }
+            delete cfg.update_check.enabled;
+            // Left holding nothing (no repo override), the section goes too.
+            if (Object.keys(cfg.update_check).length === 0) delete cfg.update_check;
         }
         await this.write({});
 
@@ -778,6 +790,10 @@ export class Config {
         if (discovery_moved) {
             log(this.App, 'INFO', 'Config',
                 'Moved discovery.enabled to features.discovery');
+        }
+        if (update_check_moved) {
+            log(this.App, 'INFO', 'Config',
+                'Moved update_check.enabled to features.update_check');
         }
         if (protocols.length > 0) {
             log(this.App, 'INFO', 'Config',
@@ -842,6 +858,12 @@ export class Config {
         if (patch.discovery || patch.features) {
             this.App.Discovery?.reload();
             reloaded.push('discovery');
+        }
+
+        // The Features switch that turns the daily update check off.
+        if (patch.features) {
+            this.App.UpdateCheck?.reload();
+            reloaded.push('update_check');
         }
 
         if (patch.offline_recheck) {
