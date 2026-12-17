@@ -99,11 +99,12 @@ install_sudoers() {
 #   Host.listWifiNetworks()     — Matter -> Wi-Fi Credentials: scan for networks
 #   Host.unblockBluetooth()     — Server Config -> Bluetooth -> Turn on
 #   Host.startOsUpdate()        — System Settings -> Operating System Updates
+#   Host.startServerUpdate()    — System Maintenance -> Server Update
 #   BorderRouterInstall.start() — Matter -> Thread -> Install border router
 #   $SLUG-thread-radio          — Matter -> Thread -> Radio (any arguments: it
 #                                 checks its own, and is root-owned)
 # (Bootable backups have their OWN file, written by setup-backup.sh.)
-$user ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/systemctl --no-block start $SLUG-os-update.service, /usr/bin/systemctl --no-block start $SLUG-otbr-install.service, /usr/bin/nmcli device wifi list --rescan yes, /usr/sbin/rfkill unblock bluetooth, $THREAD_RADIO_BIN$wifi
+$user ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/systemctl --no-block start $SLUG-os-update.service, /usr/bin/systemctl --no-block start $SLUG-update.service, /usr/bin/systemctl --no-block start $SLUG-otbr-install.service, /usr/bin/nmcli device wifi list --rescan yes, /usr/sbin/rfkill unblock bluetooth, $THREAD_RADIO_BIN$wifi
 EOF
 
     if ! visudo -cqf "$tmp" 2>/dev/null; then
@@ -115,7 +116,7 @@ EOF
 
     install -m 0440 -o root -g root "$tmp" "$dest"
     rm -f "$tmp"
-    say "Installed $dest (reboot, poweroff, start OS updates, install the border router, reconnect, restart and scan WiFi, unblock Bluetooth, choose the Thread radio)."
+    say "Installed $dest (reboot, poweroff, start OS updates, update the server, install the border router, reconnect, restart and scan WiFi, unblock Bluetooth, choose the Thread radio)."
 }
 
 # ----------------------------------------------------------------------------
@@ -700,6 +701,147 @@ ensure_otbr_install() {
 }
 
 # ----------------------------------------------------------------------------
+# ensure_update_tool <release-dir> — what lets the app install the latest
+# release, and go back by itself when it does not work (deploy/server-update.sh,
+# design/Server_Update_Design.md)
+#
+#   /usr/local/lib/$SLUG/update/server-update.sh, _lib.sh   root-owned copies
+#   /usr/local/sbin/$SLUG-update                    the same, for a person:
+#                                                   --recover finishes a run
+#   /etc/systemd/system/$SLUG-update.service         started by the server
+#   /etc/systemd/system/$SLUG-update-recover.service enabled: at boot, before
+#                                                   the server
+#
+# The OS update's shape: the server only STARTS the unit (one sudoers entry, no
+# arguments) and reads the status file the run writes.
+#
+# ★★ ONLY WITH A NODE ROOT CAN TRUST — the Thread radio's rule. The run uses
+# node and npm as root, so a node another account can replace (nvm, under a
+# home directory) would hand that account root. Without one, the tool is taken
+# away and the app says to update from a terminal; update.sh still works.
+# ★★ NEVER TAKEN AWAY WHILE A RUN IS UNFINISHED: the recover unit is what
+# finishes it.
+# ★ The update unit has no Before/After on the server: it stops and starts the
+# server itself, and an ordering would make those wait on each other. Its
+# ExecStopPost runs after every end, killed included, and only hands an
+# unfinished run to the copy that started it — so a NEWER release's copy here
+# can finish an older one's run.
+# ★ The recover unit is enabled, never started here: started now, it would find
+# the update that is installing it and be refused. After network-online.target
+# without wanting it costs nothing: the server already waits for it.
+# ★ RefuseManualStop=yes, as the OS update's: only a shutdown or its time limit
+# stops a run, and either way the run is finished (ExecStopPost, or at boot).
+# ⚠ Not under --no-systemd: it belongs to whatever install owns this MACHINE.
+# ----------------------------------------------------------------------------
+UPDATE_TOOL_DIR="/usr/local/lib/$SLUG/update"
+UPDATE_TOOL_BIN="/usr/local/sbin/$SLUG-update"
+UPDATE_STATE_DIR="/var/lib/$SLUG/update"
+
+# An update from the app has started and not finished. state.env is written by
+# server-update.sh with printf %q, so an empty value reads ''.
+update_run_unfinished() {
+    local f="$UPDATE_STATE_DIR/state.env"
+    [ -f "$f" ] && grep -qx "FINISHED_AT=''" "$f" && ! grep -qx "PHASE=''" "$f"
+}
+
+ensure_update_tool() {
+    local release_dir="$1"
+    [ "${NO_SYSTEMD:-0}" -eq 0 ] || return 0
+    [ "$(id -u)" -eq 0 ] || { say "Not root — updating the server from the app is not set up."; return 0; }
+    command -v systemctl >/dev/null 2>&1 || return 0
+
+    local unit="/etc/systemd/system/$SLUG-update.service"
+    local recover_name="$SLUG-update-recover.service"
+    local recover="/etc/systemd/system/$recover_name"
+    local node npm f tmp changed=0
+
+    node=$(PATH="$UPDATE_TOOL_PATH"; command -v node || true)
+    npm=$(PATH="$UPDATE_TOOL_PATH"; command -v npm || true)
+    if ! { [ -n "$node" ] && [ -n "$npm" ] \
+           && _root_trusted "$node" >/dev/null && _root_trusted "$npm" >/dev/null; }; then
+        if update_run_unfinished; then
+            say "WARNING: an update from the app has not finished, so its tool stays; finish it with: sudo $UPDATE_TOOL_BIN --recover --prefix $PREFIX"
+            return 0
+        fi
+        if [ -e "$unit" ] || [ -e "$recover" ] || [ -e "$UPDATE_TOOL_DIR" ]; then
+            systemctl disable "$recover_name" >/dev/null 2>&1 || true
+            rm -f "$unit" "$recover" "$UPDATE_TOOL_BIN"
+            rm -rf "$UPDATE_TOOL_DIR"
+            systemctl daemon-reload
+        fi
+        say "Node.js here can be changed by an account other than root, so the server is updated from a terminal (update.sh), not from the app."
+        return 0
+    fi
+
+    for f in server-update.sh _lib.sh; do
+        [ -f "$release_dir/deploy/$f" ] || { say "WARNING: deploy/$f is missing from this release — the server cannot be updated from the app."; return 0; }
+    done
+
+    install -d -m 0755 -o root -g root "/usr/local/lib/$SLUG" "$UPDATE_TOOL_DIR"
+    # install replaces a file rather than rewriting it, so a run reading the
+    # old copy keeps reading the old copy.
+    if ! cmp -s "$release_dir/deploy/server-update.sh" "$UPDATE_TOOL_DIR/server-update.sh"; then
+        install -m 0755 -o root -g root "$release_dir/deploy/server-update.sh" "$UPDATE_TOOL_DIR/server-update.sh"; changed=1
+    fi
+    if ! cmp -s "$release_dir/deploy/_lib.sh" "$UPDATE_TOOL_DIR/_lib.sh"; then
+        install -m 0644 -o root -g root "$release_dir/deploy/_lib.sh" "$UPDATE_TOOL_DIR/_lib.sh"; changed=1
+    fi
+    ln -sfn "$UPDATE_TOOL_DIR/server-update.sh" "$UPDATE_TOOL_BIN"
+
+    tmp=$(mktemp)
+    printf '%s\n' \
+        "# Installed by $BRAND. Do not edit by hand — reinstalling overwrites it." \
+        "# Started by the $BRAND server (System Maintenance -> Server Update)." \
+        "[Unit]" \
+        "Description=$BRAND: install the latest release" \
+        "After=network-online.target" \
+        "Wants=network-online.target" \
+        "RefuseManualStop=yes" \
+        "" \
+        "[Service]" \
+        "Type=oneshot" \
+        "ExecStart=/bin/bash $UPDATE_TOOL_DIR/server-update.sh --run --prefix $PREFIX" \
+        "ExecStopPost=/bin/bash $UPDATE_TOOL_DIR/server-update.sh --recover --prefix $PREFIX" \
+        "TimeoutStartSec=90min" \
+        "TimeoutStopSec=60min" > "$tmp"
+    if ! { [ -f "$unit" ] && cmp -s "$tmp" "$unit"; }; then
+        install -m 0644 -o root -g root "$tmp" "$unit"; changed=1
+    fi
+
+    printf '%s\n' \
+        "# Installed by $BRAND. Do not edit by hand — reinstalling overwrites it." \
+        "# Finishes an update from the app that a power cut interrupted, before the server starts." \
+        "[Unit]" \
+        "Description=$BRAND: finish an interrupted update" \
+        "After=network-online.target" \
+        "Before=$SLUG-server.service" \
+        "" \
+        "[Service]" \
+        "Type=oneshot" \
+        "ExecStart=/bin/bash $UPDATE_TOOL_DIR/server-update.sh --recover --boot --prefix $PREFIX" \
+        "TimeoutStartSec=30min" \
+        "" \
+        "[Install]" \
+        "WantedBy=multi-user.target" > "$tmp"
+    if ! { [ -f "$recover" ] && cmp -s "$tmp" "$recover"; }; then
+        install -m 0644 -o root -g root "$tmp" "$recover"; changed=1
+    fi
+    rm -f "$tmp"
+
+    if [ "$changed" -eq 1 ]; then
+        systemctl daemon-reload
+    fi
+    if ! systemctl is-enabled --quiet "$recover_name" 2>/dev/null \
+       && ! systemctl enable "$recover_name" >/dev/null 2>&1; then
+        say "WARNING: could not enable $recover_name — an update interrupted by a power cut is finished only by: sudo $UPDATE_TOOL_BIN --recover --prefix $PREFIX"
+    fi
+    if [ "$changed" -eq 1 ]; then
+        say "Installed $SLUG-update (the server can be updated from System Maintenance)."
+    fi
+    return 0
+}
+
+# ----------------------------------------------------------------------------
 # ensure_persistent_journal — keep the system journal across a reboot
 #
 # Raspberry Pi OS ships /usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf
@@ -801,6 +943,7 @@ ensure_host() {
     ensure_os_updates "$release_dir"
     ensure_thread_radio "$release_dir"
     ensure_otbr_install "$release_dir"
+    ensure_update_tool "$release_dir"
     ensure_persistent_journal
     remove_matterjs_server
 }
@@ -824,6 +967,10 @@ ensure_host() {
 # piper-tts.service to point into the scratch dir and restarted it. The service
 # user comes from the unit rather than SUDO_USER — the person running the
 # updater is not necessarily the account the service runs as.
+# ★★ IT NEVER WAITS ON A UNIT'S JOB (--no-block on every start and restart). An
+# update from the app that a power cut interrupted is put back at boot by a unit
+# ordered BEFORE the server, and that runs this; a step waiting on the server's
+# start, which is waiting on that unit, would hang the boot (server-update.sh).
 # ----------------------------------------------------------------------------
 converge_host() {
     local release_dir="$1"
@@ -966,7 +1113,7 @@ refresh_piper_unit() {
     systemctl daemon-reload
     # Restarted, not just reloaded: the running process still holds the old
     # command line until it is replaced.
-    systemctl try-restart piper-tts.service
+    systemctl --no-block try-restart piper-tts.service
     say "Refreshed piper-tts.service from this release's template."
 }
 
@@ -1037,6 +1184,9 @@ NODE_PIN_VERSION="24.24.0"
 NODE_PIN_SHA256_ARM64="b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8"
 NODE_PIN_SHA256_X64="dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937"
 NODE_HOME="/usr/local/lib/$SLUG/node"
+# The PATH the app's server update runs with (server-update.sh): our Node.js
+# first, then root's own directories, never a caller's.
+UPDATE_TOOL_PATH="$NODE_HOME/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 ensure_node() {
     # Ours, where this machine was given it: first on PATH for every script
@@ -1046,7 +1196,7 @@ ensure_node() {
         if [ "$("$NODE_HOME/bin/node" -v 2>/dev/null)" != "v$NODE_PIN_VERSION" ]; then
             if _install_node; then
                 say "Node.js for $BRAND is now $NODE_PIN_VERSION."
-                systemctl try-restart "$SLUG-server.service" 2>/dev/null || true
+                systemctl --no-block try-restart "$SLUG-server.service" 2>/dev/null || true
             else
                 say "WARNING: Node.js for $BRAND stays at $("$NODE_HOME/bin/node" -v); $NODE_PIN_VERSION could not be installed."
             fi

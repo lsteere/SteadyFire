@@ -95,6 +95,17 @@ const _OS_UPDATE_UNIT   = `${SLUG}-os-update.service`;
 const _OS_UPDATE_START  = `${_SYSTEMCTL} --no-block start ${_OS_UPDATE_UNIT}`;
 const _OS_UPDATE_STATUS = `/var/lib/${SLUG}/os-update.json`;
 
+// Installing the latest release from System Maintenance, and going back by
+// itself when it does not work (deploy/server-update.sh, put in place by
+// deploy/_lib.sh ensure_update_tool). The OS update's shape: the server writes
+// its request, STARTS the unit and follows the status file. A unit and never a
+// child, for a stronger reason than the OS update's: the run stops this server.
+const _SERVER_UPDATE_UNIT    = `${SLUG}-update.service`;
+const _SERVER_UPDATE_START   = `${_SYSTEMCTL} --no-block start ${_SERVER_UPDATE_UNIT}`;
+const _SERVER_UPDATE_DIR     = `/var/lib/${SLUG}/update`;
+const _SERVER_UPDATE_STATUS  = `${_SERVER_UPDATE_DIR}/status.json`;
+const _SERVER_UPDATE_FAILURE = `${_SERVER_UPDATE_DIR}/last-failure.log`;
+
 // Installing the Thread border router (deploy/setup-otbr.sh), from the copy and
 // unit deploy/_lib.sh ensure_otbr_install puts in place on every machine with
 // systemd. The OS update's shape: the server only STARTS the unit and reads
@@ -132,12 +143,15 @@ const _OTBR_INSTALL_STATUS = `/var/lib/${SLUG}/otbr-install.json`;
 // The WiFi scan entry (_WIFI_SCAN) takes no wildcard: it scans, and lists what
 // it heard, which carries no secret. Root only because polkit lets nobody but a
 // logged-in person ask for a scan (listWifiNetworks).
-// The OS update entry starts one named unit and nothing else (startOsUpdate).
+// The OS update entry starts one named unit and nothing else (startOsUpdate);
+// so does the server update's (startServerUpdate), which installs only GitHub's
+// latest release — nothing the server writes chooses what it installs.
 export function privilegedCommands() {
     return [
         `${_SYSTEMCTL} reboot`,
         `${_SYSTEMCTL} poweroff`,
         _OS_UPDATE_START,
+        _SERVER_UPDATE_START,
         _OTBR_INSTALL_START,
         _WIFI_SCAN,
         _BT_UNBLOCK,
@@ -338,6 +352,54 @@ export class Host {
      */
     async startOsUpdate() {
         return this.runPrivileged(_OS_UPDATE_START);
+    }
+
+    /**
+     * Is the server update in place? Absent where Node.js is one another account
+     * can change, or the server is not run by systemd: those update from a
+     * terminal (deploy/_lib.sh ensure_update_tool).
+     */
+    serverUpdateInstalled() {
+        return fs.existsSync(`/etc/systemd/system/${_SERVER_UPDATE_UNIT}`);
+    }
+
+    /**
+     * Start installing the latest release. Answers as soon as systemd has
+     * queued it; the run reads its request from the prefix, and is followed
+     * through serverUpdateUnitState() and readServerUpdateStatus().
+     */
+    async startServerUpdate() {
+        return this.runPrivileged(_SERVER_UPDATE_START);
+    }
+
+    /** systemd's ActiveState for the update unit ('activating' while it runs), or null. */
+    async serverUpdateUnitState() {
+        return (await unitProperty(_SERVER_UPDATE_UNIT, 'ActiveState'))?.trim() || null;
+    }
+
+    /**
+     * What the update last wrote: its phase while it runs, its outcome once it
+     * has ended (finished_at), or null. Unprivileged: written world-readable,
+     * and it holds no secret.
+     */
+    async readServerUpdateStatus() {
+        try {
+            return JSON.parse(await fs.promises.readFile(_SERVER_UPDATE_STATUS, 'utf8'));
+        } catch {
+            return null;
+        }
+    }
+
+    /**
+     * The journal of a version the update went back from, or null. Readable by
+     * the server's group, not by everyone: a server's log can name its devices.
+     */
+    async readServerUpdateFailureLog() {
+        try {
+            return await fs.promises.readFile(_SERVER_UPDATE_FAILURE, 'utf8');
+        } catch {
+            return null;
+        }
     }
 
     /** Is the unit that installs the border router in place? */
