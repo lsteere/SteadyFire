@@ -612,6 +612,9 @@ export class Config {
         // keep_running: an adapter recording its own state, not a person changing a
         // setting. It already acts on the value, and a pairing would die mid-way.
         const needsRestart = !keep_running && patchRestarts(patch, currentTimezone());
+        // Refused before anything is written: restart() below would refuse too,
+        // with the setting already saved and waiting for a restart.
+        if (needsRestart) this.App.ServerUpdate?.refuseWhileBusy();
 
         // Occupancy is asked separately because it is I/O and it is about OTHER
         // processes, not about the number being sane. Only a port this save
@@ -707,6 +710,9 @@ export class Config {
      */
     async restart() {
         if (this._restarting) return;
+        // An update restarts the server itself, and a restart in the middle of
+        // it is counted against the new version (ServerUpdate.refuseWhileBusy).
+        this.App.ServerUpdate?.refuseWhileBusy();
         this._restarting = true;
 
         this.App.broadcastEvent(EVENTS.SYSTEM_GOING_DOWN, { action: 'restart' });

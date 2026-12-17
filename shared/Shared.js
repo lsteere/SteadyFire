@@ -97,6 +97,14 @@ export const COMMANDS = {
     SYSTEM_OS_UPDATES_STATUS: 'system.osUpdates.status',
     SYSTEM_OS_UPDATES_NOW:    'system.osUpdates.now',
 
+    // Installing the latest release of this server (App.ServerUpdate). STATUS
+    // is a read the card polls; NOW starts a run and answers at once — it
+    // restarts the server, and goes back by itself when the new version does
+    // not work; FAILURE_LOG is the journal of a version it went back from.
+    SYSTEM_SERVER_UPDATE_STATUS:      'system.serverUpdate.status',
+    SYSTEM_SERVER_UPDATE_NOW:         'system.serverUpdate.now',
+    SYSTEM_SERVER_UPDATE_FAILURE_LOG: 'system.serverUpdate.failureLog',
+
     // Remote access (design/Remote_Access_Design.md §4.5). STATUS is a read;
     // every other one is an ACTION (Save rules, rule 6) and acts at once.
     SYSTEM_REMOTE_STATUS:      'system.remote.status',
@@ -808,6 +816,15 @@ export const LOG_EVENT = Object.freeze({
     // of a run (needrestart restarts it) reads to pick the run back up. No
     // target_cid: it is the server's, not a device's.
     OS_UPDATE:        'os_update',
+    // Two rows per server update (App.ServerUpdate): new_value 'started' when a
+    // person asks — metadata { id, requested_at, from_version, latest_seen,
+    // expect_protocols, by } — and 'ok' | 'failed' when it ends, metadata
+    // { id, requested_at, by, from_version, to_version, started_at,
+    // finished_at, code, message, cause, cause_message, rolled_back,
+    // restarts_seen, protocols_missing, failure_log }. The update restarts the
+    // server, so the ended row is written by whichever server comes up next,
+    // which finds the started row unanswered. No target_cid.
+    SERVER_UPDATE:    'server_update',
     // Two rows per border router install (App.BorderRouterInstall): new_value
     // 'started' when a person asks — metadata { requested_at, by } — and
     // 'ok' | 'failed' when it ends, metadata { requested_at, started_at,

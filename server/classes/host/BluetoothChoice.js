@@ -162,6 +162,7 @@ export async function switchRadioOnAtStart(App) {
  * @returns {Promise<boolean>} whether the server is restarting
  */
 export async function chooseBluetoothAdapter(App, address) {
+    App.ServerUpdate?.refuseWhileBusy();
     const adapters = await listAdapters();
     if (adapters === null) throw new Error('Cannot list the Bluetooth adapters on this server');
 

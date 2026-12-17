@@ -61,6 +61,9 @@ export const SUBSYSTEM_ROUTE = {
     // Timed and explained — a failure, a restart still needed — on its card
     // below Backup's, which hides itself from `read` users the same way.
     os_updates:    { page: 'system_monitor', focus: 'os_updates', run: COMMANDS.SYSTEM_OS_UPDATES_STATUS },
+    // Not a subsystem of the Monitor's: Home's In progress row for an update
+    // in progress, which its card on System Maintenance follows step by step.
+    server_update: { page: 'system_monitor', focus: 'server_update', run: COMMANDS.SYSTEM_SERVER_UPDATE_STATUS },
     // This machine's figures live on the Monitor's System card, its first.
     memory:        { page: 'system_monitor', run: COMMANDS.SYSTEM_STATUS },
     disk:          { page: 'system_monitor', run: COMMANDS.SYSTEM_STATUS },

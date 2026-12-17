@@ -195,6 +195,7 @@ write_status_json() {
         printf '  "code": %s,\n'              "$(json_or_null "$CODE")"
         printf '  "message": %s,\n'           "$(json_or_null "$MESSAGE")"
         printf '  "cause": %s,\n'             "$(json_or_null "$FAIL_CODE")"
+        printf '  "cause_message": %s,\n'     "$(json_or_null "$FAIL_MESSAGE")"
         printf '  "rolled_back": %s,\n'       "$(json_bool "$ROLLED_BACK")"
         printf '  "restarts_seen": %s,\n'     "${RESTARTS_SEEN:-0}"
         printf '  "protocols_missing": %s,\n' "$(json_list "$PROTOCOLS_MISSING")"

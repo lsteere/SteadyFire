@@ -24,6 +24,7 @@ import { systemHandlers }        from './command/System.js';
 import { systemConfigHandlers }  from './command/SystemConfig.js';
 import { backupHandlers }        from './command/Backup.js';
 import { osUpdatesHandlers }     from './command/OsUpdates.js';
+import { serverUpdateHandlers }  from './command/ServerUpdate.js';
 import { remoteHandlers }        from './command/Remote.js';
 import { discoveryHandlers }     from './command/Discovery.js';
 import { pairingHandlers }       from './command/Pairing.js';
@@ -85,6 +86,7 @@ export class Commands {
         this.register(systemConfigHandlers(this.app));
         this.register(backupHandlers(this.app));
         this.register(osUpdatesHandlers(this.app));
+        this.register(serverUpdateHandlers(this.app));
         this.register(remoteHandlers(this.app));
         this.register(discoveryHandlers(this.app));
         this.register(pairingHandlers(this.app));

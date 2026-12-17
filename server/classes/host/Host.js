@@ -372,6 +372,19 @@ export class Host {
         return this.runPrivileged(_SERVER_UPDATE_START);
     }
 
+    /**
+     * Does sudoers allow the start? Only its NO can be trusted (see _power):
+     * a member of group sudo is told yes, and the start itself is then refused.
+     */
+    async serverUpdatePermitted() {
+        try {
+            await this._sudoAllows(_SERVER_UPDATE_START);
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
     /** systemd's ActiveState for the update unit ('activating' while it runs), or null. */
     async serverUpdateUnitState() {
         return (await unitProperty(_SERVER_UPDATE_UNIT, 'ActiveState'))?.trim() || null;
@@ -665,6 +678,10 @@ export class Host {
     async _power(verb, actor) {
         const argv = `${_SYSTEMCTL} ${verb}`;
         const who  = actor?.email || actor?.user_id || 'unknown';
+
+        // A reboot in the middle of an update leaves it to the boot unit to
+        // finish, which it can, but a person waiting on one should not have to.
+        this.App.ServerUpdate?.refuseWhileBusy();
 
         await this._requirePermission(argv);
 

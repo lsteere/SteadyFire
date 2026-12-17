@@ -98,6 +98,7 @@ export class BorderRouterInstall {
         if (this.running)             throw this._error('busy', 'The border router is already being installed.');
         if (this.App.Backup?.running) throw this._error('backup_running', 'A backup is running. Try again when it finishes.');
         if (this.App.OsUpdates?.busy) throw this._error('os_updating', 'The system is installing updates. Try again when they finish.');
+        this.App.ServerUpdate?.refuseWhileBusy();
 
         const requested_at = new Date().toISOString();
         this.App.EventLog?.record({

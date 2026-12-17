@@ -165,6 +165,7 @@ export class OsUpdates {
         if (!this.enabled)   throw this._error('disabled', 'Operating system updates are switched off in System Settings → Features.');
         if (!this.available) throw this._error('unavailable', 'This system cannot install its updates from here.');
         if (this.busy)       throw this._error('busy', 'Updates are already being installed.');
+        this.App.ServerUpdate?.refuseWhileBusy();
         if (this.App.Backup?.running) throw this._error('backup_running', 'A backup is running. Try again when it finishes.');
         if (this.App.BorderRouterInstall?.running) {
             throw this._error('border_router_installing', 'The border router is being installed. Try again when it finishes.');

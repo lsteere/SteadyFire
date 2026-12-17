@@ -284,6 +284,15 @@ export class Backup {
     }
 
     _runScheduled() {
+        // ★ NOR DURING A SERVER UPDATE (ServerUpdate.js): it waits. The update
+        // restarts the server, so this run is usually lost, and start() records
+        // it as missed after the restart, as after an OS update's reboot.
+        const Update = this.App.ServerUpdate;
+        if (Update?.busy) {
+            log(this.App, 'INFO', 'Backup', 'Scheduled backup waiting for the server update in progress');
+            Update.whenIdle().then(() => this._runScheduled());
+            return;
+        }
         // ★ NOR DURING A BORDER ROUTER INSTALL (BorderRouterInstall.js): it
         // waits, and runs once the install has ended.
         const Install = this.App.BorderRouterInstall;
@@ -711,6 +720,7 @@ export class Backup {
 
     _requireStartable() {
         this._requireIdle();
+        this.App.ServerUpdate?.refuseWhileBusy();
         if (this.App.OsUpdates?.busy) {
             throw this._error('os_updating', 'The system is installing updates. Try again when they finish.');
         }

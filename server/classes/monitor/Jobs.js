@@ -8,7 +8,7 @@
 // long job needs no event of its own to be seen there. Each source answers for
 // itself, in ONE row shape:
 //
-//   kind        border_router_install | backup | os_update | firmware
+//   kind        border_router_install | backup | os_update | server_update | firmware
 //   started_at  when it began
 //   by          who started it, when a person did; else null
 //   subsystem   where tapping it goes (client/src/utils/subsystemRoutes.js), or
@@ -19,8 +19,8 @@
 // already lives (the Thread card, System Maintenance, notices). Pairing has
 // its own section on Home, failures and all, and is not here.
 //
-// The sources: App.BorderRouterInstall, App.Backup, App.OsUpdates and
-// App.Firmware.
+// The sources: App.BorderRouterInstall, App.Backup, App.OsUpdates,
+// App.ServerUpdate and App.Firmware.
 // ============================================================================
 
 import { cidName } from '../../../shared/Utils.js';
@@ -30,6 +30,7 @@ export async function runningJobs(app) {
         await app.BorderRouterInstall?.job(),
         app.Backup?.job(),
         app.OsUpdates?.job(),
+        await app.ServerUpdate?.job(),
         ...(app.Firmware?.jobs() ?? []),
     ].filter(Boolean);
 

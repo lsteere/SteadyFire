@@ -2526,6 +2526,11 @@ export class MatterAdapter extends ProtocolAdapter {
         return this._connected;
     }
 
+    /** A device moving onto the selected Thread network would be left half-moved by a restart. */
+    restartBlockers() {
+        return this._MOVING.size > 0 ? ['A device is moving to another Thread network.'] : [];
+    }
+
     /** matter.js keeps its own log level; it follows our debug switch. */
     applyDebug() {
         this._Link.applyLogLevel();

@@ -97,6 +97,7 @@ import { Firmware }           from './classes/monitor/Firmware.js';
 import { UpdateCheck }        from './classes/monitor/UpdateCheck.js';
 import { Backup }             from './classes/host/Backup.js';
 import { OsUpdates }          from './classes/host/OsUpdates.js';
+import { ServerUpdate }       from './classes/host/ServerUpdate.js';
 import { Upkeep }             from './classes/host/Upkeep.js';
 import { BorderRouterInstall } from './classes/host/BorderRouterInstall.js';
 import { switchRadioOnAtStart } from './classes/host/BluetoothChoice.js';
@@ -695,6 +696,13 @@ class AutoServer {
             // Thread card). Picks up an install a restart interrupted.
             this.BorderRouterInstall = new BorderRouterInstall(this);
             await this.BorderRouterInstall.start();
+
+            // Installing the latest release when a person asks (System
+            // Maintenance). The run restarts this server, so this is where the
+            // server that comes up next picks it back up and records how it
+            // ended.
+            this.ServerUpdate = new ServerUpdate(this);
+            await this.ServerUpdate.start();
 
             // Start self-maintaining log retention (data-driven purge sweep).
             this.Maintenance = new Maintenance(this);

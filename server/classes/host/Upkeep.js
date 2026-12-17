@@ -44,6 +44,11 @@ export class Upkeep {
 
     stop() { this.App.Timer?.cancelCountdown(_TIMER_KEY); }
 
+    /** Is the upkeep running? A server update refuses to start meanwhile. */
+    get running() {
+        return !!this._running;
+    }
+
     /** When the updates next run at a time of their own, or null (none, or after the backup instead). */
     get updates_next_at() {
         return this._updates_due ? this._next_at : null;
@@ -98,6 +103,12 @@ export class Upkeep {
             return;
         }
         this._running = (async () => {
+            // A server update restarts the server; this upkeep then goes with
+            // it, and the next night's runs.
+            if (this.App.ServerUpdate?.busy) {
+                log(this.App, 'INFO', 'Upkeep', 'Nightly upkeep waiting for the server update in progress');
+                await this.App.ServerUpdate.whenIdle();
+            }
             // Only a backup started by hand can be running here; a scheduled
             // one's end is what started this.
             if (this.App.Backup?.running) await this.App.Backup.whenIdle();

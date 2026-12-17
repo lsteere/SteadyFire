@@ -350,6 +350,7 @@ export function systemConfigHandlers(app) {
             const who = user?.email || user?.user_id || 'unknown';
 
             if (await bluetoothHeld(app)) {
+                app.ServerUpdate?.refuseWhileBusy();
                 await app.Config.write({ bluetooth_switch_on: true });
                 await restartForBluetooth(app, `${who} asked for Bluetooth on (${Plan_.names})`);
                 return { restarting: true };

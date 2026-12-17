@@ -1163,6 +1163,18 @@ export class ProtocolAdapter {
     }
 
     /**
+     * What a restart of the server would cut short in this protocol right now,
+     * as sentences a person reads ("A device is moving to another Thread
+     * network."). A server update refuses to start while there are any
+     * (ServerUpdate._blocker). Pairing and firmware transfers are asked of
+     * App.Pairing and App.Firmware, so they are not repeated here.
+     * @returns {string[]}
+     */
+    restartBlockers() {
+        return [];
+    }
+
+    /**
      * The Fabric domain object owned by this adapter.
      * Available after connect() resolves.
      * @returns {Fabric}

@@ -38,6 +38,11 @@ export class Pairing {
         this._FAILED = new Map();
     }
 
+    /** Is any pairing in progress? A server update refuses to start meanwhile: its restart would cut one short. */
+    get active() {
+        return this._ACTIVE.size > 0;
+    }
+
     /**
      * What a pairing request names, checked before anything starts. The one
      * reading of it: the two pairing commands and the helper app's join all
