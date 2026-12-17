@@ -34,7 +34,7 @@ import { LabelProvider } from './context/LabelContext.jsx';
 import { SeverityProvider } from './context/SeverityContext.jsx';
 import { useT } from './context/I18nContext.jsx';
 import { clearEmail } from './utils/userIdentity.js';
-import { retryChunk } from './utils/chunkRecovery.js';
+import { retryChunk, reloadIfServerUpdated } from './utils/chunkRecovery.js';
 import { subsystemRoute } from './utils/subsystemRoutes.js';
 import { runProblems, stopOffer } from './utils/runReport.js';
 import LoginPage          from './pages/pageLogin.jsx';
@@ -1028,6 +1028,11 @@ export default function App() {
         // the same pull-from-server reconcile globally.
         send(COMMANDS.USER_AUTH)
             .then(result => {
+                // A server that came back as another version (an update) gets
+                // the page built for it. Asked here and at login, where the
+                // server's answer arrives, never of the cached `site`, which
+                // still names the version before.
+                if (reloadIfServerUpdated(result.site?.server_version)) return;
                 setUser(result.user);
                 setSite(result.site ?? null);
                 setTheme(result.user.settings.theme);
@@ -1138,6 +1143,8 @@ export default function App() {
     function handleLogin(loggedInUser, token, siteSettings) {
         if (takesOver(loggedInUser, token)) return;
         setToken(token);
+        // After the token is kept, so the reload comes back signed in.
+        if (reloadIfServerUpdated(siteSettings?.server_version)) return;
         setUser(loggedInUser);
         // USER_AUTH only runs on socket connect, and logging in doesn't reconnect
         // — so the login response has to carry the site settings, or the first

@@ -368,6 +368,9 @@ export function siteSettings(app) {
         remote_access_offered: remoteAccessOffered(config),
         // The server's name, for the app header (shared/Manifest.js has the rule).
         server_name:          serverName(config?.server_name),
+        // The version running, so a page built for another one reloads
+        // (client/src/utils/chunkRecovery.js reloadIfServerUpdated).
+        server_version:       app.version,
     };
 }
 

@@ -4,6 +4,12 @@
 // ============================================================================
 // chunkRecovery.js
 // ============================================================================
+// Recovery for a tab left open across an update, which is still running the
+// code it loaded before. Two ways it finds out, one answer (a reload):
+//   • a lazy page chunk that no longer exists on the server (below), and
+//   • the server saying it now runs another version (reloadIfServerUpdated,
+//     at the end of this file).
+//
 // Recovery from a lazy page chunk that no longer exists on the server.
 //
 // ⚠ The failure this exists for: a build rotates EVERY content hash and deletes
@@ -26,6 +32,13 @@
 // failure inside the guard window is left to the ErrorBoundary instead of
 // reloading forever. The window is short so a tab left open across many rebuilds
 // still recovers from each one.
+//
+// ★ A missing chunk is only the case that crashes. A tab that never opens a new
+// page never asks for one, and went on running the old version's code against
+// the new server for as long as it stayed open, sending commands in the old
+// shapes. Hence the second trigger: the server's version arrives with every
+// sign-in (siteSettings `server_version`), and a bundle built for another
+// version reloads (design/Server_Update_Design.md §13.2).
 // ============================================================================
 
 const GUARD_KEY = 'chunk-reload-at';
@@ -108,4 +121,45 @@ export function installChunkRecovery() {
     window.addEventListener('vite:preloadError', (event) => {
         if (recoverFromChunkError(event?.payload)) event.preventDefault();
     });
+}
+
+// ----------------------------------------------------------------------------
+// The server is now another version
+// ----------------------------------------------------------------------------
+
+const _VERSION_GUARD_KEY = 'version-reload';
+
+// The version this bundle was built as (vite.config.js `define`). Null where no
+// Vite build replaced it, so nothing is compared rather than everything.
+const _BUNDLE_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : null;
+
+/**
+ * Reload when the server runs a version this bundle was not built for. The
+ * fresh index.html names the server's own bundle (navigations are network-first
+ * in sw.js).
+ *
+ * ★ ONCE PER PAIR. The guard remembers which (bundle, server) pair already
+ * reloaded in this tab. A reload that lands on the same bundle (a broken deploy,
+ * a cache in the way) is therefore not retried, and the page carries on. A
+ * server update that went back produces two different pairs (old → new, then
+ * new → old), and each reloads once. Storage that throws means no guard, so no
+ * reload: a reload loop is worse than a page running older code.
+ *
+ * A server too old to say its version (undefined) is never a reason to reload.
+ *
+ * @param {string|undefined} server_version
+ * @returns {boolean} whether a reload was started
+ */
+export function reloadIfServerUpdated(server_version) {
+    if (!server_version || !_BUNDLE_VERSION || server_version === _BUNDLE_VERSION) return false;
+    const pair = `${_BUNDLE_VERSION}>${server_version}`;
+    try {
+        const storage = defaultStorage();
+        if (storage.getItem(_VERSION_GUARD_KEY) === pair) return false;
+        storage.setItem(_VERSION_GUARD_KEY, pair);
+    } catch {
+        return false;
+    }
+    window.location.reload();
+    return true;
 }

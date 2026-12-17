@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { NAME as BRAND } from '../shared/Brand.js';
@@ -19,6 +20,12 @@ import { webManifest, THEME_COLOR } from '../shared/Manifest.js';
 // title bar cannot disagree.
 const MANIFEST_FILE = 'manifest.webmanifest';
 
+// The version this bundle was built as, so a page left open across an update
+// can tell it is running another version's code and reload
+// (src/utils/chunkRecovery.js reloadIfServerUpdated). client/package.json is
+// bumped with the server's at every release (docs/release-process.md).
+const APP_VERSION = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
+
 const brandHtml = {
     name: 'brand-html',
     transformIndexHtml: (html) => html
@@ -34,6 +41,9 @@ const brandHtml = {
 
 export default defineConfig({
     plugins: [react(), brandHtml],
+    define: {
+        __APP_VERSION__: JSON.stringify(APP_VERSION),
+    },
     build: {
         rolldownOptions: {
             output: {
