@@ -1800,6 +1800,7 @@
   "matter.system_section": "Sistema",
   "matter.version_line": "Servidor {brand} v{app}",
   "matter.schema_line": "Esquema v{schema}",
+  "matter.update_available": "Actualización disponible: {version}",
   "matter.app_update_hint": "Para instalarlo, ejecuta en el servidor: sudo bash {prefix}/current/deploy/update.sh",
   "matter.counts_protocol": "Protocolo",
   "matter.counts_connection": "Conexión",

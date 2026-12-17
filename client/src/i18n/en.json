@@ -1799,6 +1799,7 @@
   "matter.system_section": "System",
   "matter.version_line": "{brand} server v{app}",
   "matter.schema_line": "Schema v{schema}",
+  "matter.update_available": "Update available: {version}",
   "matter.app_update_hint": "To install it, run on the server: sudo bash {prefix}/current/deploy/update.sh",
   "matter.counts_protocol": "Protocol",
   "matter.counts_connection": "Connection",
