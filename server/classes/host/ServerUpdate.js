@@ -130,10 +130,14 @@ export class ServerUpdate {
                  by: this._Run_.by, phase: Live_?.phase ?? null };
     }
 
-    /** Why this server cannot update itself from the app, or null when it can (§12.1). */
+    /**
+     * Why this server cannot update itself from the app, or null when it can
+     * (§12.1). A working checkout is asked first: it has no update tool either,
+     * and "install the tool from a terminal" would be the wrong advice for it.
+     */
     async unavailableReason() {
-        if (!this.App.Host?.serverUpdateInstalled()) return 'not_installed';
         if (!this._runsInstalledRelease())             return 'not_ours';
+        if (!this.App.Host?.serverUpdateInstalled()) return 'not_installed';
         if (!String(this.App.config?.db?.type || 'sqlite').toLowerCase().startsWith('sqlite')) {
             return 'database_not_sqlite';
         }
@@ -297,6 +301,18 @@ export class ServerUpdate {
         }
     }
 
+    // The runner removes the request when it ends. One it never read — sudo
+    // refused the start, or this server stopped before starting it — is
+    // removed here once the run is over, so a later hand start of the unit
+    // cannot act on it. Only this run's: the id is checked first.
+    async _removeRequest(id) {
+        const file = path.join(installRoot(), _REQUEST_FILE);
+        try {
+            const Req_ = JSON.parse(await fs.promises.readFile(file, 'utf8'));
+            if (Req_?.id === id) await fs.promises.rm(file, { force: true });
+        } catch { /* none, or not ours to judge */ }
+    }
+
     _follow(Run_, { resumed }) {
         this._Run_ = Run_;
         this._running = (async () => {
@@ -327,7 +343,14 @@ export class ServerUpdate {
             const Done_ = await Host.readServerUpdateStatus();
             if (isAnswer(Done_)) return Done_;
         } else {
-            await Host.startServerUpdate();
+            try {
+                await Host.startServerUpdate();
+            } catch (err) {
+                if (err.code !== 'PERMISSION_DENIED') throw err;
+                // sudo said no after the probe said yes: ask again next time.
+                this._Permitted_ = null;
+                throw this._error('not_permitted', _UNAVAILABLE.not_permitted);
+            }
         }
 
         const Followed_ = await followUnitRun({
@@ -366,6 +389,7 @@ export class ServerUpdate {
             failure_log:       Res_.failure_log === true,
         };
         this._record(ok, Meta_);
+        this._removeRequest(Run_.id);
         log(this.App, ok ? 'INFO' : 'WARN', 'ServerUpdate', ok
             ? `Update finished (${Meta_.code}): ${Meta_.message}`
             : `Update failed (${Meta_.code}): ${Meta_.message}`);

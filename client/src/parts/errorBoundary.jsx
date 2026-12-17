@@ -74,11 +74,7 @@ class Boundary extends Component {
                     {/* The message is the useful half; the stack says which component.
                         Both scroll inside their own box so a long stack cannot push
                         the buttons off the screen or the page off its right edge. */}
-                    <pre className="font-sm mt-md"
-                         style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
-                                  maxHeight: '40vh', overflow: 'auto',
-                                  background: 'var(--surface2)', padding: 'var(--space-sm)',
-                                  borderRadius: 'var(--radius-sm)' }}>
+                    <pre className="raw-text font-sm mt-md">
                         {details}
                     </pre>
 

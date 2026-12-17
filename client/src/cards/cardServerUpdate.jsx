@@ -1,0 +1,306 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// cardServerUpdate.jsx — System Maintenance → Server Update
+// ============================================================================
+// Installs GitHub's latest release of this server and shows how it is going. A
+// view of App.ServerUpdate (server/classes/host/ServerUpdate.js); the install
+// itself is deploy/server-update.sh, run as root by its own unit, which goes
+// back to the version before by itself when the new one does not work
+// (design/Server_Update_Design.md §13.1).
+//
+// ★ UPDATE NOW IS OFFERED ONLY WHEN A NEWER RELEASE IS KNOWN (§17 Q5): the
+// daily check (App.UpdateCheck) is what knows. With that check off the card
+// says so and links to Advanced Features; there is no Check now.
+//
+// ★ A ONE-PRESS ACTION, so it keeps its words (Save rules rule 6), behind a
+// confirm that says the server restarts and may go back.
+//
+// ★ EACH STEP SAYS WHERE IT IS IN WORDS — done, in progress, to come — never by
+// a mark or a colour alone.
+//
+// ★ THE RUN RESTARTS THE SERVER. While it is away the app's own connection
+// notice takes over; the card keeps the last step it was told and does not show
+// the failed polls as errors. When the server is back, a version change reloads
+// the page (utils/chunkRecovery.js) and the card asks again.
+// ============================================================================
+
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { COMMANDS, canRun } from '../../../shared/Shared.js';
+import { REPO }     from '../../../shared/Brand.js';
+import { useUser }  from '../context/UserContext.js';
+import { useT }     from '../context/I18nContext.jsx';
+import { useNav }   from '../context/NavContext.js';
+import CollapseCard from '../parts/cardCollapse.jsx';
+import ModalConfirm from '../parts/modalConfirm.jsx';
+import Gate         from '../parts/gate.jsx';
+import { SectionError } from '../parts/configComponents.jsx';
+import { formatDateTime } from '../utils/display.js';
+import { pageAllowed }    from '../utils/pageAccess.js';
+import { copyText }       from '../utils/clipboard.js';
+import { SERVER_UPDATE_STEPS, serverUpdateStep } from '../utils/jobText.js';
+
+// While a run is going, or while something is holding Update now back.
+const _POLL_MS = 5000;
+
+// What can hold Update now back, each with words of its own; any other (a
+// protocol's own reason) is shown as the server words it.
+const _BLOCKED_CODES = ['backup_running', 'os_updating', 'border_router_installing',
+                        'upkeep_running', 'pairing', 'firmware_updating'];
+
+// "v0.16.0" (a release tag) → "0.16.0", the way the runner writes a version.
+const bare = (version) => (version ? String(version).replace(/^v/, '') : version);
+
+// The steps a run shows, each with where it is: 'done' | 'now' | 'next'. Going
+// back replaces everything after the last step that finished.
+function stepRows(phase, phasesDone) {
+    const now = serverUpdateStep(phase) ?? SERVER_UPDATE_STEPS[0];
+    if (now === 'going_back') {
+        const done = new Set((phasesDone ?? []).map(serverUpdateStep).filter(Boolean));
+        return [
+            ...SERVER_UPDATE_STEPS.filter(step => done.has(step) && step !== 'going_back')
+                .map(step => ({ step, state: 'done' })),
+            { step: 'going_back', state: 'now' },
+        ];
+    }
+    const at = SERVER_UPDATE_STEPS.indexOf(now);
+    return SERVER_UPDATE_STEPS.map((step, i) => ({ step, state: i < at ? 'done' : i === at ? 'now' : 'next' }));
+}
+
+// How the last run ended, in one line.
+function lastLine(Last_, t, settings) {
+    const when = formatDateTime(Last_.finished_at ?? Last_.at, settings);
+    const from = Last_.from_version;
+    const to   = Last_.to_version;
+    if (Last_.ok)                         return t('serverupdate.last_ok', { from, to, when });
+    if (Last_.code === 'rollback_failed') return t('serverupdate.last_rollback_failed', { to: to ?? '?', when });
+    if (Last_.rolled_back)                return t('serverupdate.last_rolled_back', { from, to: to ?? '?', when });
+    return t('serverupdate.last_failed', { when });
+}
+
+export default function ServerUpdateCard({ open, send, focus }) {
+    const { t }              = useT();
+    const { settings, user } = useUser();
+    const openSettings       = useNav()?.onServerConfigSection ?? null;
+    const canOpenSettings    = !!openSettings && pageAllowed(user, { page: 'server_config' });
+
+    const [status,     setStatus]     = useState(null);
+    const [error,      setError]      = useState('');
+    const [confirming, setConfirming] = useState(false);
+    const [log,        setLog]        = useState(null);    // null | '' (none kept) | text
+    const [showLog,    setShowLog]    = useState(false);
+    const [copied,     setCopied]     = useState(false);
+
+    const running    = !!status?.running;
+    const runningRef = useRef(false);
+    runningRef.current = running;
+
+    // Asked only by those who may: the page is open to `read`, and a refusal
+    // asked for and dropped on every open is a fault nobody would see.
+    const allowed = canRun(user, COMMANDS.SYSTEM_SERVER_UPDATE_STATUS);
+
+    // A poll that fails while a run is going is the restart, not a fault: the
+    // card keeps what it last knew.
+    const loadStatus = useCallback(() =>
+        send(COMMANDS.SYSTEM_SERVER_UPDATE_STATUS)
+            .then(Status_ => { setStatus(Status_); setError(''); })
+            .catch(e => { if (!runningRef.current) setError(e.message); }),
+        [send]);
+
+    useEffect(() => { if (open && allowed) loadStatus(); }, [open, allowed, loadStatus]);
+
+    const blocked = !!status?.blocked && !running;
+    useEffect(() => {
+        if (!open || !allowed || !(running || blocked)) return;
+        const id = setInterval(loadStatus, _POLL_MS);
+        return () => clearInterval(id);
+    }, [open, allowed, running, blocked, loadStatus]);
+
+    // A newer run's log is not the one on screen.
+    const lastId = status?.last?.id ?? null;
+    useEffect(() => { setLog(null); setShowLog(false); }, [lastId]);
+
+    async function updateNow() {
+        setConfirming(false);
+        setError('');
+        try {
+            await send(COMMANDS.SYSTEM_SERVER_UPDATE_NOW);
+            await loadStatus();
+        } catch (e) {
+            setError(e.message);
+            loadStatus();
+        }
+    }
+
+    async function toggleLog() {
+        if (showLog) { setShowLog(false); return; }
+        setShowLog(true);
+        if (log !== null) return;
+        try {
+            const Res_ = await send(COMMANDS.SYSTEM_SERVER_UPDATE_FAILURE_LOG);
+            setLog(Res_?.log ?? '');
+        } catch (e) {
+            setShowLog(false);
+            setError(e.message);
+        }
+    }
+
+    async function copyLog() {
+        if (await copyText(log)) {
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+        }
+    }
+
+    const Last_    = status?.last ?? null;
+    const latest   = bare(status?.latest);
+    const version  = status?.running_version;
+    const newer    = !!status?.update_available;
+    const wentBack = !!Last_ && !Last_.ok && (Last_.rolled_back || Last_.code === 'rollback_failed');
+    const blockedText = status?.blocked && (_BLOCKED_CODES.includes(status.blocked.code)
+        ? t(`serverupdate.blocked_${status.blocked.code}`)
+        : status.blocked.message);
+
+    const summary = status && (running
+        ? t('serverupdate.running', { version: bare(status.to_version) ?? latest ?? '?' })
+        : newer
+            ? t('serverupdate.available', { version: latest })
+            : version && t('serverupdate.version', { version }));
+
+    return (
+        <Gate run={COMMANDS.SYSTEM_SERVER_UPDATE_STATUS}>
+        <CollapseCard title={t('serverupdate.title')} persistKey="serverupdate" focus={focus}
+            summaryBelow summary={summary}>
+            <div className="drawer-item font-md dim">{t('serverupdate.hint')}</div>
+
+            {status && running && (
+                // ── In progress ─────────────────────────────────────────────
+                <div className="drawer-item drawer-item--stack">
+                    <span className="font-md fw-bold">
+                        {t('serverupdate.running', { version: bare(status.to_version) ?? latest ?? '?' })}
+                    </span>
+                    {status.started_at && (
+                        <span className="font-md dim">
+                            {status.by
+                                ? t('serverupdate.started_by', { when: formatDateTime(status.started_at, settings), name: status.by })
+                                : t('serverupdate.started', { when: formatDateTime(status.started_at, settings) })}
+                        </span>
+                    )}
+                    <div className="col gap-xs font-md">
+                        {stepRows(status.phase, status.phases_done).map(({ step, state }) => (
+                            <span key={step} className={state === 'next' ? 'dim' : state === 'now' ? 'fw-bold' : ''}>
+                                {t(`serverupdate.step_${step}`)} — {t(`serverupdate.state_${state}`)}
+                            </span>
+                        ))}
+                    </div>
+                    <span className="font-md dim">{t('serverupdate.restart_note')}</span>
+                </div>
+            )}
+
+            {status && !running && (
+                <>
+                    {/* ── Where this server is ─────────────────────────────── */}
+                    <div className="drawer-item drawer-item--stack">
+                        {newer ? (
+                            <>
+                                <span className="font-md fw-bold">{t('serverupdate.available', { version: latest })}</span>
+                                <span className="font-md">{t('serverupdate.runs', { version })}</span>
+                                <a href={`https://github.com/${REPO}/releases/tag/${status.latest}`}
+                                   target="_blank" rel="noopener noreferrer" className="font-md text-accent">
+                                    {t('serverupdate.whats_new')}
+                                </a>
+                            </>
+                        ) : (
+                            <span className="font-md">
+                                {status.check_enabled && status.latest
+                                    ? t('serverupdate.up_to_date', { version })
+                                    : t('serverupdate.version', { version })}
+                            </span>
+                        )}
+                        {status.check_enabled && !status.latest && (
+                            <span className="font-md dim">{t('serverupdate.not_checked')}</span>
+                        )}
+                        {!status.check_enabled && (
+                            <span className="font-md dim">{t('serverupdate.check_off')}</span>
+                        )}
+                    </div>
+                    {!status.check_enabled && canOpenSettings && (
+                        <div className="drawer-item drawer-item--spread" onClick={() => openSettings('features')}>
+                            <span className="font-md">{t('serverconfig.features')}</span>
+                            <span className="font-lg dim">›</span>
+                        </div>
+                    )}
+
+                    {/* ── How the last one went ────────────────────────────── */}
+                    {Last_ && (
+                        <div className="drawer-item drawer-item--stack">
+                            <span className={`font-md${wentBack ? ' fw-bold' : ''}`}>{lastLine(Last_, t, settings)}</span>
+                            {!Last_.ok && (Last_.cause_message || Last_.message) && (
+                                <span className="font-md">
+                                    {Last_.code === 'rollback_failed' ? Last_.message : (Last_.cause_message ?? Last_.message)}
+                                </span>
+                            )}
+                            {Last_.failure_log && (
+                                <button type="button" className="btn btn-secondary font-md py-xs px-lg" onClick={toggleLog}>
+                                    {showLog ? t('serverupdate.details_hide') : t('serverupdate.details')}
+                                </button>
+                            )}
+                            {showLog && log !== null && (log
+                                ? (
+                                    <>
+                                        <pre className="raw-text font-sm">{log}</pre>
+                                        <div>
+                                            <button type="button" className="btn btn-secondary font-md py-xs px-lg" onClick={copyLog}>
+                                                {copied ? t('common.copied') : t('common.copy')}
+                                            </button>
+                                        </div>
+                                    </>
+                                )
+                                : <span className="font-md dim">{t('serverupdate.no_log')}</span>
+                            )}
+                        </div>
+                    )}
+
+                    {/* ── Why this server is updated another way ───────────── */}
+                    {!status.available && (
+                        <div className="drawer-item drawer-item--stack">
+                            <span className="font-md">{t(`serverupdate.unavailable_${status.unavailable_reason}`)}</span>
+                            {newer && status.unavailable_reason !== 'not_ours' && (
+                                <span className="font-md dim" style={{ overflowWrap: 'anywhere' }}>{t('matter.app_update_hint')}</span>
+                            )}
+                        </div>
+                    )}
+
+                    {/* ── Update now ───────────────────────────────────────── */}
+                    {status.available && newer && (
+                        <Gate run={COMMANDS.SYSTEM_SERVER_UPDATE_NOW}>
+                            <div className="drawer-item drawer-item--stack">
+                                {blockedText && <span className="font-md">{blockedText}</span>}
+                                <div>
+                                    <button className="btn btn-secondary font-md py-xs px-lg"
+                                        disabled={blocked} onClick={() => setConfirming(true)}>
+                                        {wentBack ? t('serverupdate.try_again') : t('serverupdate.now')}
+                                    </button>
+                                </div>
+                            </div>
+                        </Gate>
+                    )}
+                </>
+            )}
+
+            <SectionError msg={error} />
+
+            <ModalConfirm
+                open={confirming}
+                title={t('serverupdate.now_title', { version: latest })}
+                body={t('serverupdate.now_body', { version })}
+                confirmLabel={t('serverupdate.now')}
+                danger={false}
+                onConfirm={updateNow}
+                onCancel={() => setConfirming(false)}
+            />
+        </CollapseCard>
+        </Gate>
+    );
+}

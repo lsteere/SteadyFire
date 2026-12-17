@@ -571,6 +571,19 @@
 /* Monospace font family (single axis — size/weight/color picked separately). */
 .mono        { font-family: monospace; }
 
+/* Text shown exactly as written — a crash's stack, an update's log — in a box
+   of its own that scrolls inside itself, so a long one cannot push the buttons
+   below it off the screen or the page off its right edge. */
+.raw-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 40vh;
+    overflow: auto;
+    background: var(--surface2);
+    padding: var(--space-sm);
+    border-radius: var(--radius-sm);
+}
+
 /* ============================================================
    LAYOUT UTILITIES
    Composable flex primitives — use these instead of inline

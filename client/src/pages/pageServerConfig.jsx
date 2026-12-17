@@ -1076,7 +1076,8 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                     an activity's switch (discovery, backup, OS updates) stops
                     it. Its own draft and save section. */}
                 {featuresDraft && (
-                <CollapseCard title={t('serverconfig.features')} persistKey="serverconfig.features">
+                <CollapseCard title={t('serverconfig.features')} persistKey="serverconfig.features"
+                    focus={focusTokenFor('features')}>
                     <div className="drawer-item font-md dim">
                         {t('serverconfig.features_hint')}
                     </div>

@@ -8,11 +8,12 @@
 // old one, System Monitor, which is now the name of the status icons it shows,
 // on Home too). The machine itself: what this server is, how it is faring, and
 // its upkeep — the System card (version, schema, memory, disk, temperatures),
-// the Monitor's cards, Backup, Operating System Updates and Power. How the
-// SERVER behaves is System Settings; this page is the box it runs on. Backup and
-// OS Updates carry their own schedules and live here anyway: each is one card,
-// and splitting its status from its settings would put one thing on two pages.
-// Only their on/off switches are System Settings → Features.
+// Server Update, the Monitor's cards, Backup, Operating System Updates and
+// Power. How the SERVER behaves is System Settings; this page is the box it
+// runs on. Backup and OS Updates carry their own schedules and live here
+// anyway: each is one card, and splitting its status from its settings would
+// put one thing on two pages. Only their on/off switches are System Settings →
+// Features.
 //
 // Gated on system.status (`read`), not on admin: Home already shows the same
 // Monitor to those users. Power and Backup hide themselves from anyone who
@@ -36,6 +37,7 @@ import SubsystemStatusStrip    from '../parts/subsystemStatusStrip.jsx';
 import PowerCard               from '../cards/cardPower.jsx';
 import BackupCard              from '../cards/cardBackup.jsx';
 import OsUpdatesCard           from '../cards/cardOsUpdates.jsx';
+import ServerUpdateCard        from '../cards/cardServerUpdate.jsx';
 import { subsystemRoute }      from '../utils/subsystemRoutes.js';
 import { useSystemStatus }     from '../hooks/useSystemStatus.js';
 import { ResourceTable }       from '../parts/hostResources.jsx';
@@ -145,11 +147,6 @@ export default function SystemMonitorPage({ open, send, onClose, onOpenSubsystem
                                     {t('matter.schema_line', { schema: info.schema_version })}
                                 </div>
                             </div>
-                            {info.app_update_available && (
-                                <span className="font-md dim" style={{ overflowWrap: 'anywhere' }}>
-                                    {t('matter.app_update_hint')}
-                                </span>
-                            )}
                             {/* Memory, disk, temperatures and fans — the Health
                                 Monitor's own read, judged by it. Blank until the
                                 first tick answers. */}
@@ -161,6 +158,11 @@ export default function SystemMonitorPage({ open, send, onClose, onOpenSubsystem
                         </div>
                     </div>
                 )}
+
+                {/* ── Server Update ── install a newer release, or say why
+                    this server is updated another way. The System card keeps
+                    the version and its badge. ── */}
+                <ServerUpdateCard open={open} send={send} focus={focusTokenFor('server_update')} />
 
                 {/* ── System Monitor ───────────────────────────────────────── */}
                 {/* The same component Home can show; the icons deep-link to
