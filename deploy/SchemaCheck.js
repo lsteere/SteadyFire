@@ -23,6 +23,14 @@
 // through it first (SteppingStone.js), as many epochs as it missed, and then
 // told to go ahead. Only a step that cannot be taken refuses — with the
 // commands to take it by hand.
+//
+// --check-only answers without taking any step: exit 2 = a stepping stone is
+// needed first (its message printed). Nothing is downloaded or installed.
+// ★★ A CONTRACT BETWEEN RELEASES. The server update from the app runs THIS
+// file — the new release's — from the runner of the release before it, which
+// refuses a stepping stone rather than take one (design/Server_Update_Design.md
+// D10, §15). Never remove the flag: a SchemaCheck that did not know it would
+// ignore it and step through, restarting the server under the runner.
 // ============================================================================
 
 import fs                from 'node:fs';
@@ -40,6 +48,10 @@ const SERVER = path.join(ROOT, 'server');   // the server's working directory
 const say = (msg) => console.log(`[SchemaCheck] ${msg}`);
 
 const PREFIX_ = prefixOf(ROOT);
+
+// See the header: answer, never step.
+const _CHECK_ONLY = process.argv.slice(2).includes('--check-only');
+const _EXIT_STEPPING_STONE = 2;
 
 // Once a stepping stone has been started the database may be between epochs,
 // so from then on a check that breaks must STOP the update, not wave it on.
@@ -111,6 +123,10 @@ async function main() {
         if (!refusal.release || taken.has(refusal.release)) {
             say(refusal.message);
             return 1;
+        }
+        if (_CHECK_ONLY) {
+            say(refusal.message);
+            return _EXIT_STEPPING_STONE;
         }
         say(`${refusal.why} Updating to ${refusal.release} first, then on to this release.`);
         taken.add(refusal.release);
