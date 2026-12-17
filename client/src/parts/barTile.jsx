@@ -41,6 +41,8 @@
 //   editGate       COMMANDS.* the pencil is gated on
 //   editTitle      tooltip for the pencil
 //   trailing       (editMode) => JSX — extra buttons above the pencil
+//   namesSetting   which person's setting says how a name fits (utils/nameFit.js):
+//                  'mode_names' or 'routine_names'
 
 import { useState, useEffect } from 'react';
 import { useDragReorder } from '../hooks/useDragReorder.js';
@@ -50,6 +52,7 @@ import Gate     from './gate.jsx';
 import styles   from './barTile.module.css';
 import { useT } from '../context/I18nContext.jsx';
 import { useUser } from '../context/UserContext.js';
+import { NAME_FIT, nameFit } from '../utils/nameFit.js';
 
 // ── Tile ─────────────────────────────────────────────────────────────────────
 // One button. Normal mode: long-press fires onPress (the fill-bar across the
@@ -58,8 +61,9 @@ import { useUser } from '../context/UserContext.js';
 //
 // `iconUrl` is a chosen icon from the curated set, masked so it inherits the
 // button's currentColor; `glyph` is the fallback element when nothing is chosen.
-// ★ HOW A NAME FITS IS THE PERSON'S CHOICE (My Settings › Button Names, user,
-// 2026-12-14), the same for both bars because they are one widget:
+// ★ HOW A NAME FITS IS THE PERSON'S CHOICE (user, 2026-12-14), one setting per
+// bar since 2026-12-17 — My Settings › Mode Names and Favorite Routine Names
+// (utils/nameFit.js holds the choices and defaults):
 //   wrap      the whole name, on as many lines as it needs (the default — the
 //             only choice that always shows all of it)
 //   truncate  one line, cut with "…"
@@ -70,10 +74,7 @@ import { useUser } from '../context/UserContext.js';
 //             glyph, and these buttons FIRE on a hold.
 // ⚠ The looping scroll (2026-12-06) is RETIRED by the user, not lost — do not
 // bring it back as a fourth choice.
-export const TILE_NAMES = { WRAP: 'wrap', TRUNCATE: 'truncate', HIDE: 'hide' };
-export const TILE_NAMES_DEFAULT = TILE_NAMES.WRAP;
-
-export function Tile({ label, iconUrl, glyph = null, active, changing, off, names = TILE_NAMES_DEFAULT, editMode, onPress, onOpenEditor }) {
+export function Tile({ label, iconUrl, glyph = null, active, changing, off, names, editMode, onPress, onOpenEditor }) {
     // Called unconditionally — the props are only spread when the tile is
     // pressable, but the hook itself can't sit behind a branch.
     const longPress = useHoldToFire(() => onPress?.());
@@ -82,7 +83,7 @@ export function Tile({ label, iconUrl, glyph = null, active, changing, off, name
         + (active   ? ' active'   : '')
         + (changing ? ' changing' : '')
         + (off      ? ' off'      : '');
-    const showName = names !== TILE_NAMES.HIDE || editMode || !iconUrl;
+    const showName = names !== NAME_FIT.HIDE || editMode || !iconUrl;
 
     const inner = (
         <>
@@ -114,10 +115,11 @@ export default function TileBar({
     editGate = null,
     editTitle,
     trailing = null,
+    namesSetting,
 }) {
     const { t } = useT();
     const { settings } = useUser();
-    const names = settings?.tile_names ?? TILE_NAMES_DEFAULT;
+    const names = nameFit(settings, namesSetting);
     const [editMode, setEditMode] = useState(false);
     const [ordered,  setOrdered]  = useState(items || []);
 

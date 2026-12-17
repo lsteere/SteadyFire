@@ -33,7 +33,7 @@ import { COMMANDS, userCan, canRun, CAP } from '../../../shared/Shared.js';
 import Header          from '../parts/header.jsx';
 import Sheet     from '../parts/sheet.jsx';
 import { MONITOR_ON_HOME, MONITOR_ON_HOME_DEFAULT } from '../parts/monitorVisibility.js';
-import { TILE_NAMES, TILE_NAMES_DEFAULT } from '../parts/barTile.jsx';
+import { NAME_FIT_SETTINGS, nameFit } from '../utils/nameFit.js';
 import CollapseCard    from '../parts/cardCollapse.jsx';
 import NotificationPrefsCard    from '../cards/cardNotificationPrefs.jsx';
 import { useT }        from '../context/I18nContext.jsx';
@@ -48,7 +48,8 @@ export default function UserSettingsPage({ open, send, connected, helperState = 
 
     const [datePickerOpen,    setDatePickerOpen]    = useState(false);
     const [monitorPickerOpen, setMonitorPickerOpen] = useState(false);
-    const [namesPickerOpen,   setNamesPickerOpen]   = useState(false);
+    // Which name setting's picker is open (a NAME_FIT_SETTINGS row), or null.
+    const [namesPicker,       setNamesPicker]       = useState(null);
 
     if (!open) return null;
 
@@ -66,11 +67,8 @@ export default function UserSettingsPage({ open, send, connected, helperState = 
         { value: MONITOR_ON_HOME.NEVER,       label: t('settings.monitor_never')       },
     ];
 
-    const TILE_NAMES_OPTIONS = [
-        { value: TILE_NAMES.WRAP,     label: t('settings.tile_names_wrap')     },
-        { value: TILE_NAMES.TRUNCATE, label: t('settings.tile_names_truncate') },
-        { value: TILE_NAMES.HIDE,     label: t('settings.tile_names_hide')     },
-    ];
+    // One setting's choices, as its picker lists them.
+    const namesOptions = S_ => S_.choices.map(v => ({ value: v, label: t(`settings.names_${v}`) }));
 
     const s = settings ?? {};
     // The row shows the CHOICE, not a checkmark, so the setting reads as an
@@ -79,10 +77,6 @@ export default function UserSettingsPage({ open, send, connected, helperState = 
     // governs is the one thing this row must never do.
     const monitorValue = s.system_monitor_on_home ?? MONITOR_ON_HOME_DEFAULT;
     const monitorLabel = MONITOR_OPTIONS.find(o => o.value === monitorValue)?.label ?? monitorValue;
-    // Absent reads as the bar's own default, imported rather than typed, for
-    // the same reason as the monitor row above.
-    const namesValue = s.tile_names ?? TILE_NAMES_DEFAULT;
-    const namesLabel = TILE_NAMES_OPTIONS.find(o => o.value === namesValue)?.label ?? namesValue;
 
 
     return (
@@ -168,15 +162,18 @@ export default function UserSettingsPage({ open, send, connected, helperState = 
 
                     <div className="drawer-divider" />
 
-                    {/* How a name fits on the Home tiles — modes and favourite
-                        routines alike, since they are one widget (barTile.jsx). */}
-                    <div className="drawer-item drawer-item--spread" onClick={() => setNamesPickerOpen(true)}>
-                        <span>{t('settings.tile_names')}</span>
-                        <span className="row gap-sm">
-                            <span className="dim font-sm">{namesLabel}</span>
-                            <span className="dim">›</span>
-                        </span>
-                    </div>
+                    {/* How a name fits where it is drawn: the mode bar, the
+                        favourite routines and the Month view, one row each
+                        (utils/nameFit.js). The row shows the choice in force. */}
+                    {NAME_FIT_SETTINGS.map(S_ => (
+                        <div key={S_.key} className="drawer-item drawer-item--spread" onClick={() => setNamesPicker(S_.key)}>
+                            <span>{t(S_.label)}</span>
+                            <span className="row gap-sm">
+                                <span className="dim font-sm">{t(`settings.names_${nameFit(s, S_.key)}`)}</span>
+                                <span className="dim">›</span>
+                            </span>
+                        </div>
+                    ))}
 
                     <div className="drawer-divider" />
 
@@ -316,15 +313,20 @@ export default function UserSettingsPage({ open, send, connected, helperState = 
                 showCancel
             />
 
-            <Sheet
-                open={namesPickerOpen}
-                title={t('settings.tile_names')}
-                options={TILE_NAMES_OPTIONS}
-                value={namesValue}
-                onSelect={v => updateSetting('tile_names', v)}
-                onClose={() => setNamesPickerOpen(false)}
-                showCancel
-            />
+            {/* One picker per setting, so each keeps its own title and
+                choices while it slides closed. */}
+            {NAME_FIT_SETTINGS.map(S_ => (
+                <Sheet
+                    key={S_.key}
+                    open={namesPicker === S_.key}
+                    title={t(S_.label)}
+                    options={namesOptions(S_)}
+                    value={nameFit(s, S_.key)}
+                    onSelect={v => updateSetting(S_.key, v)}
+                    onClose={() => setNamesPicker(null)}
+                    showCancel
+                />
+            ))}
         </div>
     );
 }

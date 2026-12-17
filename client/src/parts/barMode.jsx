@@ -102,6 +102,7 @@ export default function ModeBar({
                 selectable
                 items={tiles}
                 dragKey="mode-edit-row"
+                namesSetting="mode_names"
                 onReorder={handleReorder}
                 onPress={tile => tile.active ? onModeDeactivate?.() : onModeActivate?.(tile.key)}
                 onOpenEditor={tile => onOpenModeEdit(tile.mode)}

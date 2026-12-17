@@ -1083,6 +1083,7 @@ export default function HomePage({
                         layout="grid"
                         items={routineTiles}
                         dragKey="fav-auto-row"
+                        namesSetting="routine_names"
                         onReorder={handleRoutineReorder}
                         onPress={tile => handleAutoRun(tile.key)}
                         onOpenEditor={tile => onOpenRoutineEdit(tile.key)}

@@ -29,9 +29,11 @@
 //   The tab is "Calendar" and its grid view "Month" (user, 2026-12-09); in
 //   code the grid view keeps its key, 'calendar'.
 // ★ The Month view is a grid from Sunday, as wide as the page. Every reminder is
-//   a bar — start time, end time where there is room, the name cut at the
-//   bar's end — one unbroken bar across the days it spans, and a week grows to
-//   fit its bars (utils/dates.js calendarWeeks). Tapping a day shows that day
+//   a bar — start time, end time where there is room, then the name — one
+//   unbroken bar across the days it spans, and a week grows to fit its bars
+//   (utils/dates.js calendarWeeks). The name wraps or ends in "…" by the
+//   person's choice, My Settings › Calendar Names (utils/nameFit.js; user,
+//   2026-12-17); never hidden, since a bar has no icon to say what it is. Tapping a day shows that day
 //   under the grid, the way the lists draw it — with each row's Details
 //   written out under it, the one view that shows them (user, 2026-12-09).
 //   A bar whose reminder or holiday has Details starts with a small dot, in
@@ -69,6 +71,7 @@ import { useState } from 'react';
 import { useT }     from '../context/I18nContext.jsx';
 import { useUser }  from '../context/UserContext.js';
 import { loadString, saveString } from '../utils/localPrefs.js';
+import { nameFit } from '../utils/nameFit.js';
 import SwipeRow     from './rowSwipe.jsx';
 import DateRow      from './rowDate.jsx';
 import DateRowList, { OverlapMark } from './listDateRows.jsx';
@@ -245,7 +248,7 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
         // line (it is what a tap lands on); the day numbers, the bars and the
         // overlap warnings are laid over it and let taps through.
         return (<>
-            <div className={styles.monthGrid}>
+            <div className={styles.monthGrid} data-names={nameFit(settings, 'calendar_names')}>
                 <div className={styles.week}>
                     {Array.from({ length: 7 }, (_, i) => (
                         <div key={i} className={styles.weekday}>{formatWallWeekday(addDays(days[0], i - lead))}</div>

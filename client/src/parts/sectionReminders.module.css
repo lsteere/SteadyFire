@@ -16,8 +16,9 @@
    reminder of several days is ONE unbroken bar across them (it spans the
    column gaps), squared off on a side where it carries on into the next or
    last week. Each bar is the start time, then the end time while the bar is
-   wide enough, then the name, cut at the bar's end (beside the time when there
-   is room, under it when there is not). */
+   wide enough, then the name (beside the time when there is room, under it
+   when there is not): one line ending in "…", or the whole name wrapped, by
+   the person's Calendar Names setting (.monthGrid[data-names]). */
 .wideCard { column-span: all; }
 /* The grid reaches almost to the card's edge (user, 2026-11-17): it cancels
    the padding the card publishes as --card-pad, all but --space-xs. The
@@ -112,11 +113,21 @@
 .dayEntry[data-cont-start] { border-start-start-radius: 0; border-end-start-radius: 0; }
 .dayEntry[data-cont-end]   { border-start-end-radius: 0;   border-end-end-radius: 0; }
 .entryTime { white-space: nowrap; font-weight: bold; }
+/* 3em decides when the name goes under the time; on its own line it may then
+   shrink to the bar, so the bar's edge never clips the "…". */
 .entryName {
-    flex: 1 0 3em;
+    flex: 1 1 3em;
     min-width: 0;
     overflow: hidden;
     white-space: nowrap;
+    text-overflow: ellipsis;
+}
+/* Wrap: the whole name on as many lines as it needs; the bar, and so its
+   week, grows to fit. `anywhere`, because a one-day bar on a phone is
+   narrower than many single words. */
+.monthGrid[data-names="wrap"] .entryName {
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 @container (width < 6rem) {
     .entryEnd { display: none; }
