@@ -19,7 +19,7 @@ const SECTIONS = [
     'disclaimer.section_warranty',
     'disclaimer.section_safety',
     'disclaimer.section_availability',
-    'disclaimer.section_alpha',
+    'disclaimer.section_release',
     'disclaimer.section_helper',
     'disclaimer.section_liability',
     'disclaimer.section_responsibility',

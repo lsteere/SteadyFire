@@ -2,6 +2,8 @@
 
 What is SteadyFire? A home automation and personal productivity platform built on Node.js, React, and JavaScript that connects to and controls your smart-home devices: Matter and YoLink (Web). 
 
+**SteadyFire is beta software.** It is still under active development and may have bugs; see [Release status](DISCLAIMER.md#release-status) in the Disclaimer.
+
 SteadyFire server is designed to run on a Raspberry Pi 3, 4 or 5 — running the **64-bit** Raspberry Pi OS. The user interface is a phone-friendly web app - no install needed for the app since it uses a PWA architecture. Just point your browser at your SteadyFire server and you're good to go. The app also works well on larger screens but is designed and optimized for small, phone-sized screens - even the server admin features.
 
 > **⚠️ Read the [Disclaimer](DISCLAIMER.md) before connecting anything safety- or security-related** (locks, valves, sirens, leak/smoke sensors). SteadyFire is not a certified life-safety or security system — see the disclaimer for what that means and why it matters.
@@ -180,29 +182,12 @@ sudo systemctl daemon-reload
 
 Copyright © 2026 Larry Steere.
 
-SteadyFire is free software: you can redistribute it and/or modify it under the
-terms of the [GNU Affero General Public License](LICENSE) as published by the
-Free Software Foundation, either version 3 of the License, or (at your option)
-any later version. It is distributed in the hope that it will be useful, but
-**WITHOUT ANY WARRANTY** — without even the implied warranty of merchantability
-or fitness for a particular purpose. See the license for details.
+SteadyFire is free software: you can redistribute it and/or modify it under the terms of the [GNU Affero General Public License](LICENSE) as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed in the hope that it will be useful, but **WITHOUT ANY WARRANTY** — without even the implied warranty of merchantability or fitness for a particular purpose. See the license for details.
 
-The SteadyFire Helper, an Android app your server offers for download, is part of
-SteadyFire ([`helper/android/`](helper/android/)) and under the same license. Its
-own **Licenses** screen holds the license texts and the third-party notices.
+The SteadyFire Helper, an Android app your server offers for download, is part of SteadyFire ([`helper/android/`](helper/android/)) and under the same license. Its own **Licenses** screen holds the license texts and the third-party notices.
 
-Because SteadyFire is a network-facing application, AGPL section 13 applies: if
-you run a modified version and let others interact with it over a network, you
-must offer those users the corresponding source.
+Because SteadyFire is a network-facing application, AGPL section 13 applies: if you run a modified version and let others interact with it over a network, you must offer those users the corresponding source.
 
-SteadyFire as a whole is AGPL-3.0-or-later. The only exceptions are three
-files under the [MIT License](licenses/MIT.txt), as their headers say:
-`server/classes/client/tunnel/Protocol.js` and `Acme.js` (the remote-access
-tunnel protocol and certificate client) and `shared/Brand.js`. The
-remote-access relay, a separate program, uses them. The MIT terms cover those
-three files only, never the rest of the project.
+SteadyFire as a whole is AGPL-3.0-or-later. The only exceptions are three files under the [MIT License](licenses/MIT.txt), as their headers say: `server/classes/client/tunnel/Protocol.js` and `Acme.js` (the remote-access tunnel protocol and certificate client) and `shared/Brand.js`. The remote-access relay, a separate program, uses them. The MIT terms cover those three files only, never the rest of the project.
 
-Third-party code, artwork, and data bundled with the project are attributed in
-[`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md). See the
-[Disclaimer](DISCLAIMER.md) for suitability and liability terms beyond the
-license's own warranty disclaimer.
+Third-party code, artwork, and data bundled with the project are attributed in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md). See the [Disclaimer](DISCLAIMER.md) for suitability and liability terms beyond the license's own warranty disclaimer.

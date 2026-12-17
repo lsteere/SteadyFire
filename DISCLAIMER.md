@@ -48,7 +48,7 @@ run, or a notification will arrive in time — or at all.
 
 ## Release status
 
-This software is under active development and has not reached a stable, feature-complete release. It may contain bugs that cause devices to behave unexpectedly, including failing to act, acting incorrectly, or acting when not intended. This risk extends to the devices and particularly to the server the software runs on. A buggy loop could potentially flood your email, fill up your hard drive with data, and even make your server unresponsive. For example, during testing, faulty logic sent over 1.5 million commands to a thermostat un-noticed over a short period of time. Millions of records were added to log files and the server became unresponsive. There may be more bugs like this that we haven't yet uncovered.
+SteadyFire is beta software. It is under active development and has not reached a stable, feature-complete release. It may contain bugs that cause devices to behave unexpectedly, including failing to act, acting incorrectly, or acting when not intended. This risk extends to the devices and particularly to the server the software runs on. A buggy loop could potentially flood your email, fill up your hard drive with data, and even make your server unresponsive. For example, during testing, faulty logic sent over 1.5 million commands to a thermostat un-noticed over a short period of time. Millions of records were added to log files and the server became unresponsive. There may be more bugs like this that we haven't yet uncovered.
 
 ## The SteadyFire Helper app for Android
 
