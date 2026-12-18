@@ -25,6 +25,13 @@ BRAND="SteadyFire"
 say()  { echo "[$SLUG] $*"; }
 fail() { echo "[$SLUG] ERROR: $*" >&2; exit 1; }
 
+# fetch <curl args> — curl, giving up on a network that stops answering. Without
+# this, a connection that stalls mid-transfer (Wi-Fi that drops without a reset)
+# waits for ever: in the app's server update that is the Node.js download, with
+# the server STOPPED, for the update unit's 90 minutes. 20 s to connect, then
+# under 1 KB/s for a whole minute is a stall. Every download here goes through it.
+fetch() { curl --connect-timeout 20 --speed-limit 1024 --speed-time 60 "$@"; }
+
 # ----------------------------------------------------------------------------
 # render_unit <unit-name> <release-dir> <node-bin> <user> <workdir>
 #
@@ -168,7 +175,7 @@ install_backup_tools() {
     if ! { [ -f "$lib/rpi-clone" ] && \
            [ "$(sha256sum "$lib/rpi-clone" | cut -d' ' -f1)" = "$RPI_CLONE_SHA256" ]; }; then
         tmp=$(mktemp)
-        if ! curl -fsSL "https://raw.githubusercontent.com/$RPI_CLONE_REPO/$RPI_CLONE_COMMIT/rpi-clone" -o "$tmp"; then
+        if ! fetch -fsSL "https://raw.githubusercontent.com/$RPI_CLONE_REPO/$RPI_CLONE_COMMIT/rpi-clone" -o "$tmp"; then
             rm -f "$tmp"; say "ERROR: could not download rpi-clone from github.com."; return 1
         fi
         if [ "$(sha256sum "$tmp" | cut -d' ' -f1)" != "$RPI_CLONE_SHA256" ]; then
@@ -1230,7 +1237,7 @@ _install_node() {
     local name="node-v$NODE_PIN_VERSION-linux-$arch"
     local tmp; tmp=$(mktemp -d)
     say "Installing Node.js $NODE_PIN_VERSION for $BRAND into $NODE_HOME..."
-    if ! curl -fsSL "https://nodejs.org/dist/v$NODE_PIN_VERSION/$name.tar.gz" -o "$tmp/node.tar.gz"; then
+    if ! fetch -fsSL "https://nodejs.org/dist/v$NODE_PIN_VERSION/$name.tar.gz" -o "$tmp/node.tar.gz"; then
         rm -rf "$tmp"; say "Could not download Node.js $NODE_PIN_VERSION from nodejs.org."; return 1
     fi
     if ! echo "$sum  $tmp/node.tar.gz" | sha256sum -c --status -; then
@@ -1280,7 +1287,7 @@ github_release_by_tag() {
 
 _github_release() {
     local out
-    out=$(curl -fsSL ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} \
+    out=$(fetch -fsSL ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} \
         -H "Accept: application/vnd.github+json" \
         "https://api.github.com/repos/${REPO}/$1" | node -e '
         let raw = "";
@@ -1319,7 +1326,7 @@ check_release_digest() {
 
 # download_release_asset <asset-api-url> <dest-file>
 download_release_asset() {
-    curl -fL ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} \
+    fetch -fL ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} \
         -H "Accept: application/octet-stream" -o "$2" "$1"
 }
 
