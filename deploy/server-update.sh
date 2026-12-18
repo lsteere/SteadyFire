@@ -354,12 +354,14 @@ missing_protocols() {
 # Passes when, within READY_DEADLINE_S, the ready file names `version` and the
 # unit's current MainPID, with every protocol in `expect` connected, and that
 # same process is still up SETTLE_S later. Sets VERIFY_CODE / VERIFY_MESSAGE on
-# a failure.
+# a failure. With `record`, the run's record follows it (RESTARTS_SEEN,
+# PROTOCOLS_MISSING): only for the version being installed, or the rollback's
+# check of the old one would overwrite what made the new one fail.
 verify() {
-    local version=$1 expect=$2
-    local start now state pid last_pid="" ok_pid="" ok_since=0 restarts=0 ready_seen=0 missing down=0
+    local version=$1 expect=$2 record=${3:-}
+    local start now state pid last_pid="" ok_pid="" ok_since=0 restarts=0 ready_seen=0 missing waiting_for="" down=0
     start=$(date +%s)
-    PROTOCOLS_MISSING=""
+    [ -z "$record" ] || PROTOCOLS_MISSING=""
     while :; do
         now=$(date +%s)
         state=$(unit_prop ActiveState)
@@ -378,7 +380,8 @@ verify() {
         fi
         if [[ $pid =~ ^[1-9][0-9]*$ ]]; then
             if [ -n "$last_pid" ] && [ "$pid" != "$last_pid" ]; then
-                restarts=$((restarts + 1)); RESTARTS_SEEN=$restarts; save_state
+                restarts=$((restarts + 1))
+                [ -z "$record" ] || { RESTARTS_SEEN=$restarts; save_state; }
                 say "Version $version restarted ($restarts)."
             fi
             last_pid=$pid
@@ -402,20 +405,21 @@ verify() {
            && read_ready && [ "$R_VERSION" = "$version" ] && [ "$R_PID" = "$pid" ]; then
             ready_seen=1
             missing=$(missing_protocols "$expect" "$R_ON")
+            if [ "$missing" != "$waiting_for" ]; then
+                waiting_for=$missing
+                [ -z "$record" ] || { PROTOCOLS_MISSING=$missing; save_state; }
+                [ -z "$missing" ] || say "Version $version has started; waiting for $missing to connect."
+            fi
             if [ -z "$missing" ]; then
                 ok_pid=$pid; ok_since=$now
-                if [ -n "$PROTOCOLS_MISSING" ]; then PROTOCOLS_MISSING=""; save_state; fi
                 say "Version $version has started; checking that it stays up."
-            elif [ "$missing" != "$PROTOCOLS_MISSING" ]; then
-                PROTOCOLS_MISSING=$missing; save_state
-                say "Version $version has started; waiting for $missing to connect."
             fi
         fi
 
         if [ -z "$ok_pid" ] && [ $((now - start)) -ge "$READY_DEADLINE_S" ]; then
-            if [ "$ready_seen" -eq 1 ] && [ -n "$PROTOCOLS_MISSING" ]; then
+            if [ "$ready_seen" -eq 1 ] && [ -n "$waiting_for" ]; then
                 VERIFY_CODE=protocol_missing
-                VERIFY_MESSAGE="Version $version started, but $PROTOCOLS_MISSING did not connect."
+                VERIFY_MESSAGE="Version $version started, but $waiting_for did not connect."
             else
                 VERIFY_CODE=not_ready
                 VERIFY_MESSAGE="Version $version did not finish starting within $((READY_DEADLINE_S / 60)) minutes."
@@ -560,8 +564,8 @@ rollback() {
             say "Version $FROM_VERSION did not come back ($VERIFY_CODE); one more try."
             stop_server; start_server
             verify "$FROM_VERSION" "" \
-                || rollback_failed "Version $FROM_VERSION did not start again either ($VERIFY_MESSAGE)." \
-                       "Its files are back as they were before the update; why it does not start is in: journalctl -u $SVC"
+                || rollback_failed "$VERIFY_MESSAGE" \
+                       "Its files are back as they were before the update; why it does not start is in its log (journalctl -u $SVC)."
         fi
     fi
 
@@ -579,20 +583,33 @@ rollback() {
 # left to do by hand; by default all of it, each step safe to repeat.
 rollback_failed() {
     local why=$1
-    local steps=${2:-"To finish by hand: sudo systemctl stop $SVC; sudo ln -sfn $FROM_DIR $PREFIX/current; as $OWNER, replace each file and folder listed in $SNAP/MANIFEST with its copy from $SNAP; sudo systemctl start $SVC."}
+    # The hand version of restore_snapshot: a member MANIFEST does not list is
+    # DELETED — above all a -wal the failed version made, which SQLite would
+    # otherwise replay into the database put back.
+    local steps=${2:-"To finish by hand: sudo systemctl stop $SVC; sudo ln -sfn $FROM_DIR $PREFIX/current; then as $OWNER, for each of data/$DB_NAME, data/$DB_NAME-wal, data/$DB_NAME-shm, config.json, .env, matter_data and remote_access in $PREFIX: replace it with its copy from $SNAP if $SNAP/MANIFEST lists it, and delete it if MANIFEST does not; then sudo systemctl start $SVC."}
     say "The rollback did not finish: $why"
+    # The copy may be the only good one now: kept until a person moves it,
+    # however many updates are refused meanwhile (check_run).
+    if as_owner test -d "$SNAP"; then
+        printf '%s\n' "$RUN_ID" | as_owner tee "$SNAP/KEPT" >/dev/null \
+            || say "WARNING: could not mark $SNAP as kept; move it somewhere else before the next update."
+        steps="$steps Then move $SNAP somewhere else: no update runs while it is there."
+    fi
     finish false rollback_failed "$why The server could not be put back on $FROM_VERSION by itself. $steps" rollback_failed
     exit 0
 }
 
 # The failed version's own words, before the database that held them is
-# replaced: the server's journal and this run's, since the stop.
+# replaced: the server's journal and this run's, since the stop. Without the
+# two lines PAM logs for every as_owner (70% of the 400 on tst's 10-minute
+# failures), and cut after that filter so they cannot push the version's own
+# lines out.
 capture_failure_log() {
     local tmp
     [ -z "$FAILURE_LOG" ] && [ -n "$STOP_EPOCH" ] || return 0
     tmp=$(mktemp "$STATE_DIR/.log.XXXXXX") || return 0
-    journalctl -u "$SVC" -u "$UPDATE_UNIT" --since "@$STOP_EPOCH" -o short-iso -n 400 --no-pager \
-        > "$tmp" 2>/dev/null || true
+    journalctl -u "$SVC" -u "$UPDATE_UNIT" --since "@$STOP_EPOCH" -o short-iso --no-pager 2>/dev/null \
+        | grep -v ' runuser\[[0-9]*\]: pam_unix(runuser:session)' | tail -n 400 > "$tmp" || true
     chgrp "$(id -gn "$OWNER")" "$tmp" 2>/dev/null || true
     chmod 0640 "$tmp" && mv -f "$tmp" "$FAILURE_LOG_PATH" && FAILURE_LOG=$FAILURE_LOG_PATH
     save_state
@@ -677,16 +694,14 @@ run_entry() {
 }
 
 run_saved() {
-    local prev_code="" prev_phase=""
     MODE=run
     prepare_env
-    if load_state; then prev_code=$CODE; prev_phase=$PHASE; fi
     reset_state
     RUN_ID=$ARG_ID; EXPECT_PROTOCOLS=$ARG_PROTOCOLS; STARTED_AT=$(now_iso)
     OWNER=$(install_owner)
 
     phase checking
-    check_run "$prev_phase" "$prev_code"
+    check_run
     phase downloading
     download
     phase installing
@@ -714,7 +729,7 @@ run_saved() {
     start_server || abort start_failed "Could not start $SVC."
 
     phase verifying
-    if verify "$TO_VERSION" "$EXPECT_PROTOCOLS"; then
+    if verify "$TO_VERSION" "$EXPECT_PROTOCOLS" record; then
         finish_done
     else
         rollback "$VERIFY_CODE" "$VERIFY_MESSAGE"
@@ -722,7 +737,7 @@ run_saved() {
 }
 
 check_run() {
-    local prev_phase=$1 prev_code=$2 out db_type db_path bad rel unit bl
+    local out db_type db_path bad rel unit bl
     local release_mb set_mb db_mb need_mb free_mb tarball_mb=100 margin_mb=300 paths=()
 
     STEP_CODE=no_request
@@ -779,9 +794,12 @@ check_run() {
         [ -z "$bad" ] || abort file_not_owned "$bad belongs to another account, so it cannot be saved before the update. Give it back with: sudo chown -R $OWNER $PREFIX/$rel"
     done < <(snapshot_set)
 
-    # A rollback that could not finish leaves its snapshot as the only good copy.
+    # A rollback that could not finish leaves its snapshot as the only good
+    # copy, marked KEPT inside it (rollback_failed). The mark, not the last
+    # run's ending, is what refuses: a refusal for this or any other reason
+    # becomes the last run, and the attempt after it would delete the copy.
     STEP_CODE=snapshot_kept
-    if [ "$prev_phase" = rollback_failed ] && as_owner test -e "$SNAP"; then
+    if as_owner test -e "$SNAP/KEPT"; then
         abort snapshot_kept "The last update could not put the server back, and its copy of the server's files is still in $SNAP. Move it somewhere else to update again."
     fi
 
