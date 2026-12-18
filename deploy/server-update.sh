@@ -49,6 +49,9 @@
 #   STEADYFIRE_UPDATE_TARBALL=<file>  install this tarball, not GitHub's latest
 #   STEADYFIRE_UPDATE_FAULT=<phase>   kill -9 the run as it enters <phase>: a
 #                                     power cut that leaves the machine up
+#   STEADYFIRE_UPDATE_FAULT=<phase>:reboot
+#                                     reboot as it enters <phase>, nothing more
+#                                     written to disk (sysrq b): the power cut
 #   GITHUB_TOKEN                      as for update.sh
 #
 # In STATE_DIR (/var/lib/<slug>/update), all root's:
@@ -249,9 +252,15 @@ finish() {
 }
 
 fault_point() {
-    [ "$MODE" = run ] && [ "${STEADYFIRE_UPDATE_FAULT:-}" = "$1" ] || return 0
-    say "TEST: stopping in $1, as a power cut would."
-    kill -9 $$
+    [ "$MODE" = run ] || return 0
+    case "${STEADYFIRE_UPDATE_FAULT:-}" in
+        "$1")
+            say "TEST: stopping in $1, as a power cut would."
+            kill -9 $$ ;;
+        "$1:reboot")
+            say "TEST: rebooting in $1 without writing anything more, as a power cut would."
+            echo b > /proc/sysrq-trigger ;;
+    esac
 }
 
 # ============================================================================
