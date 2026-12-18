@@ -15,9 +15,9 @@ Use private reporting instead (see SECURITY.md).
 > problem happen again, and paste the log under **Logs** below (the steps are there).
 
 **Versions**
-- SteadyFire server (System Monitor → System card): v
+- SteadyFire server (System Maintenance → System card): v
 - Schema (same card): v
-- @matter/main (Server Config → Matter Protocol; leave blank if Matter is off):
+- matter.js (System Settings → Protocol Adapters → Matter, under Versions; leave blank if Matter is off):
 
 **Install**
 - Hardware (e.g. Raspberry Pi 5, 4GB RAM):
@@ -45,7 +45,7 @@ A clear description of the problem.
 **Logs (with debug logging on)**
 Please don't skip this. A report with a debug log can usually be traced; one without it often cannot.
 
-1. In the app: **Server Config → Advanced → Logging**, switch on **Debug logging**, and press **Save**. No restart is needed.
+1. In the app: **System Settings → Advanced Tuning → Logging**, switch on **Debug logging**, and press **Save**. No restart is needed.
 2. Make the problem happen again. Debug lines start only once the switch is on, so a log from before won't have them.
 3. On the server, copy the log from just before you started until just after. Change the times to match:
    ```
@@ -58,4 +58,4 @@ Please don't skip this. A report with a debug log can usually be traced; one wit
 ```
 
 If the problem can't be made to happen again, paste the normal log from around when it happened, and say debug logging was off.
-⚠ **Read it before you paste it: this issue is public.** The log names your devices, rooms and people, and the remote-access lines name your house's remote address. Replace your house name (the `….home.steadyfire.net` part) and any email addresses with `x`.
+⚠ **Read it before you paste it: this issue is public.** The log names your devices, rooms and people, and if your server has a remote address, the remote-access lines show it. Replace the `….home.steadyfire.net` part and any email addresses with `x`.
