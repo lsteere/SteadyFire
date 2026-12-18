@@ -15,7 +15,7 @@ Please don't open a public issue. Report it privately instead, as described in [
 
 ## Pull requests
 
-**SteadyFire doesn't accept code contributions for now.** I'm the only maintainer, and I write every change myself. If you've found a fix, open an issue that describes the problem and how you'd fix it, and I'll make the change.
+**SteadyFire doesn't accept code contributions for now.** If you've found a fix, open an issue that describes the problem and how you'd fix it, and I'll make the change.
 
 This may change later. If it does, this file will say so first.
 
@@ -25,4 +25,4 @@ SteadyFire is under the [AGPL-3.0](LICENSE), so you're free to fork it. If you r
 
 ## What to expect
 
-I read every issue and discussion. Replies can take a few days.
+I will read every issue and discussion. Replies can take a few days.
