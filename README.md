@@ -28,7 +28,7 @@ Both are on the same Home screen, behind one sign-in, on your own server, with n
 - **Pair with your phone's Bluetooth.** The Pi's own Bluetooth only reaches about 3 m (10 ft). An Android phone held next to the device can do it instead.
 - **Safety interlocks.** A rule can refuse a command that isn't safe right now (a door-and-lock kit won't lock while its door is open), whether a person or a routine sent it.
 - **Thread you can see.** A map of your Thread network shows each device's path and signal to the border router. One script sets up a border router on the Pi with a USB Thread radio.
-- **It looks after itself.** Firmware updates for Matter devices, an optional nightly bootable backup, a nightly database check, and operating system updates if you switch them on. When something goes wrong, such as a device going offline, the network dropping, or a backup failing, it tells you.
+- **It looks after itself.** Firmware updates for Matter devices, an optional nightly bootable backup, a nightly database check, and operating system updates if you switch them on. SteadyFire itself updates from the app, and goes back by itself if the new version doesn't work. When something goes wrong, such as a device going offline, the network dropping, or a backup failing, it tells you.
 
 Also: notifications in the app, by email, as a sound or spoken aloud; Ranges, which name the bands of any attribute ("Dry · Comfortable · Damp"), dew point included; brightness that follows the time of day; English and Spanish.
 
@@ -126,7 +126,21 @@ To use the app away from home, connect to your home network through a VPN first 
 
 ## Updating
 
-When a new release is available, the System card on the **System Maintenance** page shows an "Update available" badge next to the version. To install it, run this on the server:
+When a newer version is released, the admins get a notice on Home, and the **System Maintenance** page shows "Update available" next to the version. Nothing is installed until you do it, in either of two ways.
+
+### From the app
+
+As an admin, open **System Maintenance → Server Update** and press **Update now**. **What's new** there shows what has changed.
+
+The update takes a few minutes. The server restarts partway through and can't be reached for about a minute: the app shows that it has lost its connection, and carries on when the server is back.
+
+**If the new version doesn't work, the server goes back by itself.** The new version has ten minutes to start, keep running, and reconnect to Matter and YoLink if they were connected before. If it can't, or the power goes out partway through, the server returns to the version it had, with its database and settings as they were, and the admins get a notice saying why. Changes made in the app during the update may be undone when that happens.
+
+**Version 0.15.1 and earlier don't have the Server Update card.** Update those from a terminal once; after that, you can update from the app. On a server that can't be updated from the app, the card says why.
+
+### From a terminal
+
+Run this on the server:
 
 ```bash
 sudo bash /opt/steadyfire/current/deploy/update.sh
@@ -134,9 +148,13 @@ sudo bash /opt/steadyfire/current/deploy/update.sh
 
 This installs the latest **published release** on GitHub. If you already have it, the script says "Already up to date" and changes nothing. If you installed somewhere other than `/opt/steadyfire` (with `--prefix`), run the `update.sh` inside that directory instead.
 
-The update takes care of everything, including Matter. The new version is unpacked next to the old one, the database is backed up automatically before any schema migration, and the previous release stays on disk. SteadyFire keeps the **3 most recent releases** and the **3 most recent database backups**, pruning anything older on each update.
+The update takes care of everything, including Matter, but unlike one from the app, it doesn't go back by itself if the new version has a problem.
 
-A server that has missed several updates may need to pass through an intermediate release first. The update does this by itself, restarting once for each release in between; if a step can't be done (no internet connection, say), it stops on the last release it reached and prints the commands to finish by hand.
+A server that has missed several updates may need to pass through an intermediate release first. The script does this by itself, restarting once for each release in between; if a step can't be done (no internet connection, say), it stops on the last release it reached and prints the commands to finish by hand. **Update now** can't do this, and tells you to update from a terminal instead.
+
+### Going back to an earlier version
+
+Either way, the new version is unpacked next to the old one, and the database is backed up automatically before any schema migration. SteadyFire keeps the **3 most recent releases** and the **3 most recent database backups**, pruning anything older on each update.
 
 To go back to the previous release, see [Rolling back an update](TROUBLESHOOTING.md#rolling-back-an-update).
 
@@ -178,7 +196,7 @@ The helper does not update itself. When your server has a newer one, **My Settin
 
 ## Operating system updates
 
-SteadyFire can also keep the operating system itself up to date, every package including the Raspberry Pi's kernel and firmware. Switch it on in **System Settings → User Interface → Features → Server: Operating System Updates**; its card, with the time, the last run and **Update now**, is on the **System Maintenance** page, below Backup. It is off until you switch it on, on a fresh install too, since it changes the whole machine. With a bootable backup scheduled, the updates are installed as soon as each scheduled backup finishes, so the copy just made is the way back from a bad update; without one, they are installed at a time you choose (3:00 AM unless you change it). Services that need it are restarted, and the system restarts itself when an update needs that. The first run installs `unattended-upgrades` and `needrestart`; neither changes what `apt` does when you run it yourself.
+SteadyFire can also keep the operating system itself up to date, every package including the Raspberry Pi's kernel and firmware. Switch it on in **System Settings → Advanced Features → Server: Operating System Updates**; its card, with the time, the last run and **Update now**, is on the **System Maintenance** page, below Backup. It is off until you switch it on, on a fresh install too, since it changes the whole machine. With a bootable backup scheduled, the updates are installed as soon as each scheduled backup finishes, so the copy just made is the way back from a bad update; without one, they are installed at a time you choose (3:00 AM unless you change it). Services that need it are restarted, and the system restarts itself when an update needs that. The first run installs `unattended-upgrades` and `needrestart`; neither changes what `apt` does when you run it yourself.
 
 This needs a system that installs its software with `apt`. Elsewhere the card says it is not available.
 
@@ -192,20 +210,30 @@ The last line removes the database too — back it up first if you care.
 
 ```bash
 sudo systemctl disable --now steadyfire-server
-sudo rm /etc/systemd/system/steadyfire-server.service /etc/sudoers.d/steadyfire
-sudo rm -f /etc/systemd/system/steadyfire-os-update.service /usr/local/sbin/steadyfire-os-update
-sudo rm -rf /var/lib/steadyfire
+sudo systemctl disable --now steadyfire-wifi-reconnect.timer
+sudo systemctl disable steadyfire-update-recover
+sudo rm -f /etc/systemd/system/steadyfire-*.service /etc/systemd/system/steadyfire-*.timer
+sudo rm -f /usr/local/sbin/steadyfire-* /etc/sudoers.d/steadyfire
+sudo rm -f /etc/sysctl.d/60-thread-routes.conf /etc/systemd/journald.conf.d/60-steadyfire-persistent.conf
+sudo rm -rf /usr/local/lib/steadyfire /var/lib/steadyfire
 sudo systemctl daemon-reload
 sudo rm -rf /opt/steadyfire
 ```
+
+A message that a unit "does not exist" is fine: this server never had that one.
 
 If you set up voice alerts or bootable backups, remove those too:
 
 ```bash
 sudo systemctl disable --now piper-tts
-sudo rm -f /etc/systemd/system/piper-tts.service /etc/sudoers.d/steadyfire-backup /usr/local/sbin/steadyfire-backup
-sudo rm -rf /usr/local/lib/steadyfire
+sudo rm -f /etc/systemd/system/piper-tts.service /etc/sudoers.d/steadyfire-backup
 sudo systemctl daemon-reload
+```
+
+A Thread border router you set up on this machine stays. Unless another app uses its Thread network, turn it off too:
+
+```bash
+sudo systemctl disable --now otbr-agent
 ```
 
 ## More

@@ -16,7 +16,7 @@ Please include:
 
 ## Supported versions
 
-SteadyFire is alpha software. Only the **latest release** receives security fixes; update to it before reporting (see [Updating](README.md#updating)).
+SteadyFire is beta software. Only the **latest release** receives security fixes; update to it before reporting (see [Updating](README.md#updating)).
 
 ## Scope
 
