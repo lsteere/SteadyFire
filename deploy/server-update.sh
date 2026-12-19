@@ -445,6 +445,9 @@ verify() {
 
 take_snapshot() {
     local rel present=()
+    # The last update's snapshot goes here, mark first: a power cut part-way
+    # through the delete must not leave a gutted copy still marked complete.
+    as_owner rm -f -- "$SNAP/COMPLETE" 2>/dev/null && as_owner sync
     as_owner rm -rf -- "$SNAP" || return 1
     as_owner mkdir -m 0700 -- "$SNAP" "$SNAP/data" || return 1
     while read -r rel; do
@@ -523,7 +526,11 @@ resume_old() {
     local code=$1 message=$2
     if [ "$RESUMING" -eq 1 ]; then finish false "$code" "$message" failed; exit 0; fi
     RESUMING=1
-    [ "$SNAP_COMPLETE" = 1 ] || as_owner rm -rf -- "$SNAP" 2>/dev/null || true
+    # Only a snapshot without its COMPLETE mark goes: this run's, cut short
+    # (take_snapshot drops the mark before anything else). One still marked is
+    # whole — the last update's, the way back D16 keeps until a run makes its
+    # own, or this run's own, finished just before the stop.
+    as_owner test -f "$SNAP/COMPLETE" || as_owner rm -rf -- "$SNAP" 2>/dev/null || true
     [ ! -e "$NODE_SAVE" ] || remove_tree "$NODE_SAVE"
     cleanup_prepared
     # At boot the server's own start is already queued behind this.
@@ -747,7 +754,7 @@ run_saved() {
 
 check_run() {
     local out db_type db_path bad rel unit bl
-    local release_mb set_mb db_mb need_mb free_mb tarball_mb=100 margin_mb=300 paths=()
+    local release_mb set_mb db_mb snap_mb need_mb free_mb tarball_mb=100 margin_mb=300 paths=()
 
     STEP_CODE=no_request
     run_id_ok "$RUN_ID" || abort no_request "The update request has no usable id."
@@ -812,9 +819,10 @@ check_run() {
         abort snapshot_kept "The last update could not put the server back, and its copy of the server's files is still in $SNAP. Move it somewhere else to update again."
     fi
 
-    # Clear what the last run left: its snapshot (the way back from the last
-    # update, D16), its download, its failure log.
-    as_owner rm -rf -- "$SNAP" 2>/dev/null || true
+    # Clear what the last run left: its download and its failure log. Not its
+    # snapshot: that is the way back from the last update (D16), replaced only
+    # when this run makes its own (take_snapshot), so a run that stops before
+    # then — refused at the download, the database check, the disk — leaves it.
     rm -f -- "$TARBALL_PATH" "$FAILURE_LOG_PATH"
     [ ! -e "$STATE_DIR/tmp" ] || remove_tree "$STATE_DIR/tmp"
 
@@ -843,7 +851,11 @@ check_run() {
     set_mb=0
     [ "${#paths[@]}" -eq 0 ] || set_mb=$(du -smc -- "${paths[@]}" 2>/dev/null | awk 'END {print $1}')
     db_mb=$(du -sm -- "$PREFIX/data/$DB_NAME" 2>/dev/null | awk '{print $1}')
-    need_mb=$(( ${release_mb:-0} + ${set_mb:-0} + ${db_mb:-0} + margin_mb ))
+    # The last update's snapshot is deleted before this one is written, so
+    # its space is this run's to use.
+    snap_mb=0
+    [ ! -d "$SNAP" ] || snap_mb=$(du -sm -- "$SNAP" 2>/dev/null | awk '{print $1}')
+    need_mb=$(( ${release_mb:-0} + ${set_mb:-0} + ${db_mb:-0} + margin_mb - ${snap_mb:-0} ))
     if [ "$(stat -c %d "$PREFIX")" = "$(stat -c %d "$STATE_DIR")" ]; then
         need_mb=$(( need_mb + tarball_mb ))
     else

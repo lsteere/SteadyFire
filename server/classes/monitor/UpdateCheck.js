@@ -20,6 +20,12 @@
 // next check. ⚠ Rows age out of event_log (90 days by default): a release still
 // not installed by then is announced once more.
 //
+// ★ A FAILED CHECK TRIES AGAIN IN AN HOUR, not a day. One bad answer — no
+// network yet at boot, GitHub's limit of 60 requests an hour without a key —
+// otherwise left Server Update offering nothing for a whole day. The daily
+// check runs on its own clock regardless; the retry is one timer, gone at the
+// first good answer.
+//
 // `features.update_check` switches the whole check off — the server then never
 // asks GitHub. `update_check.repo` points a fork at its own releases.
 // ============================================================================
@@ -42,6 +48,10 @@ export class UpdateCheck {
     // A background check can wait longer than a page could, but not forever.
     static FETCH_TIMEOUT_MS = 15 * 1000;
 
+    // After a failed check. Past GitHub's hourly limit, and soon enough that a
+    // waiting release is offered the same day.
+    static RETRY_MS = 60 * 60 * 1000;
+
     constructor(app) {
         this.App = app;
 
@@ -52,6 +62,7 @@ export class UpdateCheck {
             min_seconds:     UpdateCheck.CHECK_MS / 1000,
         });
         this._firstTimer = null;
+        this._retryTimer = null;
         this._armed      = false;
 
         // The newest release tag GitHub last gave ("v0.15.2"), or null before
@@ -91,6 +102,7 @@ export class UpdateCheck {
     stop() {
         this._Check.stop();
         if (this._firstTimer) { clearTimeout(this._firstTimer); this._firstTimer = null; }
+        this._cancelRetry();
         this._armed = false;
     }
 
@@ -106,7 +118,8 @@ export class UpdateCheck {
     async check() {
         if (!this.enabled) return;
         const tag = await this._fetchLatest();
-        if (!tag) return;
+        if (!tag) { this._retryLater(); return; }
+        this._cancelRetry();
         if (tag !== this._latest) {
             log(this.App, 'INFO', 'UpdateCheck', `Latest release is ${tag} (running ${this.App.version})`);
         }
@@ -117,6 +130,20 @@ export class UpdateCheck {
     // ========================================================================
     // PRIVATE
     // ========================================================================
+
+    _retryLater() {
+        if (this._retryTimer || !this._armed) return;
+        log(this.App, 'INFO', 'UpdateCheck', 'Will ask GitHub again in an hour');
+        this._retryTimer = setTimeout(() => {
+            this._retryTimer = null;
+            this.check().catch(err => log(this.App, 'WARN', 'UpdateCheck', 'Retry failed', err));
+        }, UpdateCheck.RETRY_MS);
+        this._retryTimer.unref?.();
+    }
+
+    _cancelRetry() {
+        if (this._retryTimer) { clearTimeout(this._retryTimer); this._retryTimer = null; }
+    }
 
     async _fetchLatest() {
         const repo = this.App.config?.update_check?.repo ?? REPO;
