@@ -82,6 +82,8 @@
 //   open            — whether the parent page is visible
 //   afterServiceStatus — a host page's own card, drawn right after Service
 //                     Status (the System Monitor's Backup). Home passes none.
+//   focusTokenFor   — (section) => a deep link's token or null, from a page that
+//                     takes them: 'service_status' and 'firmware' are here.
 //   onlyWhenNeeded  — each card renders only if it is surfacing something, and
 //                     the whole block (header included) disappears when none
 //                     are. Home passes it (it draws the strip at all only for
@@ -178,7 +180,7 @@ function SubsystemIcon({ subKey, detail }) {
 export default function SubsystemStatusStrip({
     open, send, onOpenSubsystem, subsystems = null,
     inventory = null, onOpenCid = null, firmware = null,
-    onlyWhenNeeded = false, afterServiceStatus = null,
+    onlyWhenNeeded = false, afterServiceStatus = null, focusTokenFor = () => null,
 }) {
     const { t } = useT();
     // Where a row goes when its repair is a SERVER SETTING rather than an edit to
@@ -210,8 +212,12 @@ export default function SubsystemStatusStrip({
     // Expand: fetch all three sections on demand. Deliberately NOT part of the
     // 12s poll — a list of every dark, broken and switched-off thing has no
     // business on that loop, and it only matters while somebody is looking at it.
-    async function toggleInventory() {
+    function toggleInventory() {
         if (expanded) { setExpanded(false); setDetail(null); return; }
+        openInventory();
+    }
+
+    async function openInventory() {
         setExpanded(true);
         setDetail(null);
         try {
@@ -223,6 +229,11 @@ export default function SubsystemStatusStrip({
             });
         } catch { setDetail({ offline: [], broken: [], disabled: [] }); }
     }
+
+    // A deep link to Service Status opens it: the card is controlled, so it is
+    // opened here (CollapseCard scrolls to it).
+    const inventoryFocus = focusTokenFor('service_status');
+    useEffect(() => { if (inventoryFocus) openInventory(); }, [inventoryFocus]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Screen-reader name per subsystem key. Matter/YoLink are brand names (not
     // translated); the rest use i18n.
@@ -426,6 +437,7 @@ export default function SubsystemStatusStrip({
                     title={t('monitor.service_status')}
                     expanded={expanded}
                     onToggle={toggleInventory}
+                    focus={inventoryFocus}
                     summaryBelow
                     /* ONE line, all three readings — this is the summary, and a
                        summary that wraps into a list is just the list. They are
@@ -485,6 +497,7 @@ export default function SubsystemStatusStrip({
                     firmware={firmware}
                     send={send}
                     onOpenCid={onOpenCid}
+                    focus={focusTokenFor('firmware')}
                     t={t}
                 />
             )}

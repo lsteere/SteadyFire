@@ -61,6 +61,15 @@ const _LEGACY_PLACEHOLDERS = {
     triggering_value:        'source_value',
 };
 
+// What a system notice is about, where the first word of its key does not say
+// so itself ('backup.unreachable' is about backup): a notice naming no one
+// device or routine. null is nothing to open.
+const _NOTICE_ABOUT = {
+    server: 'server_update',    // a new release, or one that did not work
+    node:   'service_status',   // several devices at once
+    run:    null,               // posted before these named what had run
+};
+
 // ============================================================================
 // TEMPLATE FILLING
 // ============================================================================
@@ -823,13 +832,17 @@ export class Notification {
         if (!this._route([SITUATIONS.RUN_FAILED], response)) return;
         const key = RUN_FAILED_ALERT_KEY[response] ?? RUN_FAILED_ALERT_KEY[RESPONSE.NOTIFY];
 
+        const cids     = [...new Set(Due_.flatMap(P_ => P_.cids.map(baseCid)))];
         const subjects = [];
-        for (const cid of new Set(Due_.flatMap(P_ => P_.cids.map(baseCid)))) {
-            subjects.push(await this.App.Device.nameParts(cid));
-        }
+        for (const cid of cids) subjects.push(await this.App.Device.nameParts(cid));
+
+        // What to open from the notice: what started the run, else the one
+        // device it is about (a timer, a refusal no run asked for).
+        const target_cid = source_cid ?? (cids.length === 1 ? cids[0] : null);
 
         // Not awaited: the run's caller should not wait on a mail server.
         this.fireSystem(key, {
+            target_cid,
             message:            Due_.map(P_ => P_.text).join('; '),
             subjects,
             routine_name:       source_cid ? await cidName(this.App, source_cid) : null,
@@ -1716,7 +1729,9 @@ export class Notification {
      *   2. source_group_cid  — the group whose member fired the watch
      *   3. source_cluster_cid— the service (endpoint) whose attribute fired
      *   4. node_cid              — the device (offline/online system alerts)
-     *   5. routine_cid           — the routine that posted the notification
+     *   5. routine_cid           — the routine that posted the notification.
+     *      For a SYSTEM notice that is the notice itself, never its subject:
+     *      getInbox sends the part of the server it is about instead.
      *
      * Returns null when nothing navigable is present (row stays non-clickable).
      * The client's navigateToCid() resolves the cid's kind and opens its page.
@@ -1761,16 +1776,31 @@ export class Notification {
 
     /**
      * Unacked inbox rows for a user. Non-admins never see system alerts.
+     *
+     * ★ A SYSTEM NOTICE OPENS WHAT IT IS ABOUT, NEVER THE ROUTINE THAT POSTED
+     * IT. One that names no device, group or routine carries `subsystem`, the
+     * part of the server it is about, which the client looks up in its one
+     * table of where each part is managed (utils/subsystemRoutes.js). It used
+     * to fall through to the posting routine, so "Server Update Available"
+     * opened the editor for its own wording (user, 2026-12-19). Answered here
+     * rather than stored, so notices already waiting are right too.
      */
     async getInbox(user) {
         const isAdmin = this._userHasRole(user?.user_id, 'admin');
-        return this.App.Database.all(
+        const Rows_ = await this.App.Database.all(
             `SELECT log_id, source_cid, event_type, title, message, level, sent_at, target_cid
              FROM notification_log
              WHERE channel_type = 'app_notification' AND acked_at IS NULL
                ${isAdmin ? '' : "AND event_type <> 'system'"}
              ORDER BY sent_at DESC`
         );
+        const KEYS = new Map([...this.SYSTEM_ROUTINES].map(([key, routine_cid]) => [routine_cid, key]));
+        return Rows_.map(Row => {
+            const key = KEYS.get(Row.source_cid);
+            if (!key || (Row.target_cid && Row.target_cid !== Row.source_cid)) return Row;
+            const part = key.split('.')[0];
+            return { ...Row, target_cid: null, subsystem: part in _NOTICE_ABOUT ? _NOTICE_ABOUT[part] : part };
+        });
     }
 
     /**

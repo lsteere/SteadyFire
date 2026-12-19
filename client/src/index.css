@@ -806,9 +806,11 @@ body { font-family: 'Barlow', sans-serif; color: var(--text); }
    the nav bar or the header stretching.
    The scroll padding: when the browser scrolls the line being typed into view,
    it stops above an editor's own bar (barEditor.jsx) rather than under it —
-   0 with no bar up. */
+   0 with no bar up. The same at the top, for the page header: a deep link's
+   card lands below it, not behind it. */
 html {
     background: var(--bg);
+    scroll-padding-top: calc(var(--sticky-card-top, 41px) + var(--space-sm));
     scroll-padding-bottom: var(--editor-bar-height, 0px);
 }
 button { -webkit-appearance: none; appearance: none; }

@@ -64,6 +64,13 @@ export const SUBSYSTEM_ROUTE = {
     // Not a subsystem of the Monitor's: Home's In progress row for an update
     // in progress, which its card on System Maintenance follows step by step.
     server_update: { page: 'system_monitor', focus: 'server_update', run: COMMANDS.SYSTEM_SERVER_UPDATE_STATUS },
+    // Not subsystems either: what a notice is about (cardNotifications.jsx). A
+    // notice about several devices at once opens the list of what is offline.
+    firmware:       { page: 'system_monitor', focus: 'firmware', run: COMMANDS.SYSTEM_STATUS },
+    service_status: { page: 'system_monitor', focus: 'service_status', run: COMMANDS.SYSTEM_STATUS },
+    // The server as a whole: a notice about a part of it with no place of its
+    // own (the network, the database, a fault).
+    system:        { page: 'system_monitor', run: COMMANDS.SYSTEM_STATUS },
     // This machine's figures live on the Monitor's System card, its first.
     memory:        { page: 'system_monitor', run: COMMANDS.SYSTEM_STATUS },
     disk:          { page: 'system_monitor', run: COMMANDS.SYSTEM_STATUS },

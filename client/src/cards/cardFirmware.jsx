@@ -34,7 +34,7 @@ import styles from './cardFirmware.module.css';
 const POLL_MS = 5000;
 
 
-export default function FirmwareCard({ firmware, send, onOpenCid, t }) {
+export default function FirmwareCard({ firmware, send, onOpenCid, focus = null, t }) {
     const { user, settings } = useUser();
     const canInstall = canRun(user, COMMANDS.NODE_UPDATE_FIRMWARE);
 
@@ -137,6 +137,7 @@ export default function FirmwareCard({ firmware, send, onOpenCid, t }) {
         <CollapseCard
             title={t('firmware.title')}
             persistKey="monitor-firmware"
+            focus={focus}
             summaryBelow
             summary={
                 <span className="row-inline gap-lg wrap">

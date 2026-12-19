@@ -101,7 +101,6 @@ export default function SystemMonitorPage({ open, send, onClose, onOpenSubsystem
     // re-arms it with a fresh token instead of pushing a second Monitor.
     const focusSeq = useRef(0);
     const [focusKey, setFocusKey] = useState(focus ? `${focus}#0` : null);
-    const focusTokenFor = (section) => (focusKey?.startsWith(`${section}#`) ? focusKey : null);
     const handleOpenSubsystem = (key) => {
         const Route_ = subsystemRoute(key);
         if (Route_?.page === 'system_monitor') setFocusKey(`${Route_.once?.focus}#${++focusSeq.current}`);
@@ -113,16 +112,22 @@ export default function SystemMonitorPage({ open, send, onClose, onOpenSubsystem
     const systemStatus = useSystemStatus(send, open && active);
 
     // Once per open, not on the tick — SYSTEM_INFO's update notice is a GitHub
-    // round trip. Null until it answers; the card waits for it.
+    // round trip. Null until it answers; the card waits for it. {} when it
+    // could not be had, which is an answer too.
     const [info, setInfo] = useState(null);
     useEffect(() => {
         if (!open) return;
         let alive = true;
         send(COMMANDS.SYSTEM_INFO)
             .then(res => { if (alive) setInfo(res); })
-            .catch(() => {});
+            .catch(() => { if (alive) setInfo({}); });
         return () => { alive = false; };
     }, [send, open]);
+
+    // ★ A deep link waits for both answers: until then the cards above its
+    // target are not there yet, and arrive to push it off the screen.
+    const ready = !!info && !!systemStatus;
+    const focusTokenFor = (section) => (ready && focusKey?.startsWith(`${section}#`) ? focusKey : null);
 
     return (
         <Page open={open} title={t('maintenance.title')} onClose={onClose} needsServer>
@@ -175,6 +180,7 @@ export default function SystemMonitorPage({ open, send, onClose, onOpenSubsystem
                     firmware={systemStatus?.firmware || null}
                     onOpenSubsystem={handleOpenSubsystem}
                     onOpenCid={onOpenCid}
+                    focusTokenFor={focusTokenFor}
                     afterServiceStatus={<>
                         {/* ── Backup ── bootable copy to a removable disk ── */}
                         <BackupCard open={open} send={send} focus={focusTokenFor('backup')} />

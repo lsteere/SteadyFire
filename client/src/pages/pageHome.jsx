@@ -763,7 +763,7 @@ export default function HomePage({
                 {resourceAlert}
                 {healthStrip}
                 {remoteBanner}
-                <NotificationsCard notifications={notifications} onAck={ackNotification} onAckAll={ackAllNotifications} onOpen={onNavigateToCid} />
+                <NotificationsCard notifications={notifications} onAck={ackNotification} onAckAll={ackAllNotifications} onOpen={onNavigateToCid} onOpenSubsystem={onOpenSubsystem} />
                 {gettingStarted}
                 {/* Below the guide only once there is something to favorite:
                     "tap the heart on any device" is no help before the first. */}
@@ -789,7 +789,7 @@ export default function HomePage({
 
             {/* onOpen was missing here while the empty-state copy above had it, so
                 a notification was tappable only on a home page with nothing on it. */}
-            <NotificationsCard notifications={notifications} onAck={ackNotification} onAckAll={ackAllNotifications} onOpen={onNavigateToCid} />
+            <NotificationsCard notifications={notifications} onAck={ackNotification} onAckAll={ackAllNotifications} onOpen={onNavigateToCid} onOpenSubsystem={onOpenSubsystem} />
 
             {/* ── Active Timers + hold-watch countdowns + manual holds ── */}
             {(activeTimers.length > 0 || reminders.length > 0 || manualHolds.length > 0) && (

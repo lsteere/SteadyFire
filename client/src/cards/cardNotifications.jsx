@@ -9,6 +9,10 @@
 // carries a SYSTEM tag — the server has already filtered those to admins, so
 // reaching this list is the whole permission check.
 //
+// A tap opens what the notice is about: the device, group or routine it names
+// (`target_cid`), or the part of the server it is about (`subsystem`, through
+// utils/subsystemRoutes.js).
+//
 // Renders NOTHING when the list is empty — the section header goes with it, so
 // an account with nothing waiting sees no trace of the section rather than an
 // empty box asking to be looked at.
@@ -17,12 +21,22 @@
 import { useT }           from '../context/I18nContext.jsx';
 import { useUser }        from '../context/UserContext.js';
 import { formatDateTime } from '../utils/display.js';
+import { hasSubsystemRoute } from '../utils/subsystemRoutes.js';
 import { EVENT_TYPE }     from '../../../shared/Shared.js';
 
-export default function NotificationsCard({ notifications, onAck, onAckAll, onOpen }) {
+export default function NotificationsCard({ notifications, onAck, onAckAll, onOpen, onOpenSubsystem }) {
     const { t } = useT();
-    const { settings } = useUser();
+    const { settings, user } = useUser();
     if (!notifications || notifications.length === 0) return null;
+
+    // What a tap does, or null where there is nothing to open. A part of the
+    // server with no place of its own opens System Maintenance.
+    const opener = (n) => {
+        if (n.target_cid) return onOpen ? () => onOpen(n.target_cid) : null;
+        const key = n.subsystem && [n.subsystem, 'system'].find(k => hasSubsystemRoute(k, user));
+        return key && onOpenSubsystem ? () => onOpenSubsystem(key) : null;
+    };
+
     return (
         <>
             <div className="grid-section-header font-lg row">
@@ -37,7 +51,8 @@ export default function NotificationsCard({ notifications, onAck, onAckAll, onOp
             </div>
             <div className="card">
                 {notifications.map(n => {
-                    const canOpen = !!n.target_cid && !!onOpen;
+                    const open    = opener(n);
+                    const canOpen = !!open;
                     return (
                     <div key={n.log_id} className="drawer-item drawer-item--spread">
                         <div
@@ -45,8 +60,8 @@ export default function NotificationsCard({ notifications, onAck, onAckAll, onOp
                             role={canOpen ? 'button' : undefined}
                             tabIndex={canOpen ? 0 : undefined}
                             title={canOpen ? t('home.notification_open') : undefined}
-                            onClick={canOpen ? () => onOpen(n.target_cid) : undefined}
-                            onKeyDown={canOpen ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(n.target_cid); } } : undefined}
+                            onClick={open ?? undefined}
+                            onKeyDown={canOpen ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } } : undefined}
                         >
                             <span className="font-md">
                                 {n.event_type === EVENT_TYPE.SYSTEM && (

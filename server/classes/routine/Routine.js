@@ -962,7 +962,7 @@ export class Routine {
         const message = `"${name}" looks stuck — on ${step} for ` +
                         `${formatDurationWords(on_step_ms / 1000)}. Open the routine to stop it.`;
         log(this.app, 'WARN', 'Routine', message);
-        await this.app.Notification?.fireSystem('run.stuck', { message });
+        await this.app.Notification?.fireSystem('run.stuck', { message, target_cid: Run_.routine_cid });
     }
 
     /** How long a step declares it will take, beyond which the floor starts. */
