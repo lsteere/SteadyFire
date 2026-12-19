@@ -56,6 +56,17 @@ export function isAdapterDirty(selected, applied) {
 }
 
 /**
+ * Has the choice been CHANGED — the card's "Restart required" badge?
+ *
+ * ⚠ Not isAdapterDirty: before anything is applied the page preselects a radio
+ * so that Apply can be pressed, and a new server then said a restart was owed
+ * for a choice nobody had made.
+ */
+export function isAdapterChanged(selected, applied) {
+    return applied !== null && isAdapterDirty(selected, applied);
+}
+
+/**
  * Should this row be marked as the one currently in force?
  *
  * Only ever true once something has actually been applied — an unapplied card

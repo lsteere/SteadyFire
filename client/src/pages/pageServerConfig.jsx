@@ -30,7 +30,7 @@ import ModalConfirm            from '../parts/modalConfirm.jsx';
 import Gate                    from '../parts/gate.jsx';
 import PasswordInput           from '../parts/inputPassword.jsx';
 import { DeleteIcon, CancelIcon } from '../utils/Icons.jsx';
-import { appliedAdapter, isAdapterDirty, isAdapterActive } from '../parts/bluetoothAdapter.js';
+import { appliedAdapter, isAdapterDirty, isAdapterChanged, isAdapterActive } from '../parts/bluetoothAdapter.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useConfigSave }   from '../hooks/useConfigSave.jsx';
 import { patchRestarts }   from '../../../shared/ConfigRestart.js';
@@ -1173,7 +1173,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
 
                 {/* ── Bluetooth (host BLE radio) ──────────────────────────── */}
                 <CollapseCard
-                    title={<>Bluetooth {btDirty && <RestartBadge />}</>}
+                    title={<>Bluetooth {isAdapterChanged(btAdapter, btApplied) && <RestartBadge />}</>}
                     persistKey="serverconfig.bluetooth"
                     focus={focusTokenFor('bluetooth')}
                 >
