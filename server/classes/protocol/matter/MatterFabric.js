@@ -205,12 +205,20 @@ export class MatterFabric {
      * The registry's certificates and vendor names, seeded with the copy that ships
      * in the package so neither waits on the internet. Once per environment: they
      * outlive a close and reopen.
+     *
+     * ★ NEVER FROM GITHUB. The library also reads the Matter project's test
+     * certificates from GitHub's API, one file at a time: 19 lookups at every
+     * start and every day, of the 60 an hour GitHub allows an internet
+     * connection. Three restarts used them up, and checking for a new version of
+     * this server was refused (prd, 2026-12-19). The copy in the package has
+     * them all but two, which the library cannot read and drops.
      */
     _startDclServices(Env) {
         const { DclCertificateService, DclVendorInfoService, Dcl_Data } = this._Lib;
         if (!Env.maybeGet(DclCertificateService)) {
             new DclCertificateService(Env.root, {
-                fetchTestCertificates: true,
+                fetchTestCertificates:   true,
+                fetchGithubCertificates: false,
                 seed: {
                     paaRoots:  Dcl_Data.paaRoots({ includeTest: true }),
                     cdSigners: Dcl_Data.cdSigners({ includeTest: true }),
@@ -506,7 +514,7 @@ export class MatterFabric {
             controller:    { ...Admin_, ble: true },
             commissioning: { enabled: false },              // a controller is never itself commissionable
             subscriptions: { persistenceEnabled: false },
-            dcl:           { fetchTestCertificates: true },
+            dcl:           { fetchTestCertificates: true, fetchGithubCertificates: false },
         });
 
         // The id is the one this store already holds it under.
