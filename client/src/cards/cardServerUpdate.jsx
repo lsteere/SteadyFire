@@ -41,7 +41,8 @@ import { pageAllowed }    from '../utils/pageAccess.js';
 import { copyText }       from '../utils/clipboard.js';
 import { SERVER_UPDATE_STEPS, serverUpdateStep } from '../utils/jobText.js';
 
-// While a run is going, or while something is holding Update now back.
+// While a run is going, while something is holding Update now back, or before
+// the server has heard from GitHub.
 const _POLL_MS = 5000;
 
 // What can hold Update now back, each with words of its own; any other (a
@@ -111,11 +112,14 @@ export default function ServerUpdateCard({ open, send, focus }) {
     useEffect(() => { if (open && allowed) loadStatus(); }, [open, allowed, loadStatus]);
 
     const blocked = !!status?.blocked && !running;
+    // The server asks GitHub a minute after it starts: a card opened before
+    // then picks the answer up when it comes.
+    const awaitingCheck = !!status?.check_enabled && !status.latest;
     useEffect(() => {
-        if (!open || !allowed || !(running || blocked)) return;
+        if (!open || !allowed || !(running || blocked || awaitingCheck)) return;
         const id = setInterval(loadStatus, _POLL_MS);
         return () => clearInterval(id);
-    }, [open, allowed, running, blocked, loadStatus]);
+    }, [open, allowed, running, blocked, awaitingCheck, loadStatus]);
 
     // A newer run's log is not the one on screen.
     const lastId = status?.last?.id ?? null;
@@ -162,11 +166,14 @@ export default function ServerUpdateCard({ open, send, focus }) {
         ? t(`serverupdate.blocked_${status.blocked.code}`)
         : status.blocked.message);
 
+    // "Up to date" only once GitHub has answered; the version alone until then.
+    const versionLine = version && t(status.check_enabled && latest ? 'serverupdate.up_to_date' : 'serverupdate.version', { version });
+
     const summary = status && (running
         ? t('serverupdate.running', { version: bare(status.to_version) ?? latest ?? '?' })
         : newer
             ? t('serverupdate.available', { version: latest })
-            : version && t('serverupdate.version', { version }));
+            : versionLine);
 
     return (
         <Gate run={COMMANDS.SYSTEM_SERVER_UPDATE_STATUS}>
@@ -212,13 +219,9 @@ export default function ServerUpdateCard({ open, send, focus }) {
                                 </a>
                             </>
                         ) : (
-                            <span className="font-md">
-                                {status.check_enabled && status.latest
-                                    ? t('serverupdate.up_to_date', { version })
-                                    : t('serverupdate.version', { version })}
-                            </span>
+                            <span className="font-md">{versionLine}</span>
                         )}
-                        {status.check_enabled && !status.latest && (
+                        {awaitingCheck && (
                             <span className="font-md dim">{t('serverupdate.not_checked')}</span>
                         )}
                         {!status.check_enabled && (

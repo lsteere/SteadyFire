@@ -2506,7 +2506,7 @@
   "serverupdate.available": "Version {version} is available",
   "serverupdate.runs": "This server runs version {version}.",
   "serverupdate.whats_new": "What's new",
-  "serverupdate.not_checked": "Whether a newer version is out is not known yet; the server asks GitHub once a day.",
+  "serverupdate.not_checked": "Whether a newer version is out is not known yet. The server asks GitHub a minute after it starts, then once a day. If it gets no answer, it asks again in an hour.",
   "serverupdate.check_off": "Checking for new versions is off, so this server does not hear of newer ones. It is switched on in Advanced Features.",
   "serverupdate.now": "Update now",
   "serverupdate.try_again": "Try again",
