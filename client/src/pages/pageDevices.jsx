@@ -31,6 +31,8 @@ import BarTabs from '../parts/barTabs.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import { useFeature } from '../hooks/useFeature.js';
 import { NewGroupSheet, NewKitSheet } from '../parts/sheetNewContainer.jsx';
+import { ProtocolLinks } from '../cards/cardGettingStarted.jsx';
+import { protocolsToSetUp } from '../hooks/useGettingStarted.js';
 // Reuse the event-card tab styling (Devices ⇄ Groups toggle).
 
 function deviceTypeName(device) {
@@ -456,7 +458,7 @@ function DeviceTab({
     </>);
 }
 
-export default function DevicesPage({ open, onClose, devices, connected, onControl, onProperties, send, locations, favorites, onToggleFavorite, onAddDevice, onOpenContainer, showToast, discovered, onAddDiscovered, onDismissDiscovered }) {
+export default function DevicesPage({ open, onClose, devices, connected, onControl, onProperties, send, locations, favorites, onToggleFavorite, onAddDevice, onOpenSubsystem, onOpenContainer, showToast, discovered, onAddDiscovered, onDismissDiscovered }) {
     if (!open) return null;
     const { settings, updateSetting, user } = useUser();
     const { t } = useT();
@@ -519,7 +521,16 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
                 <main className="card-grid">
                     <div className="empty-state">
                         {connected
-                            ? <><h2>{t('devices.empty_title')}</h2>{onAddDevice && <p>{t('devices.empty_hint')}</p>}</>
+                            ? (<>
+                                <h2>{t('devices.empty_title')}</h2>
+                                {onAddDevice && <p>{t('devices.empty_hint')}</p>}
+                                {/* Nothing that is on adds devices: say what
+                                    would, or the page is a dead end. */}
+                                {protocolsToSetUp(settings, user).length > 0 && (<>
+                                    <p>{t('gettingstarted.devices_body')}</p>
+                                    <div className="row gap-md wrap center-x mt-lg"><ProtocolLinks onOpenSubsystem={onOpenSubsystem} /></div>
+                                </>)}
+                            </>)
                             : <h2>{t('devices.not_connected')}</h2>
                         }
                     </div>

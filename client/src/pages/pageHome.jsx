@@ -49,6 +49,8 @@ import { useConnection } from '../context/ConnectionContext.js';
 import { NeedsServer } from '../parts/bannerConnection.jsx';
 import ActiveTimerCard, { buildReminders } from '../cards/cardActiveTimers.jsx';
 import DiscoverySection from '../cards/cardDiscovery.jsx';
+import GettingStartedSection from '../cards/cardGettingStarted.jsx';
+import { useGettingStarted } from '../hooks/useGettingStarted.js';
 import PairingSection from '../cards/cardPairing.jsx';
 import InProgressSection from '../cards/cardInProgress.jsx';
 import { useRoutineRun } from '../parts/routineValue.jsx';
@@ -149,6 +151,7 @@ export default function HomePage({
     onOpenSubsystem,
     onOpenDates,
     onOpenNote,
+    onAddDevice,
     user,
     discovered,
     onAddDiscovered,
@@ -310,6 +313,7 @@ export default function HomePage({
             .sort((a, b) => (favOrder.get(a.entry_id) ?? 999) - (favOrder.get(b.entry_id) ?? 999)),
         [organizer.visible, favorites, favOrder]
     );
+    const guide = useGettingStarted({ active, connected, devices, routines, watches, canAddDevice: !!onAddDevice, send });
     const showHighPriority = !!settings?.home_high_priority && organizer.highPriority.length > 0;
     // Coming Up (design/Dates_Design.md D5): only while something is in it.
     // Now is the SERVER's now (D13); the card redraws at the next moment a line
@@ -714,6 +718,11 @@ export default function HomePage({
         </Gate>
     );
 
+    const gettingStarted = (
+        <GettingStartedSection guide={guide} subsystems={subsystems}
+            onAddDevice={onAddDevice} onOpenSubsystem={onOpenSubsystem} />
+    );
+
     // ── Home severity rollup ──────────────────────────────────────────────────
     // The whole house as one number: MAX over every device, every watch and
     // routine, and every subsystem. This is what the numeric scale bought — no
@@ -754,10 +763,15 @@ export default function HomePage({
                 {healthStrip}
                 {remoteBanner}
                 <NotificationsCard notifications={notifications} onAck={ackNotification} onAckAll={ackAllNotifications} onOpen={onNavigateToCid} />
-                <div className="empty-state">
-                    <h2>{t('home.no_favourites')}</h2>
-                    <p>{t('home.fav_hint_1')}<FavoriteIcon />{t('home.fav_hint_2')}</p>
-                </div>
+                {gettingStarted}
+                {/* Below the guide only once there is something to favorite:
+                    "tap the heart on any device" is no help before the first. */}
+                {(guide.canFavorite || guide.cards.length === 0) && (
+                    <div className="empty-state">
+                        <h2>{t('home.no_favourites')}</h2>
+                        <p>{t('home.fav_hint_1')}<FavoriteIcon />{t('home.fav_hint_2')}</p>
+                    </div>
+                )}
             </main>
         );
     }
@@ -1069,6 +1083,10 @@ export default function HomePage({
                 onAdd={onAddDiscovered}
                 onDismiss={onDismissDiscovered}
             />
+
+            {/* ── Getting Started ── below what is waiting for an answer, above
+                what the person has put on Home themselves. */}
+            {gettingStarted}
 
             {/* ── Favourited Routines ──
                 Tiles, not cards. They were full routine cards run by DOUBLE-TAP

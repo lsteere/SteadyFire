@@ -67,6 +67,17 @@ function defaultSettings() {
     };
 }
 
+// What a NEW account starts with: the defaults, and Getting Started on Home
+// (client cardGettingStarted.jsx). `getting_started` is the list of cards this
+// person has dismissed, or null once they hid the guide.
+//
+// ⚠ Not in defaultSettings(), which parse() also fills in for every account
+// that lacks a key: there it would open the guide for people who have used the
+// server for years. Absent means never offered.
+function newAccountSettings() {
+    return { ...defaultSettings(), getting_started: [] };
+}
+
 export class UserService {
     constructor(app) {
         this.app = app;
@@ -120,7 +131,7 @@ export class UserService {
 
         // Create new user with server-generated UUID, email, and full defaults
         const new_id   = buildCid(ENTITY.USER);
-        const settings = defaultSettings();
+        const settings = newAccountSettings();
         await this.app.Database.run(
             `INSERT INTO user_account (user_id, email, settings, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?)`,
             [new_id, normalized, JSON.stringify(settings), now, now]
@@ -261,7 +272,7 @@ export class UserService {
         if (existing) throw new Error(`A user with email ${normalized} already exists`);
 
         const new_id   = buildCid(ENTITY.USER);
-        const settings = defaultSettings();
+        const settings = newAccountSettings();
         const now      = new Date().toISOString();
         await this.app.Database.run(
             `INSERT INTO user_account

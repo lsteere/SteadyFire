@@ -371,6 +371,18 @@ export function siteSettings(app) {
         // The version running, so a page built for another one reloads
         // (client/src/utils/chunkRecovery.js reloadIfServerUpdated).
         server_version:       app.version,
+        // What a new install still has to be told, for Getting Started on Home
+        // and the empty Devices page (client cardGettingStarted.jsx): every
+        // protocol a settings page can switch on, and whether the server knows
+        // where it is. `section` is the config section, which is also the key
+        // the client opens its settings page by.
+        protocols:            (app.SwitchableAdapters ?? []).map(Class => ({
+            protocol:        Class.PROTOCOL,
+            section:         Class.CONFIG_SECTION,
+            on:              Class.isSwitchedOn(config),
+            pairs_with_code: !!app.adapterFor?.(Class.PROTOCOL)?.can_pair_with_code,
+        })),
+        home_location_set:    config?.location?.latitude != null && config?.location?.longitude != null,
     };
 }
 
@@ -933,8 +945,9 @@ export class Config {
         // connected — otherwise it lands on each phone only at its next
         // reconnect. The timezone needs no broadcast here: changing it restarts.
         // `routines` carries the Repeat limits every editor checks against;
-        // `server_name` is the name every header shows.
-        const siteKeys = ['swipe_cancel_seconds', 'swipe_hold_ms', 'toggle_hold_ms', 'features', 'routines', 'organizer', 'server_name']
+        // `server_name` is the name every header shows. `location` is whether a
+        // home location is set at all (home_location_set).
+        const siteKeys = ['swipe_cancel_seconds', 'swipe_hold_ms', 'toggle_hold_ms', 'features', 'routines', 'organizer', 'server_name', 'location']
             .filter(k => Object.prototype.hasOwnProperty.call(patch, k));
         if (siteKeys.length > 0) {
             this.App.broadcastEvent(EVENTS.SITE_SETTINGS_CHANGED, siteSettings(this.App));

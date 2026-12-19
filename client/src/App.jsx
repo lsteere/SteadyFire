@@ -1679,6 +1679,7 @@ export default function App() {
                         onOpenSubsystem={openSubsystem}
                         onOpenDates={(open_date = null) => pushPage({ page: 'organizer', view: 'dates', ...(open_date ? { once: { open_date } } : {}) })}
                         onOpenNote={openNote}
+                        onAddDevice={addDevice}
                         user={user}
                         discovered={discovered}
                         onAddDiscovered={addDiscovered}
@@ -1706,6 +1707,7 @@ export default function App() {
                         favorites={favorites}
                         onToggleFavorite={toggleFavorite}
                         onAddDevice={addDevice}
+                        onOpenSubsystem={openSubsystem}
                         // A just-made group opens with its member picker up:
                         // members are an empty group's first job.
                         onOpenContainer={(device_cid, { pickMembers = false } = {}) => pushPage({
