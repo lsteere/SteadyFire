@@ -1761,7 +1761,8 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                     scheduler, but coordinates answer "when is sunset here" while
                     special dates answer "what does this household observe" —
                     which is not a question a latitude can answer. */}
-                <CollapseCard title={t('serverconfig.scheduling')} persistKey="serverconfig.scheduling">
+                <CollapseCard title={t('serverconfig.scheduling')} persistKey="serverconfig.scheduling"
+                    focus={focusTokenFor('scheduling')}>
 
                     <div className="drawer-item font-md dim">
                         {t('serverconfig.scheduling_hint')}

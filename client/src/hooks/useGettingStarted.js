@@ -84,6 +84,10 @@ export function useGettingStarted({ active, connected, devices, routines, watche
         ['share',     !hasDevice && canAddDevice && !!onboarding],
         ['add',       !hasDevice && canAddDevice && (onboarding ?? []).some(N => N.ready)],
         ['organizer', organizer.create && !hasNote],
+        // Holidays show on Coming Up and the Organizer, and a schedule can skip
+        // them, so either the Organizer or a device makes them worth choosing.
+        ['holidays',  (organizer.create || hasDevice) && settings.holidays_on === false
+                      && pageAllowed(user, { page: 'server_config' })],
         ['location',  hasDevice && !settings.home_location_set && pageAllowed(user, { page: 'server_config' })],
         ['routines',  hasDevice && !(hasRoutine && hasWatch)
                       && canRun(user, COMMANDS.ROUTINE_CREATE) && canRun(user, COMMANDS.WATCH_CREATE)],

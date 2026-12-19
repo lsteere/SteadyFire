@@ -19,6 +19,7 @@
 import { useUser }        from '../context/UserContext.js';
 import { useNav }         from '../context/NavContext.js';
 import { useT }           from '../context/I18nContext.jsx';
+import { useFeature }     from '../hooks/useFeature.js';
 import SectionHeader      from '../parts/sectionHeader.jsx';
 import { protocolsToSetUp }  from '../hooks/useGettingStarted.js';
 
@@ -45,6 +46,7 @@ export function ProtocolLinks({ onOpenSubsystem }) {
 export default function GettingStartedSection({ guide, subsystems, onboarding, onAddDevice, onOpenSubsystem }) {
     const { t } = useT();
     const nav = useNav() ?? {};
+    const organizerOn = useFeature('organizer');
     if (guide.cards.length === 0) return null;
 
     const network    = kind => (onboarding ?? []).find(N => N.kind === kind);
@@ -58,6 +60,7 @@ export default function GettingStartedSection({ guide, subsystems, onboarding, o
         mesh:      <LinkButton onClick={() => onOpenSubsystem(network('mesh').subsystem)}>{t('matter.thread_section')}</LinkButton>,
         add:       <LinkButton onClick={onAddDevice}>{t('devices.add_device')}</LinkButton>,
         share:     <LinkButton onClick={onAddDevice}>{t('devices.add_device')}</LinkButton>,
+        holidays:  <LinkButton onClick={() => nav.onServerConfigSection('scheduling')}>{t('specialdates.holidays_heading')}</LinkButton>,
         location:  <LinkButton onClick={() => nav.onServerConfigSection('location')}>{t('serverconfig.home_location')}</LinkButton>,
         routines: (
             <>
@@ -91,7 +94,12 @@ export default function GettingStartedSection({ guide, subsystems, onboarding, o
                         </button>
                     </SectionHeader>
                     <div className="drawer-item drawer-item--stack">
-                        <span className="font-md">{t(`gettingstarted.${key}_body`, { technology })}</span>
+                        <span className="font-md">
+                            {/* With the Organizer off, holidays show nowhere on it. */}
+                            {key === 'holidays' && !organizerOn
+                                ? t('gettingstarted.holidays_body_schedules')
+                                : t(`gettingstarted.${key}_body`, { technology })}
+                        </span>
                         {key === 'invite' && needsEmail && (
                             <span className="font-md">{t('gettingstarted.invite_needs_email')}</span>
                         )}
