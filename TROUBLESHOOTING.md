@@ -252,7 +252,58 @@ stamps its own lines, so without it every line carries the time twice.
 
 ### Rolling back an update
 
+An update started with **Update now** on the **System Maintenance** page goes back by itself when the new version does not work. These steps are for an update run from a terminal, or for a problem that shows up later.
+
+Going back puts the server as it was just before the update. Anything changed in the app since (new routines, settings, devices) is lost.
+
 A server cannot go back past v0.7.0-alpha, the release that moved Matter into the server: the release after it removes the old Matter server and its settings.
+
+An update started from the app keeps a copy of the server's files. See whether there is one, which version it is from, and when it was made:
+
+```bash
+sudo cat /opt/steadyfire/update-snapshot/VERSION
+sudo stat -c 'Copied %y' /opt/steadyfire/update-snapshot/COMPLETE
+ls /opt/steadyfire/releases/
+```
+
+If it was made by the update you want to undo, and its version is in the list of releases, follow [Going back with the server's own copy](#going-back-with-the-servers-own-copy). If there is no copy, or it is from an earlier update, follow [Going back with a database backup](#going-back-with-a-database-backup).
+
+#### Going back with the server's own copy
+
+Stop the server and point `current` back at the version the copy is from:
+
+```bash
+sudo systemctl stop steadyfire-server
+sudo ln -sfn /opt/steadyfire/releases/<version> /opt/steadyfire/current
+```
+
+Put its files back. Paste this as one piece; it ends by saying where it put the files the newer version was using:
+
+```bash
+sudo -u "$(stat -c %U /opt/steadyfire/data)" bash -c '
+umask 077
+cd /opt/steadyfire || exit 1
+aside=after-update-$(date +%Y%m%d-%H%M%S)
+mkdir -p "$aside/data" || exit 1
+for f in data/auto.db data/auto.db-wal data/auto.db-shm config.json .env matter_data remote_access; do
+    [ ! -e "$f" ] || mv "$f" "$aside/$f" || exit 1
+    [ ! -e "update-snapshot/$f" ] || cp -a "update-snapshot/$f" "$f" || exit 1
+done
+echo "The files are back. The newer ones are in /opt/steadyfire/$aside"'
+```
+
+If it stops with an error instead, fix what it names (a full disk, say) and paste it again before going on.
+
+Let the older version set up the machine its own way, then start it. If the update changed Node.js, this downloads the older one again:
+
+```bash
+sudo bash -c '. /opt/steadyfire/current/deploy/_lib.sh; PREFIX=/opt/steadyfire; converge_host /opt/steadyfire/current'
+sudo systemctl start steadyfire-server
+```
+
+When you no longer need the newer version's files, delete the `after-update-` folder. It holds the server's passwords and keys.
+
+#### Going back with a database backup
 
 Stop the server, list the versions still on disk, and point `current` back at the previous release:
 
@@ -262,12 +313,12 @@ ls /opt/steadyfire/releases/
 sudo ln -sfn /opt/steadyfire/releases/<previous-version> /opt/steadyfire/current
 ```
 
-If the update changed the database schema, you must also restore the backup taken just before it — an older server refuses to start against a newer database. The backup is named for the schema version it was taken *before* migrating to, e.g. `auto.db.bak-v3004-<timestamp>`; use the newest one. If there is no backup from the update's date, the update did not touch the database and you can skip this step.
+If the update changed the database schema, you must also restore the backup taken just before it — an older server refuses to start against a newer database. The backup is named for the schema version it was taken *before* migrating to, e.g. `auto.db.bak-v3004-<timestamp>`. Use the newest one. If several with the same version number were taken within minutes of each other, the update failed part-way and was tried again: use the **earliest** of those. If there is no backup from the update's date, the update did not touch the database and you can skip this step.
 
 The `rm` line deletes the database's stale side files, which would corrupt the restore.
 
 ```bash
-ls -l /opt/steadyfire/data/auto.db.bak-*
+sudo ls -l /opt/steadyfire/data/
 sudo rm -f /opt/steadyfire/data/auto.db-wal /opt/steadyfire/data/auto.db-shm
 sudo cp /opt/steadyfire/data/auto.db.bak-v<NNNN>-<timestamp> /opt/steadyfire/data/auto.db
 ```
@@ -277,8 +328,6 @@ Then start it again:
 ```bash
 sudo systemctl start steadyfire-server
 ```
-
-Anything changed in the app after the update (new routines, settings, devices) is lost when you restore the backup.
 
 ### Reboot or Shut Down says it is not permitted
 

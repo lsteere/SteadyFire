@@ -13,9 +13,8 @@
 # flips the 'current' symlink, and restarts the service. The database is
 # backed up and migrated automatically by the server on startup (Migrator).
 #
-# Rollback: point 'current' back at the previous release dir and restore the
-# matching auto.db.bak-* from <prefix>/data, then restart. Old releases are
-# kept (last 3) for exactly this purpose.
+# Rollback: the steps are in TROUBLESHOOTING.md, "Rolling back an update", here
+# in this release. The last 3 releases are kept for it.
 #
 # Options:
 #   --prefix DIR      install root (default: derived from this script's path,

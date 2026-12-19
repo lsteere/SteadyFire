@@ -457,6 +457,10 @@ take_snapshot() {
         fi
     done < <(snapshot_set)
     printf '%s\n' "${present[@]}" | as_owner tee "$SNAP/MANIFEST" >/dev/null || return 1
+    # For a person going back by hand (TROUBLESHOOTING.md): the version these
+    # files are from. status.json cannot say: it is about the last run, and this
+    # copy outlives a later run that stopped before making its own.
+    printf '%s\n' "$FROM_VERSION" | as_owner tee "$SNAP/VERSION" >/dev/null || return 1
     as_owner sync || return 1
     as_owner touch "$SNAP/COMPLETE" && as_owner sync
 }
