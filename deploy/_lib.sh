@@ -1259,104 +1259,69 @@ _install_node() {
 }
 
 # ----------------------------------------------------------------------------
-# GitHub access. Set GITHUB_TOKEN for private repos (e.g. pre-publication
-# testing): GITHUB_TOKEN=$(gh auth token) or a PAT with repo read access.
-# Public repos need no token. Assets are fetched through the API asset URL
-# with Accept: octet-stream — that works both authenticated and anonymous.
+# GitHub access, for a public repo.
+#
+# ★★ THE WEBSITE'S ADDRESSES, NEVER api.github.com. The API allows 60 anonymous
+# lookups an hour per internet connection, shared with everything else on it, and
+# then refuses: an update could not even ask what the latest version was (prd,
+# 2026-12-19). The website counts none of these. releases/latest there redirects
+# to the newest release's page, whose address ends in its tag, and where a
+# release's files are follows from the tag (make-release.sh names them).
 # ----------------------------------------------------------------------------
 
-# github_latest_release — set TAG, URL and DIGEST ("<tag>", "<asset-api-url>",
-# "sha256:<hex>" or "") for the newest release, or stop the script.
+# github_latest_release — set TAG and URL (the tarball's address) for the newest
+# release, or stop the script. The reason goes in fail()'s own message, which is
+# all the app's Server Update card shows.
 #
 # ⚠ It sets globals rather than printing, and the difference is the bug it
 # fixes. Callers used to read its output with `read TAG URL <<< "$(...)"`, and a
 # failure inside that substitution does not trip `set -e`: TAG came back empty,
 # an empty version sorts below every real one, and update.sh reported "Already
-# up to date" whenever the lookup failed — offline, rate-limited, or a release
-# with no tarball under this SLUG — while the app said an update was waiting.
+# up to date" whenever the lookup failed.
 github_latest_release() {
-    _github_release "releases/latest" "the latest release"
+    local out
+    out=$(fetch -sSIL -o /dev/null -w '%{http_code} %{url_effective}' "https://github.com/$REPO/releases/latest") \
+        || fail "Could not look up the latest release of $REPO: GitHub could not be reached. Check the internet connection and try again."
+    [ "${out%% *}" = 200 ] \
+        || fail "Could not look up the latest release of $REPO: GitHub answered ${out%% *}. Try again later."
+    [[ $out == */releases/tag/* ]] || fail "$REPO has no release to install."
+    github_release_by_tag "${out##*/releases/tag/}"
 }
 
 # github_release_by_tag <tag> — the same, for one named release: the stepping
 # stone a database too old for this release has to pass through first
 # (deploy/SteppingStone.js).
 github_release_by_tag() {
-    _github_release "releases/tags/$1" "release $1"
+    [[ $1 =~ ^v[0-9][0-9A-Za-z.+-]*$ ]] || fail "\"$1\" is not the name of a release."
+    TAG=$1
+    URL="https://github.com/$REPO/releases/download/$TAG/$SLUG-${TAG#v}.tar.gz"
 }
 
-# The reply is read with its headers and without -f, because a refusal says why:
-# GitHub allows 60 anonymous lookups an hour per internet connection, shared with
-# everything else on it, and names the time the count starts again. The reason
-# goes in fail()'s own message, which is all the app's Server Update card shows.
-_github_release() {
-    local out
-    out=$(fetch -sSL -i ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} \
-        -H "Accept: application/vnd.github+json" \
-        "https://api.github.com/repos/${REPO}/$1" | node -e '
-        let raw = "";
-        process.stdin.setEncoding("utf8");
-        process.stdin.on("data", d => raw += d);
-        process.stdin.on("end", () => {
-            const refuse = (why) => { if (why) console.log(why); process.exitCode = 1; };
-            // One header block per redirect or proxy; the last one is the answer.
-            let head = "", end;
-            while (raw.startsWith("HTTP/") && (end = raw.indexOf("\r\n\r\n")) !== -1) {
-                head = raw.slice(0, end);
-                raw  = raw.slice(end + 4);
-            }
-            const header = (name) => head.split("\r\n").find(l => l.toLowerCase().startsWith(name + ":"))
-                ?.slice(name.length + 1).trim();
-            const status = Number(head.split(" ")[1]);
-            let rel = null;
-            try { rel = JSON.parse(raw); } catch { /* said below */ }
-
-            if (status === 403 || status === 429) {
-                const until = header("x-ratelimit-remaining") === "0" ? Number(header("x-ratelimit-reset"))
-                            : header("retry-after")                   ? Date.now() / 1000 + Number(header("retry-after"))
-                            : NaN;
-                if (until > 0) {
-                    // Rounded up to the minute, with its zone: the machine may
-                    // keep another than the app does.
-                    const at = new Date(Math.ceil(until / 60) * 60000).toLocaleTimeString("en-US",
-                        { hour: "numeric", minute: "2-digit", timeZoneName: "short" }).replace(/\u202f/g, " ");
-                    return refuse("GitHub is refusing lookups from this internet connection for now. It allows "
-                        + (header("x-ratelimit-limit") || "a limited number") + " an hour, counting every device on the connection. Try again after " + at + ".");
-                }
-            }
-            if (status && status !== 200) return refuse("GitHub answered " + status + (rel?.message ? ": " + rel.message : "."));
-            if (!rel) return refuse();
-            const slug  = process.argv[1];
-            const asset = (rel.assets || []).find(a => a.name.startsWith(slug + "-") && a.name.endsWith(".tar.gz"));
-            if (!asset) return refuse("Release " + rel.tag_name + " has no " + slug + "-*.tar.gz to install.");
-            console.log(rel.tag_name + " " + asset.url + " " + (asset.digest || "-"));
-        });
-    ' "$SLUG") || fail "Could not look up $2 of $REPO. ${out:-GitHub gave no usable answer. Check the internet connection and try again.}"
-    read -r TAG URL DIGEST <<< "$out"
-    [ "$DIGEST" != "-" ] || DIGEST=""
-    [ -n "$TAG" ] && [ -n "$URL" ] || fail "$2 of $REPO has no $SLUG-*.tar.gz to install."
-}
-
-# check_release_digest <file> — the download is the asset GitHub published: its
-# sha256 against the DIGEST github_latest_release read. GitHub has computed one
-# for every asset uploaded since June 2025; a release without one is checked by
-# HTTPS alone, and says so.
+# check_release_digest <file> — the download is the one published: its sha256
+# against the .sha256 file beside it. Releases before 0.16.2 have none; those are
+# checked by HTTPS alone, and it says so. Any other answer stops, a later release
+# without one included.
 check_release_digest() {
-    local want got
-    [ -n "${DIGEST:-}" ] || { say "GitHub reports no checksum for this release; relying on HTTPS alone."; return 0; }
-    case "$DIGEST" in
-        sha256:*) want=${DIGEST#sha256:} ;;
-        *) say "GitHub reports a checksum this cannot check ($DIGEST); relying on HTTPS alone."; return 0 ;;
-    esac
+    local out want got first=0.16.2
     command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is missing, so the download cannot be checked."
+    out=$(fetch -sSL -w '\n%{http_code}' "$URL.sha256") \
+        || fail "Could not read the checksum of $TAG from GitHub, so it was not installed. Check the internet connection and try again."
+    case "${out##*$'\n'}" in
+        200) ;;
+        404) [ "$(printf '%s\n%s\n' "$first" "${TAG#v}" | sort -V | head -n1)" != "$first" ] \
+                 || fail "Release $TAG was published without its checksum, so it was not installed. Try again later."
+             say "Release $TAG is from before checksums were published; relying on HTTPS alone."
+             return 0 ;;
+        *)   fail "Could not read the checksum of $TAG: GitHub answered ${out##*$'\n'}. It was not installed. Try again later." ;;
+    esac
+    want=${out%% *}
     got=$(sha256sum "$1" | awk '{print $1}')
-    [ "$got" = "$want" ] || fail "The download does not match the checksum GitHub published for it — not installed."
+    [ "$got" = "$want" ] || fail "The download does not match the checksum published with $TAG — not installed."
 }
 
-# download_release_asset <asset-api-url> <dest-file>
+# download_release_asset <address> <dest-file>
 download_release_asset() {
-    fetch -fL ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} \
-        -H "Accept: application/octet-stream" -o "$2" "$1"
+    fetch -fL -o "$2" "$1"
 }
 
 # ----------------------------------------------------------------------------

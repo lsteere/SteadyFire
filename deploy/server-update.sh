@@ -52,7 +52,6 @@
 #   STEADYFIRE_UPDATE_FAULT=<phase>:reboot
 #                                     reboot as it enters <phase>, nothing more
 #                                     written to disk (sysrq b): the power cut
-#   GITHUB_TOKEN                      as for update.sh
 #
 # In STATE_DIR (/var/lib/<slug>/update), all root's:
 #   state.env         the run's record, sourced by this script (0600)
@@ -833,7 +832,7 @@ check_run() {
     STEP_CODE=github_unreachable
     if [ -n "${STEADYFIRE_UPDATE_TARBALL:-}" ]; then
         say "TEST: installing $STEADYFIRE_UPDATE_TARBALL instead of GitHub's latest."
-        TAG=""; URL=""; DIGEST=""
+        TAG=""; URL=""
     else
         github_latest_release
         TO_VERSION=${TAG#v}

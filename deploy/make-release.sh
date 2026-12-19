@@ -183,7 +183,12 @@ OUT="$OUTDIR/$SLUG-$VERSION.tar.gz"
 tar -czf "$OUT" -C "$STAGE" --owner=0 --group=0 --numeric-owner --mode=go-w .
 say "Wrote $OUT ($(du -h "$OUT" | cut -f1))"
 
-# --- Standalone install.sh (second release asset) ----------------------------
+# --- Checksum (second release asset) -----------------------------------------
+# What an update checks its download against (_lib.sh check_release_digest).
+(cd "$OUTDIR" && sha256sum "$(basename "$OUT")" > "$(basename "$OUT").sha256")
+say "Wrote $OUT.sha256"
+
+# --- Standalone install.sh (third release asset) -----------------------------
 # Users download install.sh by itself, so inline _lib.sh in place of the
 # 'source' line. bash -n guards against a broken splice.
 awk -v lib="$STAGE/deploy/_lib.sh" '
@@ -193,7 +198,7 @@ awk -v lib="$STAGE/deploy/_lib.sh" '
 bash -n "$OUTDIR/install.sh" || fail "Standalone install.sh failed syntax check."
 say "Wrote $OUTDIR/install.sh (standalone)"
 
-# --- Changelog (third asset) -------------------------------------------------
+# --- Changelog (the release's text) ------------------------------------------
 # Generated from git history of the real repo (the staged archive has no .git),
 # spanning the previous tag → the packaged ref. Review/trim before publishing.
 CHANGELOG="$OUTDIR/CHANGELOG-$VERSION.md"
@@ -206,4 +211,4 @@ say "Wrote $CHANGELOG ($(grep -c '^- ' "$CHANGELOG") changes)"
 
 say ""
 say "Review $CHANGELOG, then publish with:"
-say "  gh release create v$VERSION \"$OUT\" \"$OUTDIR/install.sh\" --title v$VERSION --notes-file \"$CHANGELOG\""
+say "  gh release create v$VERSION \"$OUT\" \"$OUT.sha256\" \"$OUTDIR/install.sh\" --title v$VERSION --notes-file \"$CHANGELOG\""
