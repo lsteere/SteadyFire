@@ -1418,15 +1418,17 @@ export class MatterAdapter extends ProtocolAdapter {
     }
 
     /**
-     * The network this server has chosen, else the one its own border router
-     * runs (a fresh install that never chose), else null.
+     * The network this server has chosen, or null.
+     *
+     * ★ ONLY A NETWORK SOMEBODY SELECTED, never our own border router's for want
+     * of one: a new device is handed the stored credentials or none. Answering
+     * with our own once had the Thread card say "Selected", and take away its
+     * Select button, on a server whose next Thread device would have no network.
      *
      * @returns {{network_id: string, network: string|null}|null}
      */
     selectedNetwork() {
-        if (this._threadSelection) return this._threadSelection;
-        const Mesh = this.app.DeviceService.getLastMesh(this.protocol);
-        return Mesh?.network_id ? { network_id: Mesh.network_id, network: Mesh.network ?? null } : null;
+        return this._threadSelection;
     }
 
     /**
@@ -1821,13 +1823,11 @@ export class MatterAdapter extends ProtocolAdapter {
         const id = Number(node_id);
         if (this._MOVING.has(id)) throw new Error('This device is already being moved');
 
-        const Selected = this.selectedNetwork();
-        const Own      = await this._ownBorderRouter();
-        const own_runs = !!Own.Network && Own.Network.network_id === Selected?.network_id;
-        const hex      = this._Settings.thread_dataset ?? (own_runs ? Own.hex : null);
-        const Target   = hex ? ThreadBorderRouter.summarizeDataset(hex) : null;
+        const hex    = this._Settings.thread_dataset;
+        const Target = hex ? ThreadBorderRouter.summarizeDataset(hex) : null;
         if (!Target) throw new Error('Choose a Thread network for this server first');
 
+        const Own = await this._ownBorderRouter();
         if (Own.Network?.network_id !== Target.network_id) {
             const Heard_ = await this._BorderRouter.browseBorderRouters();
             if (!Heard_.some(BR => BR.network_id === Target.network_id)) {
@@ -3071,9 +3071,8 @@ export class MatterAdapter extends ProtocolAdapter {
         await this._saveState({ wifi_ssid: ssid, wifi_password: password });
     }
 
-    // ★ Thread is ready on a stored dataset, not on selectedNetwork(): that also
-    // names the network our own border router runs when nobody has selected one,
-    // and a device cannot be handed a network whose key is not kept here.
+    // Read from the stored settings, which are what pairing hands a device, so
+    // it is right before the link is up.
     get onboarding_networks() {
         return [
             { kind: 'wifi', technology: 'Wi-Fi', subsystem: 'matter', ready: this.wifiCredentials().wifi_credentials_set },
