@@ -16,8 +16,8 @@
 //
 // This file owns the row: how one is made (newScheduleDoRow), identified
 // (rowKey), ordered (sortScheduleDoRows), checked (scheduleDoRowsError), signed
-// for dirty tracking (scheduleDoRowSig) and translated to and from the watch's
-// schedule sources. An editor renders the grid and calls these — it never
+// for dirty tracking (scheduleDoRowSig), edited as a copy (openScheduleDoForm,
+// applyScheduleDoForm) and translated to and from the watch's schedule sources. An editor renders the grid and calls these — it never
 // spells a row out itself.
 //
 // ⚠ `enabled` must survive every trip through this file. It is the user's park
@@ -77,17 +77,39 @@ export function sortScheduleDoRows(rows) {
     return (rows || []).slice().sort((a, b) => specMinutes(a.spec) - specMinutes(b.spec));
 }
 
-// What a set of rows is missing, as the i18n key of the message to show — the
-// caller owns the wording, this owns the rules. null = ready to save.
+// What ONE row is missing, as the i18n key of the message to show — the caller
+// owns the wording, this owns the rules. null = complete, and its ✓ may keep it.
+export function scheduleDoRowError(r) {
+    if (!specValid(r.spec))     return 'scheddo.need_time';
+    if (!(r.run?.length))       return 'scheddo.need_run';
+    // A lit chip is a day it fires, literally — none lit is no day at all.
+    if (!r.special_date?.special_date_cid && !r.days) return 'scheddo.need_days';
+    return null;
+}
+
+// The same for a set of rows. null = ready to save.
 export function scheduleDoRowsError(rows) {
     if (!rows?.length) return 'scheddo.need_row';
     for (const r of rows) {
-        if (!specValid(r.spec))     return 'scheddo.need_time';
-        if (!(r.run?.length))       return 'scheddo.need_run';
-        // A lit chip is a day it fires, literally — none lit is no day at all.
-        if (!r.special_date?.special_date_cid && !r.days) return 'scheddo.need_days';
+        const problem = scheduleDoRowError(r);
+        if (problem) return problem;
     }
     return null;
+}
+
+// ── The open time-frame ────────────────────────────────────────────────
+// { mode, row, dirty, closing } — the shape in utils/openForm.js, with `row` the
+// COPY being edited; `closing` while a cancelled one slides shut.
+
+export const openScheduleDoForm = (row = null) =>
+    ({ mode: row ? 'edit' : 'add', row: row ?? newScheduleDoRow(), dirty: false, closing: false });
+
+/** The rows as they will be once the open time-frame is kept. */
+export function applyScheduleDoForm(rows, Form_) {
+    if (!Form_) return rows;
+    return Form_.mode === 'add'
+        ? [...rows, Form_.row]
+        : rows.map(r => r._key === Form_.row._key ? Form_.row : r);
 }
 
 // ── Do rows ⇄ the watch's schedule sources ─────────────────────────────

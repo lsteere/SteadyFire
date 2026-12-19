@@ -92,7 +92,8 @@ import { houseReadings, readingCid, readingDescriptor, readingLabel, eventLabel,
 import ScheduleAllowPicker      from '../parts/pickerScheduleAllow.jsx';
 import ScheduleDoGrid from '../parts/scheduleDoGrid.jsx';
 import { scheduleDoRowsFromSources, scheduleDoRowsToSources, scheduleDoRowsError,
-         scheduleDoRowSig } from '../parts/scheduleDoRow.js';
+         scheduleDoRowSig, scheduleDoRowError, applyScheduleDoForm } from '../parts/scheduleDoRow.js';
+import { openFormChanged, openFormOnSave } from '../utils/openForm.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }            from '../context/I18nContext.jsx';
 import { useFeature, useModesOffer } from '../hooks/useFeature.js';
@@ -281,6 +282,9 @@ export default function WatchEditPage({
     );
     const [sourceForm,             setSourceForm]             = useState(null);
     const [closingSourceIndex,     setClosingSourceIndex]     = useState(null);
+    // The person changed something in the open When form. Called where they do —
+    // never by what fills the form in for them (utils/openForm.js `dirty`).
+    const touchSource = () => setSourceForm(f => f && !f.dirty ? { ...f, dirty: true } : f);
 
     const [sourceLogic, setSourceLogic] = useState(watch.source_logic ?? 'or');
     // The Each tab is the Watch: Each switch's to offer — unless this watch was
@@ -308,6 +312,7 @@ export default function WatchEditPage({
     // Do rows (one per schedule source). Seeded from the summary for the
     // pre-load view; the full-detail load effect re-seeds with per-row runs.
     const [scheduleDoRows, setScheduleDoRows] = useState(() => scheduleDoRowsFromSources(watch.sources));
+    const [scheduleDoForm, setScheduleDoForm] = useState(null);   // the time-frame open in its editor
     const [specialDates, setSpecialDates] = useState([]);   // for the Do schedule special-date picker
 
     // Run picklist scoping: when a Do schedule is authored against a device service
@@ -512,6 +517,7 @@ export default function WatchEditPage({
                     setSelectedScheduleAllows(scheduleAllows);
                     setEditSources(sortedSources);
                     setScheduleDoRows(rows);
+                    setScheduleDoForm(null);   // one opened before this holds a row these replaced
                     setSourceLogic(full.source_logic ?? 'or');
                     setSavedLogic(full.source_logic ?? 'or');
 
@@ -1412,16 +1418,21 @@ export default function WatchEditPage({
     }
 
     // ── Save ──────────────────────────────────────────────────────────────────
+    // The forms still open: one sliding shut has been cancelled already.
+    const openSourceForm = closingSourceIndex === null ? sourceForm : null;
+    const openDoForm     = scheduleDoForm?.closing ? null : scheduleDoForm;
+    const doFormReady    = !!openDoForm && scheduleDoRowError(openDoForm.row) === null;
+
     async function saveEditor() {
-        // Auto-commit a pending condition form so the user doesn't have to tap the
-        // inner ✓ first (the device page auto-opens this form for new watches).
-        // Do mode has no source form — a leftover open form is ignored.
+        // An open form answers first (utils/openForm.js), so nobody has to tap its
+        // ✓ before Save — the device page opens one for a new watch by itself.
+        const whenForm = openFormOnSave(openSourceForm, canSaveSource);
+        const timeForm = openFormOnSave(openDoForm, doFormReady);
+        if (whenForm === 'refuse') { showToast?.(t('watchedit.finish_condition')); return; }
+        if (timeForm === 'refuse') { showToast?.(t('scheddo.finish_time')); return; }
+
         let workingSources = editSources;
-        if (sourceForm && !isScheduleDo) {
-            if (!canSaveSource) {
-                setSaveError(t('watchedit.finish_condition'));
-                return;
-            }
+        if (whenForm === 'keep') {
             workingSources = applySourceForm(editSources);
             setEditSources(workingSources);
             setSourceForm(null);
@@ -1433,9 +1444,12 @@ export default function WatchEditPage({
 
         if (isScheduleDo) {
             // The grid owns what a complete row is; the page owns the wording.
-            const problem = scheduleDoRowsError(scheduleDoRows);
+            const rows    = timeForm === 'keep' ? applyScheduleDoForm(scheduleDoRows, openDoForm) : scheduleDoRows;
+            const problem = scheduleDoRowsError(rows);
             if (problem) { setSaveError(t(problem)); return; }
-            sources = scheduleDoRowsToSources(scheduleDoRows);
+            setScheduleDoRows(rows);
+            setScheduleDoForm(null);
+            sources = scheduleDoRowsToSources(rows);
         } else {
             // Condition watch — device sources, each with its own band and
             // reminders when it has them, and its own Run. Under ALL every
@@ -1525,15 +1539,11 @@ export default function WatchEditPage({
         modes: selectedModes, scheduleAllows: selectedScheduleAllows,
         scheduleDoRows,
     };
-    // An open When form counts by what its ✓ WOULD do: the watch with the form
-    // applied, against the watch as loaded. Opening a When changes nothing until
-    // something in it is changed; a form adding a When always changes it — on the
-    // device page a new watch auto-opens a seeded form that saveEditor commits,
-    // so Save must enable before the user taps the inner ✓. A form not yet
-    // complete would not be applied, so the watch as it stands is what counts.
-    const currentSig = sigOf(sourceForm && canSaveSource
-        ? { ...watchNow, sources: applySourceForm(editSources) } : watchNow);
-    const isDirty = open && loaded && currentSig !== loadedSig.current;
+    // An open form counts before its ✓ is tapped (utils/openForm.js).
+    const isDirty = open && loaded
+        && (sigOf(watchNow) !== loadedSig.current
+            || openFormChanged(openSourceForm, canSaveSource)
+            || openFormChanged(openDoForm, doFormReady));
 
     // When the guard blocks an attempted navigation it stashes how to complete it
     // here, so confirming discard performs the SAME move the user made — a plain
@@ -1639,7 +1649,7 @@ export default function WatchEditPage({
                             op={pickerNumFields[f.field_id]?.op ?? ''}
                             lo={pickerNumFields[f.field_id]?.lo ?? ''}
                             hi={pickerNumFields[f.field_id]?.hi ?? ''}
-                            onChange={c => setPickerNumFields(prev => ({ ...prev, [f.field_id]: c }))} />
+                            onChange={c => { touchSource(); setPickerNumFields(prev => ({ ...prev, [f.field_id]: c })); }} />
                     ) : (
                         <div className="field" key={f.field_id}>
                             <label className="dim">{eventFieldLabel(f, t)}</label>
@@ -1712,14 +1722,14 @@ export default function WatchEditPage({
                             <label className="font-sm dim">{t('watchedit.remind_every')}</label>
                             <input className="name-edit" type="number" min="1" step="1"
                                 placeholder={t('watchedit.remind_placeholder')}
-                                value={pickerRemindEvery} onChange={e => setPickerRemindEvery(e.target.value)} style={{ width: 180 }} />
+                                value={pickerRemindEvery} onChange={e => { touchSource(); setPickerRemindEvery(e.target.value); }} style={{ width: 180 }} />
                         </div>
                         {pickerRemindEvery && (
                             <div className="field">
                                 <label className="font-sm dim">{t('watchedit.remind_max')}</label>
                                 <input className="name-edit" type="number" min="1" step="1"
                                     placeholder={t('watchedit.unlimited')}
-                                    value={pickerRemindMax} onChange={e => setPickerRemindMax(e.target.value)} style={{ width: 180 }} />
+                                    value={pickerRemindMax} onChange={e => { touchSource(); setPickerRemindMax(e.target.value); }} style={{ width: 180 }} />
                             </div>
                         )}
                     </>
@@ -1736,7 +1746,7 @@ export default function WatchEditPage({
                         label={t('watchedit.run_label')}
                         holdable
                         dragKey="source-form-run"
-                        onChange={setPickerRun}
+                        onChange={run => { touchSource(); setPickerRun(run); }}
                         onOpenItem={onOpenItem}
                         active={active}
                         onCreateRoutine={onCreateRoutine}
@@ -1855,6 +1865,8 @@ export default function WatchEditPage({
                         <ScheduleDoGrid
                             rows={scheduleDoRows}
                             onChange={setScheduleDoRows}
+                            form={scheduleDoForm}
+                            onFormChange={setScheduleDoForm}
                             active={active}
                             specialDates={specialDates}
                             routines={gridRoutines}
@@ -2113,10 +2125,10 @@ export default function WatchEditPage({
             {/* Bottom sheets */}
             <Sheet open={deviceSheetOpen} title={t('watchedit.sheet_device')} options={pickerOptions}
                 value={sourceType === 'group' ? pickerGroupCid : pickerEpCid}
-                onSelect={v => onSourceChange(v)} onClose={() => setDeviceSheetOpen(false)} searchable />
+                onSelect={v => { touchSource(); onSourceChange(v); }} onClose={() => setDeviceSheetOpen(false)} searchable />
             <Sheet open={attrSheetOpen} title={t('watchedit.sheet_attr')}
                 options={sourceType === 'group' ? groupAttrOptions : [...attrOptions, ...eventOptions]} value={pickerAttrCid}
-                onSelect={v => { onAttrChange(v); if (sourceType === 'group') setAttrSheetOpen(false); }}
+                onSelect={v => { touchSource(); onAttrChange(v); if (sourceType === 'group') setAttrSheetOpen(false); }}
                 onClose={() => setAttrSheetOpen(false)} />
             {/* One field's alternatives. Multi-select because the values in a
                 field are an OR-set; dismissing keeps what was ticked, so there
@@ -2131,15 +2143,18 @@ export default function WatchEditPage({
                     return (F_?.values ?? []).map(v => ({ value: v, label: eventFieldValueLabel(F_, v, t) }));
                 })()}
                 multiSelect values={pickerFields[fieldSheetId] ?? []}
-                onSelect={v => setPickerFields(prev => {
-                    const cur  = prev[fieldSheetId] ?? [];
-                    const next = cur.includes(v) ? cur.filter(x => x !== v) : [...cur, v];
-                    return { ...prev, [fieldSheetId]: next };
-                })}
+                onSelect={v => {
+                    touchSource();
+                    setPickerFields(prev => {
+                        const cur  = prev[fieldSheetId] ?? [];
+                        const next = cur.includes(v) ? cur.filter(x => x !== v) : [...cur, v];
+                        return { ...prev, [fieldSheetId]: next };
+                    });
+                }}
                 onClose={() => setFieldSheetId(null)} onCancel={() => setFieldSheetId(null)} />
             <Sheet open={valueSheetOpen} title={t('watchedit.sheet_value')}
                 options={valueSheetOptions} value={pickedValueKey}
-                onSelect={v => { onValueChange(v); setValueSheetOpen(false); }}
+                onSelect={v => { touchSource(); onValueChange(v); setValueSheetOpen(false); }}
                 onClose={() => setValueSheetOpen(false)} />
             {/* "For at least": applied as the wheels turn; zero fires on entry. */}
             <Sheet open={heldSheetOpen} title={t('watchedit.held_for')}
@@ -2147,7 +2162,8 @@ export default function WatchEditPage({
                 {heldSheetOpen && (
                     <div className="col gap-sm px-md pb-md">
                         <span className="font-sm dim">{t('watchedit.held_hint')}</span>
-                        <DurationPicker value={pickerHeld} maxHours={MAX_WAIT_HOURS} onChange={setPickerHeld} />
+                        <DurationPicker value={pickerHeld} maxHours={MAX_WAIT_HOURS}
+                            onChange={seconds => { touchSource(); setPickerHeld(seconds); }} />
                     </div>
                 )}
             </Sheet>
@@ -2157,7 +2173,7 @@ export default function WatchEditPage({
                     { value: 'gte', label: bandOpText('gte') },
                 ]}
                 value={pickerBandOp}
-                onSelect={v => { setPickerBandOp(v); setBandOpSheetOpen(false); }}
+                onSelect={v => { touchSource(); setPickerBandOp(v); setBandOpSheetOpen(false); }}
                 onClose={() => setBandOpSheetOpen(false)} />
             <Sheet open={modeSheetOpen} title={t('watchedit.mode_sheet_title')}
                 options={[

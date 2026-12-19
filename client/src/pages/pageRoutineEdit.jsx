@@ -65,6 +65,7 @@ import { PARAM_MARK, isMark, marksCommand, marksTarget, routineDisplayName, ques
 import { NOTIFY_CHANNELS, usesSpeaker, needsMessage, needsAudience, playArgApplies,
          notifyProblem, normalizeAudience, soundArg, playArgsOf, isSoundArg, AUDIENCE_EVERYONE,
          AUDIENCE_ROLE_PREFIX, AUDIENCE_USER_PREFIX } from '../../../shared/Notify.js';
+import { openFormChanged, openFormOnSave } from '../utils/openForm.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { stopRun }   from '../utils/runReport.js';
 import { useT }      from '../context/I18nContext.jsx';
@@ -551,6 +552,8 @@ export default function RoutineEditPage({
     // ── Action form state ────────────────────────────────────────────────────
     const [actionForm,           setActionForm]           = useState(null);
     const [closingActionIndex,   setClosingActionIndex]   = useState(null);
+    // The form still open: one sliding shut has been cancelled already.
+    const openActionForm = closingActionIndex === null ? actionForm : null;
     const [actionTypeSheetOpen,  setActionTypeSheetOpen]  = useState(false);
     const [deviceSheetOpen,      setDeviceSheetOpen]      = useState(false);
     const [actionSheetOpen,      setActionSheetOpen]      = useState(false);
@@ -671,7 +674,9 @@ export default function RoutineEditPage({
     // ── Open / close editor ───────────────────────────────────────────────────
 
     async function saveEditor() {
-        const currentActions = actionForm ? saveActionForm() : editActions;
+        const onSave = openFormOnSave(openActionForm, actionFormReady());
+        if (onSave === 'refuse') { showToast?.(t('routineedit.finish_action')); return; }
+        const currentActions = onSave === 'keep' ? saveActionForm() : editActions;
         // Name and description go up exactly as shown. A blank field, or one
         // the Auto toggle has marked, hands the wording to the server, which derives it
         // from the actions just saved and returns what it stored — so an edited
@@ -2389,30 +2394,20 @@ export default function RoutineEditPage({
 
     // ── Render: action form ───────────────────────────────────────────────────
 
-    function renderActionForm() {
-        if (!actionForm) return null;
-        const { draft, mode } = actionForm;
-        const isNewAction = mode === 'add';
-
-        const isDirty = mode === 'add' || actionForm.dirty;
-
-        function cancelActionForm() {
-            if (mode === 'add') {
-                setActionForm(null);
-            } else {
-                setClosingActionIndex(actionForm.index);
-            }
-        }
-
-        let canSave = !!draft.action_type && isDirty;
+    // Is the open form complete — its ✓, and what the header Save asks
+    // (utils/openForm.js).
+    function actionFormReady() {
+        if (!actionForm) return false;
+        const { draft } = actionForm;
+        let ready = !!draft.action_type;
         if (draft.action_type === STEP.COMMAND || draft.action_type === STEP.WRITE_ATTRIBUTE) {
             if (draft.kind === 'attribute') {
-                canSave = !!(draft.target_cid && draft.attribute_id !== '' && draft.attr_value !== '');
+                ready = !!(draft.target_cid && draft.attribute_id !== '' && draft.attr_value !== '');
             } else {
-                canSave = !!(draft.target_cid && (draft.command || draft.ask_command));
+                ready = !!(draft.target_cid && (draft.command || draft.ask_command));
                 // Asking for the command: no arguments to wait for or demand.
-                if (canSave && argSchemaLoading && !draft.ask_command) canSave = false;
-                if (canSave && !draft.ask_command && argSchema?.args?.length > 0) {
+                if (ready && argSchemaLoading && !draft.ask_command) ready = false;
+                if (ready && !draft.ask_command && argSchema?.args?.length > 0) {
                     for (const arg of argSchema.args) {
                         // ★ ONLY AN ARGUMENT ON SCREEN MAY HOLD SAVE DOWN. A
                         // mandatory one the form does not render cannot be
@@ -2426,33 +2421,48 @@ export default function RoutineEditPage({
                         // TransitionTime = 0 for exactly these commands.
                         if (!arg.is_optional && isArgShown(arg, argValues)) {
                             const val = argValues[arg.name];
-                            if (val === undefined) { canSave = false; break; }
-                            if (!arg.is_nullable && val === null) { canSave = false; break; }
+                            if (val === undefined) { ready = false; break; }
+                            if (!arg.is_nullable && val === null) { ready = false; break; }
                         }
                     }
                 }
             }
         }
-        if (draft.action_type === STEP.RUN_ROUTINE) canSave = !!draft.target_routine_cid;
+        if (draft.action_type === STEP.RUN_ROUTINE) ready = !!draft.target_routine_cid;
         if (draft.action_type === STEP.NOTIFY) {
             // ★ ONE PREDICATE, BOTH ENDS. The executor refuses the same shapes
             // with the same rule, so a step the editor lets you save is a step
             // the server can actually perform — and a row written by a stale tab
             // is refused rather than half-performed.
-            canSave = isDirty && notifyProblem({
+            ready = notifyProblem({
                 channels:        draft.channels,
                 audience:        draft.audience,
                 annunciator_cid: draft.annunciator_cid,
                 message:         draft.message,
             }) === null;
         }
-        if (draft.action_type === STEP.SET_MODE) canSave = draft.ask_mode || !!draft.mode_cid;
+        if (draft.action_type === STEP.SET_MODE) ready = draft.ask_mode || !!draft.mode_cid;
         // An If with nothing to test would have to answer something — and every
         // answer it could give would be a guess.
-        if (draft.action_type === BLOCK.IF) canSave = isDirty && (draft.conditions || []).length > 0;
+        if (draft.action_type === BLOCK.IF) ready = (draft.conditions || []).length > 0;
         // The same rule the server refuses a save with (invalidBlocksReason).
-        if (draft.action_type === STOP_WITH_ERROR) canSave = isDirty && !!(draft.message || '').trim();
-        if (draft.action_type === BLOCK.REPEAT) canSave = isDirty && repeatProblem === null;
+        if (draft.action_type === STOP_WITH_ERROR) ready = !!(draft.message || '').trim();
+        if (draft.action_type === BLOCK.REPEAT) ready = repeatProblem === null;
+        return ready;
+    }
+
+    function renderActionForm() {
+        if (!actionForm) return null;
+        const { draft, mode } = actionForm;
+        const isNewAction = mode === 'add';
+
+        function cancelActionForm() {
+            if (mode === 'add') {
+                setActionForm(null);
+            } else {
+                setClosingActionIndex(actionForm.index);
+            }
+        }
 
         // A step between an If and its End may quote the If ({if_value}…).
         const inIfBlock = formInBlock === BLOCK.IF;
@@ -2545,7 +2555,7 @@ export default function RoutineEditPage({
 
                 <div className="row-actions form-actions">
                     <button className="btn btn-icon" title={t('common.cancel')} onClick={cancelActionForm}><CancelIcon /></button>
-                    <button className="btn btn-icon" title={t('common.done')} onClick={saveActionForm} disabled={!canSave}><CheckIcon /></button>
+                    <button className="btn btn-icon" title={t('common.done')} onClick={saveActionForm} disabled={!actionFormReady()}><CheckIcon /></button>
                 </div>
             </div>
             </TokenScopeContext.Provider>
@@ -2588,7 +2598,7 @@ export default function RoutineEditPage({
     const isDirty = open && editAuto !== null && (
         `${nameValue.trim()}|${descValue.trim()}|${iconValue ?? ''}|`
         + `${allowSig(selectedScheduleAllows)}|${actionsSig(editActions)}` !== loadedSig.current
-        || !!actionForm?.dirty
+        || openFormChanged(openActionForm, actionFormReady())
     );
 
 
