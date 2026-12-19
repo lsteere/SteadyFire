@@ -112,6 +112,8 @@ if command -v df >/dev/null 2>&1; then
 fi
 
 for port in 8443; do
+    # Our own server, on a reinstall: it is stopped before the new one starts.
+    if [ "$NO_SYSTEMD" -eq 0 ] && systemctl is-active --quiet $SLUG-server.service 2>/dev/null; then continue; fi
     if command -v ss >/dev/null 2>&1 && ss -ltn 2>/dev/null | grep -q ":$port "; then
         say "WARNING: port $port is already in use — $BRAND needs it. Continuing, but the server may fail to start."
     fi
@@ -214,6 +216,13 @@ if [ "$NO_SYSTEMD" -eq 0 ]; then
     systemctl daemon-reload
 
     install_sudoers "$SERVICE_USER"
+
+    # ★ On a reinstall the server is already running, on the code it started
+    # with, and `enable --now` below leaves a running unit alone: it said
+    # "Services started" and the old version carried on. Stopped here, after
+    # everything slow, and before the radio is switched on, which a running
+    # server must not see (BluetoothChoice.js). Nothing to stop on a new install.
+    systemctl stop $SLUG-server.service
 
     # BLE commissioning needs raw HCI access from a non-root process. The
     # server's unit grants it (AmbientCapabilities), so it is there from the
