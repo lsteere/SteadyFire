@@ -38,8 +38,9 @@ export function SectionHeading({ children }) {
 
 // A field label paired with an ⓘ info affordance. Tapping the ⓘ opens the shared
 // help bottom-sheet with a concise, plain-English description of the setting.
-// Used for every element on System Settings' Advanced card. `className` defaults to the dim
-// small-caps label style; pass "" for a plain toggle-row label.
+// Used for every element on System Settings' Advanced card, and for Don't wait in the
+// routine editor. `className` defaults to the dim small-caps label style; pass "" for a
+// plain toggle-row label.
 export function FieldInfo({ labelKey, descKey, labelVars = undefined, className = 'dim font-sm' }) {
     const { t } = useT();
     return (

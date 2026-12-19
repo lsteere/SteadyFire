@@ -23,7 +23,7 @@
 import { CancelIcon, CheckIcon, DragIcon, FavoriteButton, AddIcon, ModeGlyph, ChosenIcon, RunIcon, serviceImageKey } from '../utils/Icons.jsx';
 import SaveButton from '../parts/buttonSave.jsx';
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon, watchImageMaps } from '../parts/deviceComponents.jsx';
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useId } from 'react';
 import { COMMANDS, canRun, formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, isGroupCid, isKitCid, TARGET } from '../../../shared/cid.js';
 import { toDisplayTemp, fromDisplayTemp, tempUnitLabel } from '../utils/display.js';
@@ -58,6 +58,7 @@ import { blockSlides, blockFollow } from '../utils/blockSlides.js';
 import { AskableArg } from '../parts/inputArg.jsx';
 import AskMark from '../parts/askMark.jsx';
 import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
+import { FieldInfo } from '../parts/configComponents.jsx';
 import RoutineValueField, { useRoutineRun } from '../parts/routineValue.jsx';
 import RunButton from '../parts/buttonRun.jsx';
 import { PARAM_MARK, isMark, marksCommand, marksTarget, routineDisplayName, questionOf, routineQuestion, withAnswerType } from '../../../shared/RoutineParam.js';
@@ -556,6 +557,7 @@ export default function RoutineEditPage({
     const [attrValueSheetOpen,   setAttrValueSheetOpen]   = useState(false);
     const [routineSheetOpen,     setRoutineSheetOpen]     = useState(false);
     const [onErrorSheetOpen,         setOnErrorSheetOpen]         = useState(false);
+    const dontWaitId = useId();
     const [repeatBySheetOpen,        setRepeatBySheetOpen]        = useState(false);
     const [modeSheetOpen,            setModeSheetOpen]            = useState(false);
     // The If form's test walk: which sheet is up, and the test being built.
@@ -2503,18 +2505,21 @@ export default function RoutineEditPage({
                     one line is marked or five. */}
                 {draft.action_type && mayRunInParallel(draft, noisemakerIn(devices)) && (
                     <>
-                        <label className="row between pointer">
-                            <span className="dim">{t('routineedit.dont_wait')}</span>
+                        {/* htmlFor names the switch: without it a tap on the row
+                            goes to the ⓘ, the first control in the label
+                            (see ToggleRow). */}
+                        <label className="row between pointer" htmlFor={dontWaitId}>
+                            <FieldInfo labelKey="routineedit.dont_wait" descKey="routineedit.dont_wait_hint" className="dim" />
                             <span className="toggle-switch">
-                                <input type="checkbox" checked={!!draft.is_parallel}
+                                <input id={dontWaitId} type="checkbox" checked={!!draft.is_parallel}
                                     onChange={e => updateDraft('is_parallel', e.target.checked ? 1 : 0)} />
                                 <span className="toggle-slider" />
                             </span>
                         </label>
-                        <div className="dim font-sm pl-md">{t('routineedit.dont_wait_hint')}</div>
                         {/* A fade is what this step waits for — the engine holds
-                            the next step until it ends (Routine._whenFaded). */}
-                        {Number(argValues?.transition_ms) > 0 && (
+                            the next step until it ends (Routine._whenFaded) —
+                            unless Don't wait is on. */}
+                        {!draft.is_parallel && Number(argValues?.transition_ms) > 0 && (
                             <div className="dim font-sm pl-md">{t('routineedit.fade_waits_hint')}</div>
                         )}
                     </>
