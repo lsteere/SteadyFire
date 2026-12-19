@@ -1285,24 +1285,53 @@ github_release_by_tag() {
     _github_release "releases/tags/$1" "release $1"
 }
 
+# The reply is read with its headers and without -f, because a refusal says why:
+# GitHub allows 60 anonymous lookups an hour per internet connection, shared with
+# everything else on it, and names the time the count starts again. The reason
+# goes in fail()'s own message, which is all the app's Server Update card shows.
 _github_release() {
     local out
-    out=$(fetch -fsSL ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} \
+    out=$(fetch -sSL -i ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} \
         -H "Accept: application/vnd.github+json" \
         "https://api.github.com/repos/${REPO}/$1" | node -e '
         let raw = "";
+        process.stdin.setEncoding("utf8");
         process.stdin.on("data", d => raw += d);
         process.stdin.on("end", () => {
-            // An empty body means curl already failed and said why; a stack trace
-            // on top of that would bury its one useful line.
-            let rel;
-            try { rel = JSON.parse(raw); } catch { process.exit(1); }
+            const refuse = (why) => { if (why) console.log(why); process.exitCode = 1; };
+            // One header block per redirect or proxy; the last one is the answer.
+            let head = "", end;
+            while (raw.startsWith("HTTP/") && (end = raw.indexOf("\r\n\r\n")) !== -1) {
+                head = raw.slice(0, end);
+                raw  = raw.slice(end + 4);
+            }
+            const header = (name) => head.split("\r\n").find(l => l.toLowerCase().startsWith(name + ":"))
+                ?.slice(name.length + 1).trim();
+            const status = Number(head.split(" ")[1]);
+            let rel = null;
+            try { rel = JSON.parse(raw); } catch { /* said below */ }
+
+            if (status === 403 || status === 429) {
+                const until = header("x-ratelimit-remaining") === "0" ? Number(header("x-ratelimit-reset"))
+                            : header("retry-after")                   ? Date.now() / 1000 + Number(header("retry-after"))
+                            : NaN;
+                if (until > 0) {
+                    // Rounded up to the minute, with its zone: the machine may
+                    // keep another than the app does.
+                    const at = new Date(Math.ceil(until / 60) * 60000).toLocaleTimeString("en-US",
+                        { hour: "numeric", minute: "2-digit", timeZoneName: "short" }).replace(/\u202f/g, " ");
+                    return refuse("GitHub is refusing lookups from this internet connection for now. It allows "
+                        + (header("x-ratelimit-limit") || "a limited number") + " an hour, counting every device on the connection. Try again after " + at + ".");
+                }
+            }
+            if (status && status !== 200) return refuse("GitHub answered " + status + (rel?.message ? ": " + rel.message : "."));
+            if (!rel) return refuse();
             const slug  = process.argv[1];
             const asset = (rel.assets || []).find(a => a.name.startsWith(slug + "-") && a.name.endsWith(".tar.gz"));
-            if (!asset) { console.error("No " + slug + "-*.tar.gz asset on release " + rel.tag_name); process.exit(1); }
+            if (!asset) return refuse("Release " + rel.tag_name + " has no " + slug + "-*.tar.gz to install.");
             console.log(rel.tag_name + " " + asset.url + " " + (asset.digest || "-"));
         });
-    ' "$SLUG") || fail "Could not look up $2 of $REPO (see the message above)."
+    ' "$SLUG") || fail "Could not look up $2 of $REPO. ${out:-GitHub gave no usable answer. Check the internet connection and try again.}"
     read -r TAG URL DIGEST <<< "$out"
     [ "$DIGEST" != "-" ] || DIGEST=""
     [ -n "$TAG" ] && [ -n "$URL" ] || fail "$2 of $REPO has no $SLUG-*.tar.gz to install."
