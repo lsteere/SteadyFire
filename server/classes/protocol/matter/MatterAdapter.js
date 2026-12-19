@@ -3071,6 +3071,16 @@ export class MatterAdapter extends ProtocolAdapter {
         await this._saveState({ wifi_ssid: ssid, wifi_password: password });
     }
 
+    // ★ Thread is ready on a stored dataset, not on selectedNetwork(): that also
+    // names the network our own border router runs when nobody has selected one,
+    // and a device cannot be handed a network whose key is not kept here.
+    get onboarding_networks() {
+        return [
+            { kind: 'wifi', technology: 'Wi-Fi', subsystem: 'matter', ready: this.wifiCredentials().wifi_credentials_set },
+            { kind: 'mesh', technology: this.network_technology, subsystem: 'border_router', ready: !!this._Settings.thread_dataset },
+        ];
+    }
+
     async _selectNetwork(hex, Target) {
         await this._saveState({ thread_dataset: hex });
         await this._refreshThreadSelection();

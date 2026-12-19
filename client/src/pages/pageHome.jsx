@@ -313,7 +313,6 @@ export default function HomePage({
             .sort((a, b) => (favOrder.get(a.entry_id) ?? 999) - (favOrder.get(b.entry_id) ?? 999)),
         [organizer.visible, favorites, favOrder]
     );
-    const guide = useGettingStarted({ active, connected, devices, routines, watches, canAddDevice: !!onAddDevice, send });
     const showHighPriority = !!settings?.home_high_priority && organizer.highPriority.length > 0;
     // Coming Up (design/Dates_Design.md D5): only while something is in it.
     // Now is the SERVER's now (D13); the card redraws at the next moment a line
@@ -718,8 +717,10 @@ export default function HomePage({
         </Gate>
     );
 
+    const onboarding     = systemStatus?.onboarding ?? null;
+    const guide          = useGettingStarted({ active, connected, devices, routines, watches, onboarding, canAddDevice: !!onAddDevice, send });
     const gettingStarted = (
-        <GettingStartedSection guide={guide} subsystems={subsystems}
+        <GettingStartedSection guide={guide} subsystems={subsystems} onboarding={onboarding}
             onAddDevice={onAddDevice} onOpenSubsystem={onOpenSubsystem} />
     );
 

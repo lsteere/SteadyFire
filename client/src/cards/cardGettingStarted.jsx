@@ -20,7 +20,6 @@ import { useUser }        from '../context/UserContext.js';
 import { useNav }         from '../context/NavContext.js';
 import { useT }           from '../context/I18nContext.jsx';
 import SectionHeader      from '../parts/sectionHeader.jsx';
-import { hasSubsystemRoute } from '../utils/subsystemRoutes.js';
 import { protocolsToSetUp }  from '../hooks/useGettingStarted.js';
 
 function LinkButton({ onClick, children }) {
@@ -41,32 +40,24 @@ export function ProtocolLinks({ onOpenSubsystem }) {
 /**
  * @param {object[]|null} subsystems  SYSTEM_STATUS rows: an invite goes out by
  *                                    email, which a new install has not set up
+ * @param {object[]|null} onboarding  SYSTEM_STATUS: the networks a new device joins
  */
-export default function GettingStartedSection({ guide, subsystems, onAddDevice, onOpenSubsystem }) {
+export default function GettingStartedSection({ guide, subsystems, onboarding, onAddDevice, onOpenSubsystem }) {
     const { t } = useT();
-    const { user, settings } = useUser();
     const nav = useNav() ?? {};
     if (guide.cards.length === 0) return null;
 
-    // The protocol "Add Device" pairs for keeps its Wi-Fi details on its page.
-    const pairing = (settings?.protocols ?? []).find(P => P.on && P.pairs_with_code);
-
+    const network    = kind => (onboarding ?? []).find(N => N.kind === kind);
+    const technology = network('mesh')?.technology ?? '';
     const needsEmail = (subsystems ?? []).some(s => s.key === 'email' && s.state === 'not_configured');
 
     const LINKS = {
         devices:   <ProtocolLinks onOpenSubsystem={onOpenSubsystem} />,
         organizer: <LinkButton onClick={nav.onOrganizer}>{t('menu.organizer')}</LinkButton>,
-        add: (
-            <>
-                <LinkButton onClick={onAddDevice}>{t('devices.add_device')}</LinkButton>
-                {pairing && hasSubsystemRoute(pairing.section, user) && (
-                    <LinkButton onClick={() => onOpenSubsystem(pairing.section)}>{t('matter.wifi_section')}</LinkButton>
-                )}
-                {hasSubsystemRoute('border_router', user) && (
-                    <LinkButton onClick={() => onOpenSubsystem('border_router')}>{t('matter.thread_section')}</LinkButton>
-                )}
-            </>
-        ),
+        wifi:      <LinkButton onClick={() => onOpenSubsystem(network('wifi').subsystem)}>{t('matter.wifi_section')}</LinkButton>,
+        mesh:      <LinkButton onClick={() => onOpenSubsystem(network('mesh').subsystem)}>{t('matter.thread_section')}</LinkButton>,
+        add:       <LinkButton onClick={onAddDevice}>{t('devices.add_device')}</LinkButton>,
+        share:     <LinkButton onClick={onAddDevice}>{t('devices.add_device')}</LinkButton>,
         location:  <LinkButton onClick={() => nav.onServerConfigSection('location')}>{t('serverconfig.home_location')}</LinkButton>,
         routines: (
             <>
@@ -94,13 +85,13 @@ export default function GettingStartedSection({ guide, subsystems, onAddDevice, 
             </div>
             {guide.cards.map(key => (
                 <div key={key} className="card">
-                    <SectionHeader title={t(`gettingstarted.${key}_title`)}>
+                    <SectionHeader title={t(`gettingstarted.${key}_title`, { technology })}>
                         <button className="btn btn-secondary font-sm py-xs px-md shrink-0" onClick={() => guide.dismiss(key)}>
                             {t('discovery.dismiss')}
                         </button>
                     </SectionHeader>
                     <div className="drawer-item drawer-item--stack">
-                        <span className="font-md">{t(`gettingstarted.${key}_body`)}</span>
+                        <span className="font-md">{t(`gettingstarted.${key}_body`, { technology })}</span>
                         {key === 'invite' && needsEmail && (
                             <span className="font-md">{t('gettingstarted.invite_needs_email')}</span>
                         )}

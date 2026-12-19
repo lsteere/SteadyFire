@@ -377,10 +377,9 @@ export function siteSettings(app) {
         // where it is. `section` is the config section, which is also the key
         // the client opens its settings page by.
         protocols:            (app.SwitchableAdapters ?? []).map(Class => ({
-            protocol:        Class.PROTOCOL,
-            section:         Class.CONFIG_SECTION,
-            on:              Class.isSwitchedOn(config),
-            pairs_with_code: !!app.adapterFor?.(Class.PROTOCOL)?.can_pair_with_code,
+            protocol: Class.PROTOCOL,
+            section:  Class.CONFIG_SECTION,
+            on:       Class.isSwitchedOn(config),
         })),
         home_location_set:    config?.location?.latitude != null && config?.location?.longitude != null,
     };

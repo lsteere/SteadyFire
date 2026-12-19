@@ -76,6 +76,7 @@
 //   installBorderRouter(actor)                 install one here, where none is
 //   can_onboard_wifi / wifiCredentials()       the Wi-Fi a new device is handed, IF any
 //   setWifiCredentials(ssid, password)
+//   onboarding_networks                        the networks a new device can join, and which are set up
 //
 // Bluetooth interface -- IF this protocol pairs over the host's radio:
 //   pairs_over_bluetooth                       does it use the radio at all
@@ -984,6 +985,22 @@ export class ProtocolAdapter {
      */
     wifiCredentials() {
         return null;
+    }
+
+    /**
+     * The networks this protocol hands a new device as it pairs, and whether
+     * this server holds what it takes to hand each one over. Without any, a new
+     * device pairs and then has nothing to join. From what is already held —
+     * cheap enough for a status poll. One row each:
+     *   kind        'wifi' | 'mesh'
+     *   technology  its name for a person ('Wi-Fi', 'Thread')
+     *   subsystem   the key the client opens its settings by (subsystemRoutes.js)
+     *   ready       a device paired now would join it
+     *
+     * @returns {Array<{kind: string, technology: string, subsystem: string, ready: boolean}>}
+     */
+    get onboarding_networks() {
+        return [];
     }
 
     /**

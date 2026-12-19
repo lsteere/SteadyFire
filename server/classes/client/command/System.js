@@ -329,6 +329,12 @@ export function systemHandlers(app) {
                 // Our devices left on another radio network. See networkStatus.
                 networks:         await networkStatus(app),
 
+                // The networks a new device can be put on, and which are set up
+                // — for Getting Started on Home. Here rather than in the site
+                // settings: an adapter saves these itself (Config.write from
+                // within), and Home asks again whenever it is returned to.
+                onboarding:       (app.Adapters ?? []).flatMap(Adapter => Adapter.onboarding_networks),
+
                 // What is running now that takes minutes — an install, a
                 // backup — for Home's In progress. See monitor/Jobs.js.
                 jobs:             await runningJobs(app),

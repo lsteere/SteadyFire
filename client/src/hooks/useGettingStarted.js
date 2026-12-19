@@ -12,9 +12,16 @@
 // need a device wait for one. Someone here for the Organizer alone can turn the
 // first down and see nothing more about devices.
 //
-// ★ A STEP DONE IS NEVER TICKED OFF. Whether it is done is read from what
-// exists — a protocol on, a device, a note, a second account — so a card goes
-// by itself however the step was done, and can never disagree with the server.
+// ★ A CARD GOES WHEN ITS STEP IS DONE, OR WHEN IT IS DISMISSED — nothing else
+// takes one away (user, 2026-12-19: not even having a device, for the Wi-Fi
+// and Thread cards). Nothing is ticked off: whether a step is done is read from
+// what exists — a protocol on, a network set up, a device, a note, a second
+// account — so it can never disagree with the server.
+//
+// ★ "Add your first device" WAITS FOR A NETWORK TO PUT IT ON. A new device with
+// nothing to join pairs over Bluetooth and then fails, which reads as a broken
+// device. One shared from another app is already on the network and needs
+// neither, so it has a card of its own from the start.
 //
 // ★ WHAT IS STORED IS ONLY WHAT SOMEBODY TURNED DOWN: settings.getting_started
 // is the list of dismissed cards, null once the guide is hidden, and absent on
@@ -37,10 +44,12 @@ export function protocolsToSetUp(settings, user) {
 }
 
 /**
+ * @param {object[]|null} onboarding  SYSTEM_STATUS: the networks a new device can
+ *                                    join and which are ready; null until known
  * @returns {{ cards: string[], canFavorite: boolean, dismiss: (key) => void, hide: () => void }}
  *   canFavorite — is there anything yet the favorites heart could be tapped on
  */
-export function useGettingStarted({ active, connected, devices, routines, watches, canAddDevice, send }) {
+export function useGettingStarted({ active, connected, devices, routines, watches, canAddDevice, onboarding, send }) {
     const { user, settings, updateSetting } = useUser();
     const organizer = useOrganizer();
 
@@ -67,11 +76,15 @@ export function useGettingStarted({ active, connected, devices, routines, watche
     }, [active, connected, askAccounts, send]);
 
     const ready = offered && Array.isArray(settings?.protocols) && organizer.hydrated;
+    const unready = kind => (onboarding ?? []).some(N => N.kind === kind && !N.ready && hasSubsystemRoute(N.subsystem, user));
     const wanted = !ready ? [] : [
         ['devices',   !hasDevice && protocolsToSetUp(settings, user).length > 0],
+        ['wifi',      unready('wifi')],
+        ['mesh',      unready('mesh')],
+        ['share',     !hasDevice && canAddDevice && !!onboarding],
+        ['add',       !hasDevice && canAddDevice && (onboarding ?? []).some(N => N.ready)],
         ['organizer', organizer.create && !hasNote],
-        ['add',       !hasDevice && canAddDevice],
-        ['location',  protocols.some(P => P.on) && !settings.home_location_set && pageAllowed(user, { page: 'server_config' })],
+        ['location',  hasDevice && !settings.home_location_set && pageAllowed(user, { page: 'server_config' })],
         ['routines',  hasDevice && !(hasRoutine && hasWatch)
                       && canRun(user, COMMANDS.ROUTINE_CREATE) && canRun(user, COMMANDS.WATCH_CREATE)],
         ['invite',    askAccounts && alone === true],
