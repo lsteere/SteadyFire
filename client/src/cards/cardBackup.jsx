@@ -26,6 +26,8 @@ import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { useUser }  from '../context/UserContext.js';
 import { useT }     from '../context/I18nContext.jsx';
 import { useFeature } from '../hooks/useFeature.js';
+import { useCardStatus }  from '../hooks/useCardStatus.js';
+import { connectionLost } from '../hooks/useWebSocket.js';
 import CollapseCard   from '../parts/cardCollapse.jsx';
 import ModalConfirm   from '../parts/modalConfirm.jsx';
 import Gate           from '../parts/gate.jsx';
@@ -56,7 +58,6 @@ export default function BackupCard({ open, send, focus }) {
     const { settings, user } = useUser();
     const on           = useFeature('backup');
 
-    const [status,   setStatus]   = useState(null);
     const [probe,    setProbe]    = useState(null);    // { host, disks } | null
     const [probing,  setProbing]  = useState(false);
     const [error,    setError]    = useState('');
@@ -77,13 +78,17 @@ export default function BackupCard({ open, send, focus }) {
 
     // Not set up and not permitted are ONE answer: setup-backup.sh installs the
     // tool and writes its sudoers file, so re-running it repairs either.
+    // A reply lost with the connection says nothing about what was asked; the
+    // status asked for when the server is back does.
     const fail = useCallback((e) => {
+        if (connectionLost(e)) return;
         if (e?.code === 'BACKUP_NOT_SET_UP' || e?.message === 'PERMISSION_DENIED') setPermErr(true);
         else setError(e?.message || t('serverconfig.backup_failed'));
     }, [t]);
 
-    const loadStatus = useCallback(() =>
-        send(COMMANDS.SYSTEM_BACKUP_STATUS).then(setStatus).catch(fail), [send, fail]);
+    const { status, loadStatus, loadError } = useCardStatus(send, COMMANDS.SYSTEM_BACKUP_STATUS,
+        { on: open && on, poll: Status_ => Status_.running, poll_ms: _POLL_MS });
+    useEffect(() => { if (loadError) fail(loadError); }, [loadError, fail]);
 
     const lookForDisks = useCallback(() => {
         setProbing(true); setError(''); setPermErr(false);
@@ -94,8 +99,7 @@ export default function BackupCard({ open, send, focus }) {
     useEffect(() => {
         if (!open || !on) return;
         setError(''); setPermErr(false); setProbe(null);
-        loadStatus();
-    }, [open, on, loadStatus]);
+    }, [open, on]);
 
     // The disk list is only needed while there is no backup disk.
     useEffect(() => {
@@ -135,12 +139,6 @@ export default function BackupCard({ open, send, focus }) {
         await loadStatus();
         setSchedDirty(false);
     }
-
-    useEffect(() => {
-        if (!open || !status?.running) return;
-        const id = setInterval(loadStatus, _POLL_MS);
-        return () => clearInterval(id);
-    }, [open, status?.running, loadStatus]);
 
     async function start(command, params) {
         setError(''); setPermErr(false);

@@ -81,6 +81,10 @@ function clientError(message, code) {
     return error;
 }
 
+/** Whether a send failed because the connection did: the reconnect is the cure. */
+export const connectionLost = (error) =>
+    error?.code === 'CONNECTION_CLOSED' || error?.code === 'CLIENT_UNREACHABLE';
+
 // If the page was hidden for longer than this, the server's heartbeat has
 // almost certainly killed the socket — skip the probe and just reconnect.
 // (Server heartbeat fires every 30 s; one missed pong = termination.)

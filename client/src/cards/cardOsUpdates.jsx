@@ -18,11 +18,13 @@
 // when that next is; the time comes back on its own when backups stop.
 // ============================================================================
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { useUser }    from '../context/UserContext.js';
 import { useT }       from '../context/I18nContext.jsx';
 import { useFeature } from '../hooks/useFeature.js';
+import { useCardStatus }  from '../hooks/useCardStatus.js';
+import { connectionLost } from '../hooks/useWebSocket.js';
 import CollapseCard   from '../parts/cardCollapse.jsx';
 import ModalConfirm   from '../parts/modalConfirm.jsx';
 import Gate           from '../parts/gate.jsx';
@@ -56,7 +58,6 @@ export default function OsUpdatesCard({ open, send, focus }) {
     const { settings, user } = useUser();
     const on                 = useFeature('os_updates');
 
-    const [status,     setStatus]     = useState(null);
     const [error,      setError]      = useState('');
     const [confirming, setConfirming] = useState(false);
 
@@ -69,20 +70,13 @@ export default function OsUpdatesCard({ open, send, focus }) {
     // The time is a config key, so changing it is SYSTEM_CONFIG_SET's capability.
     const canSchedule = canRun(user, COMMANDS.SYSTEM_CONFIG_SET);
 
-    const loadStatus = useCallback(() =>
-        send(COMMANDS.SYSTEM_OS_UPDATES_STATUS)
-            .then(Status_ => { setStatus(Status_); setError(''); })
-            .catch(e => setError(e.message)),
-        [send]);
-
-    useEffect(() => { if (open && on) loadStatus(); }, [open, on, loadStatus]);
-
     // A run takes minutes; follow it while the page is open.
-    useEffect(() => {
-        if (!open || !status?.running) return;
-        const id = setInterval(loadStatus, _POLL_MS);
-        return () => clearInterval(id);
-    }, [open, status?.running, loadStatus]);
+    const { status, loadStatus, loadError } = useCardStatus(send, COMMANDS.SYSTEM_OS_UPDATES_STATUS,
+        { on: open && on, poll: Status_ => Status_.running, poll_ms: _POLL_MS });
+
+    // A reply lost with the connection says nothing about what was asked; the
+    // status asked for when the server is back does.
+    const fail = (e) => { if (!connectionLost(e)) setError(e.message); };
 
     // Seed the editor from what the server arms — unless it is mid-edit, so a
     // poll during a run cannot overwrite what the person is choosing.
@@ -108,7 +102,7 @@ export default function OsUpdatesCard({ open, send, focus }) {
         const time_spec = { ...next.spec, days: maskToDays(next.mask) };
         try {
             await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { os_updates: { time_spec } } });
-        } catch (e) { setError(e.message); }
+        } catch (e) { fail(e); }
         if (--inFlight.current > 0) return;
         await loadStatus();
         setSchedDirty(false);
@@ -122,7 +116,8 @@ export default function OsUpdatesCard({ open, send, focus }) {
             await loadStatus();
         } catch (e) {
             // sudo said no: the tool is there but this server's rule predates it.
-            setError(e?.message === 'PERMISSION_DENIED' ? t('serverconfig.os_updates_permission') : e.message);
+            if (e?.message === 'PERMISSION_DENIED') setError(t('serverconfig.os_updates_permission'));
+            else fail(e);
         }
     }
 
@@ -211,7 +206,7 @@ export default function OsUpdatesCard({ open, send, focus }) {
                 </>
             )}
 
-            <SectionError msg={error} />
+            <SectionError msg={error || loadError?.message} />
 
             <ModalConfirm
                 open={confirming}

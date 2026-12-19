@@ -23,15 +23,18 @@
 // ★ THE RUN RESTARTS THE SERVER. While it is away the app's own connection
 // notice takes over; the card keeps the last step it was told and does not show
 // the failed polls as errors. When the server is back, a version change reloads
-// the page (utils/chunkRecovery.js) and the card asks again.
+// the page (utils/chunkRecovery.js) and the card asks again
+// (hooks/useCardStatus.js).
 // ============================================================================
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { REPO }     from '../../../shared/Brand.js';
 import { useUser }  from '../context/UserContext.js';
 import { useT }     from '../context/I18nContext.jsx';
 import { useNav }   from '../context/NavContext.js';
+import { useCardStatus }  from '../hooks/useCardStatus.js';
+import { connectionLost } from '../hooks/useWebSocket.js';
 import CollapseCard from '../parts/cardCollapse.jsx';
 import ModalConfirm from '../parts/modalConfirm.jsx';
 import Gate         from '../parts/gate.jsx';
@@ -41,9 +44,15 @@ import { pageAllowed }    from '../utils/pageAccess.js';
 import { copyText }       from '../utils/clipboard.js';
 import { SERVER_UPDATE_STEPS, serverUpdateStep } from '../utils/jobText.js';
 
-// While a run is going, while something is holding Update now back, or before
-// the server has heard from GitHub.
 const _POLL_MS = 5000;
+
+// Whether the server is still to hear from GitHub: not asked yet (it asks a
+// minute after it starts), or no answer the last time.
+const awaiting = (Status_) => Status_.check_enabled && (!Status_.latest || !!Status_.check_failed);
+
+// While a run is going, while something is holding Update now back, or until
+// GitHub answers: the card picks each change up when it comes.
+const moving = (Status_) => Status_.running || !!Status_.blocked || awaiting(Status_);
 
 // What can hold Update now back, each with words of its own; any other (a
 // protocol's own reason) is shown as the server words it.
@@ -80,61 +89,55 @@ function lastLine(Last_, t, settings) {
     return t('serverupdate.last_failed', { when });
 }
 
+// Why the server does not know whether a newer version is out, and when it asks
+// again.
+function checkFailedLine({ code, status, retry_at }, t, settings) {
+    const why = t(`serverupdate.check_${code}`, { status });
+    return retry_at ? `${why} ${t('serverupdate.check_again', { when: formatDateTime(retry_at, settings) })}` : why;
+}
+
 export default function ServerUpdateCard({ open, send, focus }) {
     const { t }              = useT();
     const { settings, user } = useUser();
     const openSettings       = useNav()?.onServerConfigSection ?? null;
     const canOpenSettings    = !!openSettings && pageAllowed(user, { page: 'server_config' });
 
-    const [status,     setStatus]     = useState(null);
     const [error,      setError]      = useState('');
     const [confirming, setConfirming] = useState(false);
     const [log,        setLog]        = useState(null);    // null | '' (none kept) | text
     const [showLog,    setShowLog]    = useState(false);
     const [copied,     setCopied]     = useState(false);
 
-    const running    = !!status?.running;
-    const runningRef = useRef(false);
-    runningRef.current = running;
-
     // Asked only by those who may: the page is open to `read`, and a refusal
     // asked for and dropped on every open is a fault nobody would see.
     const allowed = canRun(user, COMMANDS.SYSTEM_SERVER_UPDATE_STATUS);
 
-    // A poll that fails while a run is going is the restart, not a fault: the
-    // card keeps what it last knew.
-    const loadStatus = useCallback(() =>
-        send(COMMANDS.SYSTEM_SERVER_UPDATE_STATUS)
-            .then(Status_ => { setStatus(Status_); setError(''); })
-            .catch(e => { if (!runningRef.current) setError(e.message); }),
-        [send]);
+    const { status, loadStatus, loadError } = useCardStatus(send, COMMANDS.SYSTEM_SERVER_UPDATE_STATUS,
+        { on: open && allowed, poll: moving, poll_ms: _POLL_MS });
 
-    useEffect(() => { if (open && allowed) loadStatus(); }, [open, allowed, loadStatus]);
-
+    const running = !!status?.running;
     const blocked = !!status?.blocked && !running;
-    // The server asks GitHub a minute after it starts: a card opened before
-    // then picks the answer up when it comes.
-    const awaitingCheck = !!status?.check_enabled && !status.latest;
-    useEffect(() => {
-        if (!open || !allowed || !(running || blocked || awaitingCheck)) return;
-        const id = setInterval(loadStatus, _POLL_MS);
-        return () => clearInterval(id);
-    }, [open, allowed, running, blocked, awaitingCheck, loadStatus]);
+
+    // What holds Update now back is said from the status, and goes when it does:
+    // a refusal naming the same thing would outlive it.
+    const blockedCode = status?.blocked?.code ?? null;
+    useEffect(() => { setError(''); }, [blockedCode, running]);
 
     // A newer run's log is not the one on screen.
     const lastId = status?.last?.id ?? null;
     useEffect(() => { setLog(null); setShowLog(false); }, [lastId]);
+
+    // A reply lost with the connection says nothing about what was asked; the
+    // status asked for when the server is back does.
+    const fail = (e) => { if (!connectionLost(e)) setError(e.message); };
 
     async function updateNow() {
         setConfirming(false);
         setError('');
         try {
             await send(COMMANDS.SYSTEM_SERVER_UPDATE_NOW);
-            await loadStatus();
-        } catch (e) {
-            setError(e.message);
-            loadStatus();
-        }
+        } catch (e) { fail(e); }
+        await loadStatus();
     }
 
     async function toggleLog() {
@@ -146,7 +149,7 @@ export default function ServerUpdateCard({ open, send, focus }) {
             setLog(Res_?.log ?? '');
         } catch (e) {
             setShowLog(false);
-            setError(e.message);
+            fail(e);
         }
     }
 
@@ -221,8 +224,10 @@ export default function ServerUpdateCard({ open, send, focus }) {
                         ) : (
                             <span className="font-md">{versionLine}</span>
                         )}
-                        {awaitingCheck && (
-                            <span className="font-md dim">{t('serverupdate.not_checked')}</span>
+                        {awaiting(status) && (
+                            <span className="font-md dim">
+                                {status.check_failed ? checkFailedLine(status.check_failed, t, settings) : t('serverupdate.not_checked')}
+                            </span>
                         )}
                         {!status.check_enabled && (
                             <span className="font-md dim">{t('serverupdate.check_off')}</span>
@@ -292,7 +297,8 @@ export default function ServerUpdateCard({ open, send, focus }) {
                 </>
             )}
 
-            <SectionError msg={error} />
+            {/* A status refused while a run is going is the server coming back, not a fault. */}
+            <SectionError msg={error || (running ? '' : loadError?.message)} />
 
             <ModalConfirm
                 open={confirming}

@@ -18,7 +18,7 @@
 // the component that happened to use them.
 
 import { useState, useCallback, useEffect, useRef, useContext, lazy } from 'react';
-import { useWebSocket }    from './hooks/useWebSocket.js';
+import { useWebSocket, connectionLost } from './hooks/useWebSocket.js';
 import { COMMANDS, EVENTS, ERRORS, canRun, isReadCommand, DISCLAIMER_VERSION, COMMISSION_TIMEOUT_MS } from '../../shared/Shared.js';
 import { helperPossible, helperRemembered } from './utils/helperApp.js';
 import { LOST_AS, labelled } from './utils/remapLabels.js';
@@ -965,7 +965,7 @@ export default function App() {
                 // Lost with the connection: the reconnect loads it again, and
                 // the status already says the connection dropped. A timeout on
                 // an open socket is not followed by a reload, so it is said.
-                if (err?.code === 'CONNECTION_CLOSED' || err?.code === 'CLIENT_UNREACHABLE') return;
+                if (connectionLost(err)) return;
                 showToast(t('app.load_devices_failed'));
             });
         fetchInto(COMMANDS.GROUP_GET_ALL, 'groups', setGroups);
@@ -1045,7 +1045,7 @@ export default function App() {
                 if (err?.code === ERRORS.FORBIDDEN) { forgetThisDevice(); return; }
                 // It never answered. That says nothing about the session, and
                 // the reconnect asks again.
-                if (err?.code === 'CONNECTION_CLOSED' || err?.code?.startsWith('CLIENT_')) return;
+                if (connectionLost(err) || err?.code === 'CLIENT_TIMEOUT') return;
                 setToken(null);
                 setNeedsLogin(true);
             });

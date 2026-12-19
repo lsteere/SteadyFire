@@ -178,6 +178,8 @@ export class ServerUpdate {
             check_enabled:      !!Check?.enabled,
             latest:             Check?.latest ?? null,
             update_available:   !!Check?.update_available,
+            // Why GitHub gave no answer the last time: { code, status, retry_at }.
+            check_failed:       Check?.failure ?? null,
             // What would refuse Update now at this moment: { code, message }.
             blocked:            Blocker_,
             running:            !!this._running,
