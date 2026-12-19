@@ -215,6 +215,7 @@ sudo systemctl disable steadyfire-update-recover
 sudo rm -f /etc/systemd/system/steadyfire-*.service /etc/systemd/system/steadyfire-*.timer
 sudo rm -f /usr/local/sbin/steadyfire-* /etc/sudoers.d/steadyfire
 sudo rm -f /etc/sysctl.d/60-thread-routes.conf /etc/systemd/journald.conf.d/60-steadyfire-persistent.conf
+sudo rm -f /etc/needrestart/conf.d/50-steadyfire.conf
 sudo rm -rf /usr/local/lib/steadyfire /var/lib/steadyfire
 sudo systemctl daemon-reload
 sudo rm -rf /opt/steadyfire
