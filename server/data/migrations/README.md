@@ -46,7 +46,8 @@ another, which the immutability guard correctly rejects as tampering.
   higher-numbered migration.
 - **Forward-only.** No down scripts. For SQLite the pre-migration file backup
   (`auto.db.bak-vN-<ts>`) is the rollback. The runner keeps the newest 3 backups
-  and prunes older ones so they don't accumulate.
+  and prunes older ones so they don't accumulate. A server restarting into the
+  same failing migration does not back up an unchanged database again.
 - **schema_migrations** (the ledger) is owned by the runner — do not define it
   in a migration.
 - An existing pre-migration database is **adopted at head**: on first run every

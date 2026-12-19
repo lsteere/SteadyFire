@@ -97,6 +97,26 @@ const SUPERSEDES_RE = /^--\s*@supersedes\s+(\d+)\s*$/m;
 // How many pre-migration SQLite backups to retain (newest kept, older pruned).
 const BACKUP_KEEP = 3;
 
+// Do two files hold the same bytes? Read a piece at a time: a database is large.
+function _sameBytes(a, b) {
+    if (fs.statSync(a).size !== fs.statSync(b).size) return false;
+    const piece  = 1024 * 1024;
+    const from_a = Buffer.allocUnsafe(piece);
+    const from_b = Buffer.allocUnsafe(piece);
+    const fd_a   = fs.openSync(a, 'r');
+    try {
+        const fd_b = fs.openSync(b, 'r');
+        try {
+            for (;;) {
+                const n = fs.readSync(fd_a, from_a, 0, piece, null);
+                const m = fs.readSync(fd_b, from_b, 0, piece, null);
+                if (n !== m || from_a.compare(from_b, 0, m, 0, n) !== 0) return false;
+                if (n === 0) return true;
+            }
+        } finally { fs.closeSync(fd_b); }
+    } finally { fs.closeSync(fd_a); }
+}
+
 /**
  * The migration stream as ONE ordered file per version, chosen for a dialect.
  *
@@ -508,7 +528,13 @@ export class Migrator {
             log(this.app, 'WARN', 'Migrator', `WAL checkpoint before backup failed (continuing): ${err.message}`);
         }
 
-        const head  = pending[pending.length - 1].version;
+        const head = pending[pending.length - 1].version;
+        const last = this._backedUpAlready(dbPath, head);
+        if (last) {
+            log(this.app, 'INFO', 'Migrator', `Database already backed up and unchanged since: ${last}`);
+            return;
+        }
+
         const stamp = new Date().toISOString().replace(/[:.]/g, '-');
         const bak   = `${dbPath}.bak-v${head}-${stamp}`;
         fs.copyFileSync(dbPath, bak);
@@ -517,17 +543,42 @@ export class Migrator {
         this._pruneBackups(dbPath);
     }
 
-    // Retain only the newest BACKUP_KEEP pre-migration backups; delete the rest
-    // so they don't accumulate on disk over many migrations.
-    _pruneBackups(dbPath) {
+    /**
+     * The newest backup taken for this same migration, when it still holds this
+     * database byte for byte; else null.
+     *
+     * ★ A migration that fails stops the server, systemd starts it again, and
+     * every start comes through here. Copied each time, the third restart had
+     * pushed out every older backup — and where the update's first migration
+     * had gone in before its second failed, the only one from before the update.
+     *
+     * ★ The bytes are compared, never assumed from the name: after going back
+     * and running for a week, a second try at the same update needs a new copy.
+     * A copy cut short by a power cut differs too, and is taken again.
+     */
+    _backedUpAlready(dbPath, head) {
+        const Last_ = this._backups(dbPath)
+            .find(({ base }) => base.startsWith(`${path.basename(dbPath)}.bak-v${head}-`));
+        if (!Last_) return null;
+        try {
+            return _sameBytes(dbPath, path.join(path.dirname(dbPath), Last_.base)) ? Last_.base : null;
+        } catch (err) {
+            log(this.app, 'WARN', 'Migrator', `Could not compare with ${Last_.base}, so backing up again: ${err.message}`);
+            return null;
+        }
+    }
+
+    // The pre-migration backups beside the database, newest first:
+    // [{ base, files, mtime }], `files` being base with any -wal and -shm.
+    _backups(dbPath) {
         const dir    = path.dirname(dbPath);
         const prefix = `${path.basename(dbPath)}.bak-v`;
         let allFiles;
         try {
             allFiles = fs.readdirSync(dir).filter(f => f.startsWith(prefix));
         } catch (err) {
-            log(this.app, 'WARN', 'Migrator', `Could not list backups to prune: ${err.message}`);
-            return;
+            log(this.app, 'WARN', 'Migrator', `Could not list the database's backups: ${err.message}`);
+            return [];
         }
 
         // Group files by base name (strip -wal and -shm suffixes).
@@ -540,7 +591,7 @@ export class Migrator {
         }
 
         // Sort groups by mtime of the main (base) file, newest first.
-        const sorted = Array.from(groups.entries())
+        return Array.from(groups.entries())
             .map(([base, files]) => {
                 const basePath = path.join(dir, base);
                 try {
@@ -554,9 +605,13 @@ export class Migrator {
                 }
             })
             .sort((a, b) => b.mtime - a.mtime); // newest first
+    }
 
-        // Prune all but the newest BACKUP_KEEP groups.
-        for (const { base, files } of sorted.slice(BACKUP_KEEP)) {
+    // Retain only the newest BACKUP_KEEP pre-migration backups; delete the rest
+    // so they don't accumulate on disk over many migrations.
+    _pruneBackups(dbPath) {
+        const dir = path.dirname(dbPath);
+        for (const { base, files } of this._backups(dbPath).slice(BACKUP_KEEP)) {
             for (const f of files) {
                 try {
                     fs.rmSync(path.join(dir, f));
