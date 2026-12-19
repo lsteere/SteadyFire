@@ -1928,9 +1928,9 @@ export default function WatchEditPage({
                             return (
                                 <div key={source._key ?? index}>
                                     <div data-source-row={index} style={{ ...getSourceRowStyle(index), ...(srcBroken ? { background: 'var(--attention-wash)', borderRadius: 'var(--radius-sm)' } : {}) }}>
-                                        {/* The whole row opens the When, not just its
-                                            title. The drag handle and the Run lines
-                                            beneath stop their own clicks. */}
+                                        {/* The whole row opens the When, the Run lines
+                                            beneath its title included. Only the drag
+                                            handle stops its own click. */}
                                         <SwipeRow className="item-row pointer"
                                             disabled={!!sourceForm}
                                             onDelete={() => deleteSource(source._key)}
@@ -1972,9 +1972,7 @@ export default function WatchEditPage({
                                                 copy) and under ALL, where the one Run sits
                                                 below the list. */}
                                             {!sharedRun && !showForm && (
-                                                <RunPreview run={source.run} routines={routines} onOpenItem={onOpenItem}
-                                                    emptyLabel={t('watchedit.no_run')}
-                                                    onExpand={() => { if (!sourceForm) { setClosingSourceIndex(null); openEditSourceForm(index); } }} />
+                                                <RunPreview run={source.run} routines={routines} emptyLabel={t('watchedit.no_run')} />
                                             )}
                                         </SwipeRow>
                                     </div>

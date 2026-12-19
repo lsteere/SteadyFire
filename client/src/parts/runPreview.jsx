@@ -11,11 +11,14 @@
 // their collapsed Run through this, and each editor's open drawer holds the
 // editable RoutineList instead — both at once would list each routine twice.
 //
+// ★ NO TAP OF ITS OWN (user, 2026-12-19). A line here used to open its routine,
+// and it fills the row's width, so only the thin line above it opened the row's
+// editor. A tap anywhere on the row opens the row; the routine opens from the
+// Run list inside.
+//
 // Props:
 //   run         — the pair's linked items (routineLink shape)
 //   routines    — full routine list, to ask whether a linked routine takes a value
-//   onOpenItem  — tapping a name opens that routine (optional)
-//   onExpand    — fallback tap target, and the empty line's tap (opens the row)
 //   emptyLabel  — what the line says when the pair runs nothing
 // ============================================================================
 
@@ -26,7 +29,7 @@ import { useUser } from '../context/UserContext.js';
 import { useT }    from '../context/I18nContext.jsx';
 import { isEnabled } from '../../../shared/Utils.js';
 
-export default function RunPreview({ run, routines, onOpenItem, onExpand, emptyLabel }) {
+export default function RunPreview({ run, routines, emptyLabel }) {
     const { t } = useT();
     const { settings } = useUser();
     // A linked routine's value lives on the LINK, but whether it asks for one
@@ -34,14 +37,9 @@ export default function RunPreview({ run, routines, onOpenItem, onExpand, emptyL
     const routineByCid = useMemo(
         () => new Map((routines || []).map(r => [r.routine_cid, r])), [routines]);
 
-    // A tap here is this line's own, never also the row's: the row it hangs
-    // under may open on a tap anywhere (a watch's When), and a routine name
-    // that opened the routine AND the row's drawer would do two things at once.
-    const own = (fn) => fn ? (e) => { e.stopPropagation(); fn(e); } : undefined;
-
     if (!run?.length) {
         return (
-            <div className="row-inline pl-md pointer" onClick={own(onExpand)}>
+            <div className="row-inline pl-md">
                 <CornerDownRightIcon size={ICON_SIZE_SM} className="shrink-0" />
                 <span className="font-md dim">{emptyLabel}</span>
             </div>
@@ -49,11 +47,7 @@ export default function RunPreview({ run, routines, onOpenItem, onExpand, emptyL
     }
 
     return run.map((a, i) => (
-        // The name opens the routine it names, since the row it hangs under is
-        // already open in front of the user. Without an opener it falls back to
-        // expanding the row.
-        <div key={a._key ?? `run-${i}`}
-            className="row-inline pl-md pointer" onClick={own(onOpenItem ? () => onOpenItem(a) : onExpand)}>
+        <div key={a._key ?? `run-${i}`} className="row-inline pl-md">
             <CornerDownRightIcon size={ICON_SIZE_SM} className="shrink-0" />
             <ActionIcon size={ICON_SIZE_SM} className="shrink-0" />
             {/* A parked run is dimmed: the collapsed row is the only place it

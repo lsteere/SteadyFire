@@ -51,10 +51,8 @@ export default function ScheduleDoGrid({
     specialDates = [],
     routines = [],
     onCreateRoutine, newRoutineId, onConsumeNewRoutine,
-    // Tapping a run row — nested under a time-frame, or in a row's Run list —
-    // opens what it points at in its editor. Receives the LINKED ITEM, so an
-    // alert row opens the alert editor exactly as a routine row opens the
-    // routine editor (see RoutineList's onOpenItem).
+    // Tapping an entry in a row's Run list opens what it points at in its
+    // editor. Receives the LINKED ITEM (see RoutineList's onOpenItem).
     onOpenItem,
     // One-tap quick actions for the Do schedule's target service (see RoutineList).
     quickActions = [], onQuickAction,
@@ -156,8 +154,7 @@ export default function ScheduleDoGrid({
                                 read as tied to the time above them. Hidden while the
                                 row is open — the drawer's Run list is the editable copy. */}
                             {!open && (
-                                <RunPreview run={row.run} routines={routines} onOpenItem={onOpenItem}
-                                    onExpand={() => setExpandedKey(row._key)} emptyLabel={t('scheddo.no_run')} />
+                                <RunPreview run={row.run} routines={routines} emptyLabel={t('scheddo.no_run')} />
                             )}
                         </SwipeRow>
 
