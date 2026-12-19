@@ -4,6 +4,9 @@ Problems that are known to happen, where the symptom tends to point at the wrong
 culprit. Each entry says what you'll see, what is really going on, and what to
 do about it.
 
+**Opening the app**
+- [The app won't open on an Android phone](#the-app-wont-open-on-an-android-phone)
+
 **Devices and Thread**
 - [Sensors and buttons report late; plugs and bulbs are instant](#slow-or-delayed-device-reports-firewall)
 - [Every Thread device went offline after the USB radio was unplugged or bumped](#the-whole-thread-network-went-dark-after-the-usb-radio-was-unplugged)
@@ -27,6 +30,33 @@ do about it.
 - [A disk is listed but can't be used](#a-disk-is-listed-but-cant-be-used)
 - [Booted from the backup disk, but no "running from the backup" notice](#booted-from-the-backup-disk-but-no-running-from-the-backup-notice)
 - [Matter devices don't respond for a minute during a backup](#matter-devices-dont-respond-for-a-minute-during-a-backup)
+
+---
+
+## Opening the app
+
+### The app won't open on an Android phone
+
+**Symptom:** on a phone with Android 17 or newer, the browser can't open
+`http://<your-server-ip>:8443`. The page usually loads for a while and then
+times out. The same address works on a computer, and ordinary websites work on
+the phone.
+
+**Cause:** Android 17 makes an app get permission before it can reach anything
+on your home network, and your server is on your home network. The browser is
+the app that needs it, so it is stopped before SteadyFire can load or show a
+message. Android calls the permission **Nearby devices**, the same one it uses
+for Bluetooth, so it can look as if SteadyFire is asking for Bluetooth. It
+isn't: opening the app doesn't use Bluetooth.
+
+**Fix:** on the phone, go to **Settings → Apps →** your browser **→ Permissions
+→ Nearby devices** and choose **Allow**, then open the address again. The
+wording can differ a little from phone to phone. Do this once for each browser
+you use, on each phone.
+
+If **Nearby devices** isn't listed there, update the browser and look again. If
+it is allowed and the address still doesn't open, check that the phone is on
+your home Wi-Fi.
 
 ---
 
