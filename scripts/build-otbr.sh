@@ -72,10 +72,14 @@ OPTIONS=(
     -DOTBR_BACKBONE_ROUTER=ON
     -DOTBR_NAT64=ON
     -DOT_FIREWALL=ON
+    -DOT_READLINE=OFF               # upstream: whatever the build machine has; its
+                                    # bootstrap installs readline, and ncurses comes with it
 )
 
-# Libraries every systemd Linux has. ot-ctl needs only libc.
-ALLOWED_LIBS="libc.so.6 libm.so.6 libstdc++.so.6 libgcc_s.so.1 libsystemd.so.0 libcap.so.2"
+# Libraries every systemd Linux has. ot-ctl needs only libc. The loader is
+# glibc's own (an arm64 C++ program can name it); libsystemd only if the build
+# machine has its headers, which Ubuntu's runners do not.
+ALLOWED_LIBS="libc.so.6 libm.so.6 libstdc++.so.6 libgcc_s.so.1 libsystemd.so.0 libcap.so.2 ld-linux-aarch64.so.1 ld-linux-x86-64.so.2"
 FLOOR_GLIBC="2.35"
 FLOOR_GLIBCXX="3.4.30"
 
