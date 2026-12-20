@@ -25,11 +25,11 @@ import { useT } from '../context/I18nContext.jsx';
 export default function CardRange({ range, measuresLabel, send, onOpenEdit, onDelete, onDuplicate }) {
     const { t } = useT();
 
-    // The copy is made where the Range lives; the card says only what to call it.
-    async function duplicate() {
+    // The copy is made where the Range lives.
+    async function duplicate(name) {
         const { range: created } = await send(COMMANDS.RANGE_DUPLICATE, {
             range_cid: range.range_cid,
-            name:      t('common.copy_of', { name: range.name }),
+            name,
         });
         onDuplicate?.(created);
     }

@@ -37,10 +37,10 @@ export default function CardCurve({ curve, send, onOpenEdit, onDelete, onDuplica
     // The copy is made where the curve lives — the card states only what it is
     // copying and what to call it. Re-declaring the create payload here is what
     // lost a copied curve its description.
-    async function duplicate() {
+    async function duplicate(name) {
         const { curve: created } = await send(COMMANDS.CURVE_DUPLICATE, {
             curve_cid: curve.curve_cid,
-            name:      t('common.copy_of', { name: curve.name }),
+            name,
         });
         onDuplicate?.({ ...created, _local_key: `dup-${created.curve_cid}` });
     }

@@ -21,7 +21,8 @@
 //                  wants tapping to do).
 //   onDelete     — swipe-to-delete handler.
 //   onToggle     — async enable/disable; wired to both the indicator + the menu.
-//   onDuplicate  — async duplicate; wired to the menu item + confirm modal.
+//   onDuplicate(copyName) — async duplicate; wired to the menu item + confirm
+//                  modal. Handed the copy's name, so every card names one alike.
 //   duplicateTitle / duplicateBody — copy for the confirm modal.
 //   showMenu     — show the card menu (default true; false on embedded surfaces).
 //   swipe        — allow swipe-to-delete (default true; e.g. false on a
@@ -46,6 +47,7 @@ import SwipeRow from './rowSwipe.jsx';
 import CardMenu      from './cardMenu.jsx';
 import ModalConfirm  from './modalConfirm.jsx';
 import { EnabledIcon, CopyIcon } from '../utils/Icons.jsx';
+import { stripAutoName } from '../../../shared/Utils.js';
 import { useT } from '../context/I18nContext.jsx';
 
 export default function EditableCard({
@@ -72,7 +74,9 @@ export default function EditableCard({
 
     async function confirmDuplicate() {
         setBusy(true);
-        try { await onDuplicate?.(); }
+        // Without the auto marker: the copy's name is its own from the start, and
+        // a "·" left in the middle of it would mark nothing.
+        try { await onDuplicate?.(t('common.copy_of', { name: stripAutoName(name) })); }
         finally { setBusy(false); setConfirmOpen(false); }
     }
 

@@ -46,10 +46,10 @@ export default function CardScheduleAllow({ schedule, send, devices = null, rout
 
     // The copy is made where the schedule lives, which is also where "every
     // segment, held ones included" is already the projection.
-    async function duplicate() {
+    async function duplicate(name) {
         const { schedule_allow: created } = await send(COMMANDS.SCHEDULE_ALLOW_DUPLICATE, {
             schedule_allow_cid: schedule.schedule_allow_cid,
-            name:               t('common.copy_of', { name: schedule.name }),
+            name,
         });
         onDuplicate?.({ ...created, _local_key: `dup-${created.schedule_allow_cid}` });
     }

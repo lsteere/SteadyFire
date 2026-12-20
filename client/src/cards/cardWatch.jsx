@@ -57,10 +57,10 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
     // cost this card its event sources once (a source that states no conditions
     // is refused outright) and, before that, widened them — and it dropped each
     // source's own switch, so a held source came back on in the copy.
-    async function duplicate() {
+    async function duplicate(name) {
         const { watch: created } = await send(COMMANDS.WATCH_DUPLICATE, {
             watch_cid: watch.watch_cid,
-            name:      t('common.copy_of', { name: watch.name }),
+            name,
         });
         onDuplicate?.({ ...created, _key: `dup-${created.watch_cid}` });
     }

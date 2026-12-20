@@ -22,7 +22,7 @@
 // client/src/parts/timeSpec.js, which is where the words and the widget live.
 //
 // ⚠ BOTH SIDES DO FORMAT A SPEC FOR A HUMAN, and this file used to say only the
-// client did. The server writes derived descriptions (AutoName's Allow and
+// client did. The server writes derived descriptions (AutoName's Do, Allow and
 // curve derivers), in English and on the stored 24h clock, because a stored
 // string serves every reader at once; the client renders the same spec in the
 // reader's own language and time_format. Those are different jobs and stay

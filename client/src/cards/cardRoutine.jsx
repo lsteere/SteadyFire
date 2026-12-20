@@ -113,10 +113,10 @@ export default function CardRoutine({ auto, send, watches = [], devices = null, 
     // original never would, persisted and silent. The server makes the copy
     // now, from the projection it already maintains, and answers with the
     // record itself.
-    async function duplicate() {
+    async function duplicate(name) {
         const { routine: created } = await send(COMMANDS.ROUTINE_DUPLICATE, {
             routine_cid: auto.routine_cid,
-            name:        t('common.copy_of', { name: auto.name }),
+            name,
         });
         onDuplicate?.({ ...created, _local_key: `dup-${created.routine_cid}` });
     }

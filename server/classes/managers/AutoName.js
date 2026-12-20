@@ -41,7 +41,7 @@ import { resolveSourceDisplayValue }    from '../client/command/_shared.js';
 import { cidExists }                    from '../storage/CidReferences.js';
 import { PARAM_MARK, marksTarget, answerOf, routineDisplayName } from '../../../shared/RoutineParam.js';
 import { NOTIFY_CHANNELS }              from '../../../shared/Notify.js';
-import { withOffset }                   from '../../../shared/TimeSpec.js';
+import { withOffset, momentSpec }       from '../../../shared/TimeSpec.js';
 import { loadSteps }                    from '../routine/Steps.js';
 
 // How a Tell Someone step reaches a person, in English — this deriver's language
@@ -510,7 +510,8 @@ export class AutoName {
         // make every such watch describe itself twice. A Do schedule keeps its
         // schedule line, which is not a condition and so does not repeat.
         if (isScheduleDo) {
-            parts.push(`runs a ${sources.length}-step schedule`);
+            const times = this._momentsText(sources);
+            if (times) parts.push(times);
         }
 
         const modeCids = await this._watchModeCids(watch_cid);
@@ -542,6 +543,48 @@ export class AutoName {
             name,
             description: text ? text.charAt(0).toUpperCase() + text.slice(1) : null,
         };
+    }
+
+    /**
+     * A Do schedule's time-frames: "Weekdays at 06:00, 22:00; Weekends at 09:00".
+     * Times that land on the same days are said together. Held time-frames are
+     * left out, as an Allow's held segments are — the description says what the
+     * schedule DOES. Null when none is in force.
+     */
+    _momentsText(sources) {
+        const frames = sources.filter(s => isEnabled(s.enabled))
+            .map(s => {
+                const spec = momentSpec(s);
+                return { days: _recurrenceWords(this._momentRecurrence(spec)), time: _specWords(spec) };
+            })
+            .filter(f => f.days && f.time);
+        if (frames.length === 0) return null;
+
+        const timesByDays = new Map();
+        for (const { days, time } of frames.slice(0, _POINTS_SHOWN)) {
+            const times = timesByDays.get(days) ?? timesByDays.set(days, []).get(days);
+            times.push(time);
+        }
+        const text = [...timesByDays].map(([days, times]) => `${days} at ${times.join(', ')}`).join('; ');
+        const more = frames.length - _POINTS_SHOWN;
+        return more > 0 ? `${text}, +${more} more` : text;
+    }
+
+    /**
+     * The days a Do moment lands on, in the shape an Allow segment's recurrence
+     * has, so one reader words both. The reading is ScheduleDoEngine's
+     * (nextMomentEdge): a special date replaces the days, and no `days` is every day.
+     */
+    _momentRecurrence(spec) {
+        if (!spec) return null;
+        if (spec.special_date) {
+            const { special_date_cid, offset_days } = spec.special_date;
+            return { type: 'holiday', name: this.App.Calendar?.nameOf(special_date_cid) ?? null, offset_days };
+        }
+        const days = Array.isArray(spec.days)
+            ? spec.days.reduce((mask, day) => mask | (1 << day), 0)
+            : DAYS.ALL;
+        return { type: 'weekly', days, holidays: spec.holidays };
     }
 
     /**
@@ -871,10 +914,9 @@ export class AutoName {
     // ⚠ THE ACCEPTED COST IS THE CLOCK. One stored string serves every reader,
     // so the times here are the stored 24h ones while `time_format` stays
     // per-user — measured on this server: three accounts on 12h, one on 24h, and
-    // at least one of them reads a clock that is not theirs. A curve is the only
-    // record whose derived description is pure machine data (times and levels);
-    // a watch's is words, which have no per-user format. Weighed and taken in
-    // exchange for the card saying one thing once.
+    // at least one of them reads a clock that is not theirs. A Do schedule's
+    // description pays it too (_momentsText). Weighed and taken in exchange for
+    // the card saying one thing once.
     //
     // Neither quotes another record's name, with one exception — a holiday
     // segment names its holiday — so nothing outside the record itself can make
@@ -937,8 +979,8 @@ export class AutoName {
         // cards print a description with its marker still on, and a dot
         // separator would make the flag indistinguishable from a delimiter.
         return {
-            description: words.length > _CURVE_POINTS_SHOWN
-                ? `${words.slice(0, _CURVE_POINTS_SHOWN).join(', ')}, +${words.length - _CURVE_POINTS_SHOWN} more`
+            description: words.length > _POINTS_SHOWN
+                ? `${words.slice(0, _POINTS_SHOWN).join(', ')}, +${words.length - _POINTS_SHOWN} more`
                 : words.join(', '),
         };
     }
@@ -957,9 +999,9 @@ function _toWords(str) {
         .replace(/^(.)/, s => s.toUpperCase());
 }
 
-// How many of a curve's points a description spells out before it counts the
-// rest instead.
-const _CURVE_POINTS_SHOWN = 5;
+// How many of a curve's points, or a Do schedule's time-frames, a description
+// spells out before it counts the rest instead.
+const _POINTS_SHOWN = 5;
 
 const _DAY_ABBR   = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const _MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
@@ -968,8 +1010,8 @@ const _MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
 /**
  * One time anchor as text: "20:00", "Sunset", "Sunset −30m".
  *
- * The same three shapes serve an Allow segment's ends and a curve point's start
- * — they are one spec kind stored in two tables — so one reader describes both.
+ * The same three shapes serve an Allow segment's ends, a curve point's start and
+ * a Do moment — one spec kind stored in three tables — so one reader describes all.
  * Null (an Allow's "no start" / "no end") is the CALLER's to name, because the
  * two callers name it differently: a missing end of a window is midnight, a
  * missing curve anchor is a broken row.
@@ -1000,7 +1042,7 @@ function _dayWords(mask) {
     return days.length ? days.join(', ') : null;
 }
 
-/** The recurrence half of a segment: which days it lands on. */
+/** Which days an Allow segment or a Do moment lands on. */
 function _recurrenceWords(r) {
     if (!r) return null;
     if (r.type === 'weekly') {
