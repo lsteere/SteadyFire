@@ -3,7 +3,7 @@
 **One app for the household: it runs your home's Matter and YoLink devices, and keeps everyone's notes, to-do lists and calendar. It runs on a Raspberry Pi you own, and you use it from your phone.**
 
 [![Latest release](https://img.shields.io/github/v/release/lsteere/SteadyFire)](https://github.com/lsteere/SteadyFire/releases/latest)
-[![License: AGPL-3.0](https://img.shields.io/github/license/lsteere/SteadyFire)](LICENSE)
+[![License: AGPL-3.0](https://img.shields.io/github/license/lsteere/SteadyFire)](LICENSE.md)
 
 <p align="center">
   <img src=".github/screenshots/home.png" width="200" alt="Home: modes, devices, and what's coming up">
@@ -257,7 +257,7 @@ sudo systemctl disable --now otbr-agent
 
 Copyright © 2026 Larry Steere.
 
-SteadyFire is free software: you can redistribute it and/or modify it under the terms of the [GNU Affero General Public License](LICENSE) as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed in the hope that it will be useful, but **WITHOUT ANY WARRANTY** — without even the implied warranty of merchantability or fitness for a particular purpose. See the license for details.
+SteadyFire is free software: you can redistribute it and/or modify it under the terms of the [GNU Affero General Public License](LICENSE.md) as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed in the hope that it will be useful, but **WITHOUT ANY WARRANTY** — without even the implied warranty of merchantability or fitness for a particular purpose. See the license for details.
 
 The SteadyFire Helper, an Android app your server offers for download, is part of SteadyFire ([`helper/android/`](helper/android/)) and under the same license. Its own **Licenses** screen holds the license texts and the third-party notices.
 

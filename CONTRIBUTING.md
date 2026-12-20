@@ -21,7 +21,7 @@ This may change later. If it does, this file will say so first.
 
 ## Forks
 
-SteadyFire is under the [AGPL-3.0](LICENSE), so you're free to fork it. If you run a modified version that other people use over a network, the license asks you to offer them your source.
+SteadyFire is under the [AGPL-3.0](LICENSE.md), so you're free to fork it. If you run a modified version that other people use over a network, the license asks you to offer them your source.
 
 ## What to expect
 

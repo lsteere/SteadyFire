@@ -6,7 +6,7 @@ SteadyFire connects to and controls real physical devices — locks, garage
 doors, water valves, sirens, lighting, sensors, and more. This document
 explains, in plain language, the limits of what the software can promise you.
 It supplements, and does not replace, the formal warranty disclaimer and
-limitation of liability in Sections 15–16 of the [LICENSE](LICENSE)
+limitation of liability in Sections 15–16 of the [LICENSE](LICENSE.md)
 (GNU AGPL-3.0), which govern legally.
 
 It covers every part of SteadyFire: the server, the app you open in a browser, and

@@ -1,7 +1,7 @@
 # Third-Party Licenses & Notices
 
 **Everything in this repository is © 2026 Larry Steere and licensed under the
-GNU Affero General Public License v3.0 or later (see [`LICENSE`](LICENSE)), except:**
+GNU Affero General Public License v3.0 or later (see [`LICENSE.md`](LICENSE.md)), except:**
 
 - **three files of the project's own, which are under the MIT License instead**
   (see [`licenses/MIT.txt`](licenses/MIT.txt)): `server/classes/client/tunnel/Protocol.js`,

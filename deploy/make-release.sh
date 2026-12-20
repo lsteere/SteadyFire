@@ -25,7 +25,7 @@
 # server/package.json at the packaged ref. The tarball contains only runtime
 # files: server/, shared/, client/dist/ (built here, so users never need the
 # client toolchain), deploy/, config.example.json, README.md,
-# LICENSE and licenses/ (MIT.txt covers three files, Apache-2.0.txt third-party code).
+# LICENSE.md and licenses/ (MIT.txt covers three files, Apache-2.0.txt third-party code).
 #
 # Dev-only directories are excluded via export-ignore rules in .gitattributes
 # (git archive honors them); the client source tree is removed after the

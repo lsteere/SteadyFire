@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 // Third-party text, full of other people's addresses and hashes.
-const SKIP = /(^|\/)(package-lock\.json|LICENSE|THIRD_PARTY_LICENSES\.md)$|^licenses\//;
+const SKIP = /(^|\/)(package-lock\.json|LICENSE\.md|THIRD_PARTY_LICENSES\.md)$|^licenses\//;
 
 const RULES = [
     { kind: 'MAC address',     pattern: /\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b/gi,  allowed: /^aa[:-]bb[:-]cc[:-]/i },
