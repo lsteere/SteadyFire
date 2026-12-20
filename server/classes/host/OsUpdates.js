@@ -7,15 +7,15 @@
 // Installs the operating system's own updates — every package, the Raspberry
 // Pi's kernel and firmware included — and restarts the machine when one of them
 // needs it. Mounted on App.OsUpdates. Switched on in System Settings → Features
-// (`features.os_updates`, Backup's model); its time, its status and Update now
-// are its card on System Maintenance.
+// (`features.os_updates`); its time, its status and Update now are its card on
+// System Maintenance.
 //
 // ★★ OFF UNTIL A PERSON SWITCHES IT ON — on a fresh install too: it changes
 // the whole machine, and nothing that does that happens unasked (user decision,
 // 2026-11-25). The one Features switch whose absence reads OFF (featureOn's
 // _ABSENT_OFF); config.example.json writes false. Off, nothing runs — not even
-// Update now, as Back up now is refused with backups off — and nothing on the
-// machine changes: the packages it needs are installed by its first run.
+// Update now — and nothing on the machine changes: the packages it needs are
+// installed by its first run.
 //
 // WHEN (user decision, 2026-11-25): the LAST step of the nightly upkeep, which
 // App.Upkeep runs in its one order (host/Upkeep.js) and starts here through

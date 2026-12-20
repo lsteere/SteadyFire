@@ -201,13 +201,11 @@ at the last backup. No re-pairing devices, no rebuilding routines.
 - The default SQLite database. Installs on PostgreSQL cannot take a consistent
   bootable copy, and the feature says so.
 
-**Turning it on:** **System Settings → Advanced Features → Server:
-Bootable Backups**. A **Backup** card then appears on the **System Maintenance** page.
-
-**Setting it up, once:** press **Set Up Backups** on that card. The backup tool
-isn't installed by default, because it runs as root and erases disks, and only a
-server whose owner asked for backups should have one. It takes a few seconds and
-needs the internet. To do it from a shell instead:
+**Setting it up, once:** press **Set Up Backups** on the **Backup** card of the
+**System Maintenance** page. The backup tool isn't installed by default, because
+it runs as root and erases disks, and only a server whose owner asked for backups
+should have one. It takes a few seconds and needs the internet. To do it from a
+shell instead:
 
 ```bash
 sudo bash /opt/steadyfire/current/deploy/setup-backup.sh
@@ -240,7 +238,7 @@ YoLink devices are not affected.
 
 **Is it working?** The **System Monitor** has a *Backup* pip:
 
-- **grey**: backups are switched off, or no disk has been chosen;
+- **grey**: no disk has been chosen, or no backup day is picked;
 - **up**: the last good backup is less than 3 days old;
 - **amber (degraded)**: last night's run failed, the disk isn't plugged in, or
   it is nearly full, but a recent good copy still exists;
@@ -270,8 +268,8 @@ backup disk.
 > encrypted, because an encrypted disk can't boot unattended. Store it like a
 > house key.
 
-Turning the feature switch off stops backups. Your chosen disk and schedule are
-remembered, so turning it back on resumes where it left off.
+**Pausing.** Unpick every day on the card. Nothing runs until you pick one again,
+your chosen disk is remembered, and **Back Up Now** still works.
 
-*Config-file equivalent:* `features.backup`, and `backup.target` /
-`backup.time_spec` in `config.json`.
+*Config-file equivalent:* `backup.target` and `backup.time_spec` in `config.json`
+(`"days": []` is paused).

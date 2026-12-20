@@ -63,8 +63,9 @@
 //   email          — SMTP delivery. not_configured until credentials exist,
 //                    which on a fresh install is the normal, correct state.
 //   backup         — the bootable copy on an adopted disk (App.Backup.health).
-//                    not_configured until a disk is adopted. Degraded and down
-//                    are judged from past runs, not probed: see Backup.health.
+//                    not_configured until a disk is adopted, and while no
+//                    backup day is picked. Degraded and down are judged from
+//                    past runs, not probed: see Backup.health.
 //   os_updates     — the operating system's own updates (App.OsUpdates.health).
 //                    not_configured while switched off or on a machine without
 //                    apt. Judged from past runs, like backup.

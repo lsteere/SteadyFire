@@ -571,9 +571,6 @@ export const FEATURES = [
     // add. Was `discovery.enabled` until it moved here;
     // Config.upgradeLegacyKeys carries an old false across once.
     'discovery',
-    // Backups: off stops scheduled backups, not just the offer to adopt a disk
-    // (design/Backup_Design.md §6, user decision 2026-10-06).
-    'backup',
     // Asking GitHub once a day whether a newer release is out (App.UpdateCheck),
     // for System Maintenance's badge and a notice to the admins. Off, the
     // server never asks. ★ It ships ON on a fresh install, as it did while it

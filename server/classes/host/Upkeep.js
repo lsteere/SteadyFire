@@ -22,7 +22,7 @@
 // when their time has no day picked (then the database is still looked after
 // nightly, and the updates wait for Update now). No setting of its own.
 // The timer stays armed either way and does nothing at its edge while a backup
-// is scheduled, so a backup switched on or off needs no re-arming here.
+// is scheduled, so a backup started or paused needs no re-arming here.
 // ============================================================================
 
 import { log }                     from '../../../shared/Utils.js';

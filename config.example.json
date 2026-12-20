@@ -58,7 +58,6 @@
         "curves":             false,
         "modes":              false,
         "nested_locations":   false,
-        "backup":             false,
         "os_updates":         false,
         "discovery":          true,
         "update_check":       true

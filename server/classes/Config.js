@@ -20,8 +20,9 @@ import path            from 'path';
 import { fileURLToPath } from 'url';
 
 import { log, setDebug } from '../../shared/Utils.js';
-import { EVENTS, SWIPE_CANCEL_SECONDS_DEFAULT, SWIPE_HOLD_MS_DEFAULT, TOGGLE_HOLD_MS_DEFAULT, FEATURES, featureOn } from '../../shared/Shared.js';
+import { EVENTS, SWIPE_CANCEL_SECONDS_DEFAULT, SWIPE_HOLD_MS_DEFAULT, TOGGLE_HOLD_MS_DEFAULT, BACKUP_TIME_SPEC_DEFAULT, FEATURES, featureOn } from '../../shared/Shared.js';
 import { repeatLimits } from '../../shared/RoutineBlocks.js';
+import { parseSpec } from '../../shared/TimeSpec.js';
 import { defaultNoticeDays, houseNoticeDays } from '../../shared/DateRules.js';
 import { patchRestarts } from '../../shared/ConfigRestart.js';
 import { isOutputDevice } from '../../shared/Audio.js';
@@ -768,6 +769,11 @@ export class Config {
      * instead would quietly start scanning in a house that had turned it off.
      * `update_check.enabled` became `features.update_check` (2026-12-16) the
      * same way, for the same reason: it would start asking GitHub.
+     *
+     * ★ The `features.backup` switch is gone (2026-12-20). An old `false` over a
+     * chosen disk becomes a schedule with no day picked, which is how backups
+     * are paused (Backup.paused): dropped alone, the server would start writing
+     * to that disk every night again. The disk and the time are kept.
      */
     async upgradeLegacyKeys() {
         const cfg     = this.App.config;
@@ -777,12 +783,16 @@ export class Config {
             && Object.prototype.hasOwnProperty.call(cfg.discovery, 'enabled');
         const update_check_moved = this._isPlainObject(cfg.update_check)
             && Object.prototype.hasOwnProperty.call(cfg.update_check, 'enabled');
+        const backup_switch = this._isPlainObject(cfg.features)
+            && Object.prototype.hasOwnProperty.call(cfg.features, 'backup');
+        const backup_paused = backup_switch && cfg.features.backup === false && !!cfg.backup?.target;
         // Each protocol's own retired settings. Every one is asked: the edit IS
         // the question, so this must not stop at the first.
         const protocols = (this.App.SwitchableAdapters ?? [])
             .filter(Class => Class.upgradeConfig(cfg))
             .map(Class => Class.PROTOCOL);
-        if (retired.length === 0 && !discovery_moved && !update_check_moved && protocols.length === 0) return;
+        if (retired.length === 0 && !discovery_moved && !update_check_moved && !backup_switch
+            && protocols.length === 0) return;
 
         // write() serializes this.App.config wholesale, so deleting the keys from
         // the live object before the write is what removes them from disk.
@@ -801,6 +811,11 @@ export class Config {
             // Left holding nothing (no repo override), the section goes too.
             if (Object.keys(cfg.update_check).length === 0) delete cfg.update_check;
         }
+        if (backup_paused) {
+            const spec = parseSpec(cfg.backup.time_spec) ?? BACKUP_TIME_SPEC_DEFAULT;
+            cfg.backup.time_spec = { ...spec, days: [] };
+        }
+        if (backup_switch) delete cfg.features.backup;
         await this.write({});
 
         if (retired.length > 0) {
@@ -815,6 +830,11 @@ export class Config {
         if (update_check_moved) {
             log(this.App, 'INFO', 'Config',
                 'Moved update_check.enabled to features.update_check');
+        }
+        if (backup_switch) {
+            log(this.App, 'INFO', 'Config', backup_paused
+                ? 'Removed features.backup — backups were switched off, so no backup day is picked now'
+                : 'Removed features.backup — the Backup card no longer needs a switch');
         }
         if (protocols.length > 0) {
             log(this.App, 'INFO', 'Config',
@@ -851,9 +871,9 @@ export class Config {
             reloaded.push('holiday_sets');
         }
 
-        // The backup schedule, or the switch that turns backups off: re-arm, or
-        // disarm, at once rather than at the next edge.
-        if (patch.backup || patch.features) {
+        // The backup schedule: re-arm, or disarm, at once rather than at the
+        // next edge.
+        if (patch.backup) {
             this.App.Backup?.rearm();
             reloaded.push('backup');
         }

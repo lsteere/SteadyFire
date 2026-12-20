@@ -31,6 +31,12 @@
 // location, the holiday sets or the special dates change. Nothing about the
 // next run is stored; a missed edge is skipped.
 //
+// ★★ NO ON/OFF OF ITS OWN (user decision, 2026-12-20; there was a Features
+// switch until then). Nothing runs until a person has set the tool up and
+// chosen a disk, and a schedule with no day picked is how backups are PAUSED:
+// the disk and the time are kept and Back up now still works. Being a choice,
+// it is not a fault — health() reads it as not configured.
+//
 // NIGHTLY UPKEEP: each scheduled run starts the rest of the night's upkeep
 // when it ends (_thenUpkeep, host/Upkeep.js) — the database's check, then the
 // operating system's updates. A backup and an update never overlap: a backup
@@ -77,7 +83,7 @@ import os                  from 'os';
 import path                from 'path';
 import fs, { promises as fsp } from 'fs';
 import { log, personName } from '../../../shared/Utils.js';
-import { LOG_EVENT, ORIGIN, featureOn, BACKUP_TIME_SPEC_DEFAULT,
+import { LOG_EVENT, ORIGIN, BACKUP_TIME_SPEC_DEFAULT,
          formatDurationWords } from '../../../shared/Shared.js';
 import { isMissedEdge }    from '../../../shared/Day.js';
 import { parseSpec }       from '../../../shared/TimeSpec.js';
@@ -230,7 +236,7 @@ export class Backup {
      * @param {string} why  the end of the sentence: "because …"
      */
     _recordMissed(due, why) {
-        if (!this.enabled || !this.target || this.restored || !this.App.Database?.can_snapshot) return;
+        if (!this.target || this.restored || !this.App.Database?.can_snapshot) return;
         log(this.App, 'WARN', 'Backup', `The backup due at ${due.toISOString()} did not run ${why}`);
         this._finish({ ok: false, kind: 'run', stage: null, duration_ms: 0, code: _MISSED,
                        due_at: due.toISOString(),
@@ -246,14 +252,20 @@ export class Backup {
         return parseSpec(this.App.config?.backup?.time_spec) ?? BACKUP_TIME_SPEC_DEFAULT;
     }
 
+    /** No day is picked: backups run only by hand, because a person said so. */
+    get paused() {
+        const { days } = this.time_spec;
+        return Array.isArray(days) && days.length === 0;
+    }
+
     /**
-     * Arm the next scheduled run, or nothing when backups are off or there is
-     * no disk. Safe to call any time: arming over the same key replaces it.
+     * Arm the next scheduled run, or nothing when backups are paused or there
+     * is no disk. Safe to call any time: arming over the same key replaces it.
      */
     rearm() {
         this.App.Timer?.cancelCountdown(_TIMER_KEY);
         this._next_at = null;
-        if (!this.enabled || !this.target || this.restored) return;
+        if (!this.target || this.restored || this.paused) return;
 
         const next = this.App.ScheduleDoEngine?.nextMomentEdge(this.time_spec, new Date());
         if (!next) {
@@ -349,28 +361,30 @@ export class Backup {
     // ========================================================================
 
     /**
-     * { reachable, gaps } for HealthMonitor: reachable null = not configured,
-     * false = down, true = up (degraded when gaps are present). gaps are codes,
+     * { reachable, gaps } for HealthMonitor: reachable null = not configured
+     * (no disk, or paused), false = down, true = up (degraded when gaps are present). gaps are codes,
      * shown as monitor.gap_<code>, first one first.
      *
      *   down      backup_overdue  — two scheduled runs since the last good
      *                               backup have passed, or there never was one
      *             backup_failing  — the last two SCHEDULED runs both failed
-     *   degraded  backup_unscheduled — no day is picked, so nothing will run
+     *   degraded  backup_unscheduled — days are picked but no time comes round
+     *                               (a sunset time with no home location set)
      *             backup_low_space, backup_last_failed, backup_disk_missing
      *
      * ★ OVERDUE IS MEASURED IN THE SCHEDULE'S OWN RUNS, not in days. A fixed
      * window alarmed every Wednesday on a Sundays-only schedule. Two missed, as
      * backup_failing counts two failed: one bad night is degraded.
-     * ★ NO DAYS PICKED is a choice, so it never notifies — but it stays on the
-     * Monitor (and Home) as a reminder, since nothing else will say it.
+     * ★ PAUSED (no day picked) is a choice, so it warns of nothing — not even
+     * of a disk that is away or of old runs that failed. The card says it.
      */
     health() {
-        if (!this.enabled || !this.target || !this.App.Database?.can_snapshot) {
+        if (!this.target || !this.App.Database?.can_snapshot) {
             return { reachable: null, gaps: [] };
         }
         // The backup disk is the running system: there is no backup.
         if (this.restored) return { reachable: false, gaps: ['backup_restored'] };
+        if (this.paused)   return { reachable: null, gaps: [] };
 
         const Scheduled_ = this._Recent_.filter(Row => !Row.by_hand && Row.code !== _NOT_ATTACHED);
 
@@ -393,7 +407,8 @@ export class Backup {
     }
 
     // When the schedule next comes round after `at`, by the same rule that
-    // arms it — or null when it never does (no day picked).
+    // arms it — or null when it never does (no day picked, or a sun time with
+    // no home location).
     _edgeAfter(at) {
         return this.App.ScheduleDoEngine?.nextMomentEdge(this.time_spec, at)?.at ?? null;
     }
@@ -422,11 +437,6 @@ export class Backup {
     // PUBLIC API
     // ========================================================================
 
-    /** Switched on in System Settings → Features. Off means no backups at all. */
-    get enabled() {
-        return featureOn(this.App.config?.features, 'backup');
-    }
-
     /** The adopted disk: { ptuuid, label, size }, or null. */
     get target() {
         return this.App.config?.backup?.target ?? null;
@@ -449,13 +459,13 @@ export class Backup {
     }
 
     /**
-     * When the next scheduled backup will start, or null when none will — off,
-     * no disk, running from the backup disk, a database it cannot copy, or no
+     * When the next scheduled backup will start, or null when none will — no
+     * disk, running from the backup disk, a database it cannot copy, or no
      * day picked. While it is a time, the operating system's updates follow
      * each scheduled backup rather than keeping a time of their own.
      */
     nextScheduledAt() {
-        if (!this.enabled || !this.target || this.restored || !this.App.Database?.can_snapshot) return null;
+        if (!this.target || this.restored || !this.App.Database?.can_snapshot) return null;
         return this._edgeAfter(new Date());
     }
 
@@ -468,7 +478,6 @@ export class Backup {
         const last_good = History_.find(Row => Row.ok)
             ?? await this._lastGood();
         return {
-            enabled:      this.enabled,
             db_supported: !!this.App.Database?.can_snapshot,
             supported:     !!this.App.Host?.backupSupported(),
             set_up:        !!this.App.Host?.backupInstalled(),
@@ -810,7 +819,6 @@ export class Backup {
         if (this.App.BorderRouterInstall?.running) {
             throw this._error('border_router_installing', 'The border router is being installed. Try again when it finishes.');
         }
-        if (!this.enabled) throw this._error('disabled', 'Backups are switched off in System Settings → Features.');
         if (!this.App.Database?.can_snapshot) {
             throw this._error('unsupported', 'This database cannot be included in a bootable backup.');
         }

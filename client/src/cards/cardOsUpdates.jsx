@@ -4,8 +4,8 @@
 // ============================================================================
 // cardOsUpdates.jsx — System Maintenance → Operating System Updates
 // ============================================================================
-// Backup's model, card for card: the switch is System Settings → Features
-// (`features.os_updates`), and off hides this card; everything else is here —
+// The switch is System Settings → Features (`features.os_updates`), and off
+// hides this card; everything else is here, laid out as the Backup card is —
 // the time, how the updates are going, and Update now. A view of App.OsUpdates
 // (server/classes/host/OsUpdates.js).
 //

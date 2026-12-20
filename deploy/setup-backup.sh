@@ -20,8 +20,8 @@
 #
 # Installs, all root-owned: /usr/local/sbin/<slug>-backup, a pinned and
 # checksummed rpi-clone in /usr/local/lib/<slug>, and /etc/sudoers.d/<slug>-backup.
-# Then turn backups on in System Settings → Advanced Features and choose a disk
-# on the Backup card. See install_backup_tools in _lib.sh, and design/Backup_Design.md.
+# Then choose a disk on the Backup card, on System Maintenance. See
+# install_backup_tools in _lib.sh, and design/Backup_Design.md.
 #
 # Options:
 #   --user NAME    account the server runs as (default: read from its unit)
@@ -77,5 +77,5 @@ if ! install_backup_tools "$(dirname "$SCRIPT_DIR")" "$SERVICE_USER" | tee "$OUT
 fi
 
 write_result true ""
-say "Bootable backups are ready. Turn them on in System Settings → Advanced Features →"
-say "Server: Bootable Backups, then choose a disk on the Backup card."
+say "Bootable backups are ready. Choose a disk on the Backup card, on the System"
+say "Maintenance page."

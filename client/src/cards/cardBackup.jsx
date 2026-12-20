@@ -16,16 +16,16 @@
 // minutes, its stage changes a few times, and a 3-second poll of an in-memory
 // status is cheaper than a broadcast channel the rest of the app never reads.
 //
-// ★ The card is shown only while the feature is switched on. Off means no
-// backups at all (user decision, 2026-10-06) — the one feature switch over an
-// activity rather than a kind of record.
+// ★★ ALWAYS SHOWN, with no Features switch (user decision, 2026-12-20): setting
+// the tool up and choosing a disk are the approval, and unpicking every day is
+// the pause. A server that can never do backups says so here, which is also
+// where its status icon leads.
 // ============================================================================
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { useUser }  from '../context/UserContext.js';
 import { useT }     from '../context/I18nContext.jsx';
-import { useFeature } from '../hooks/useFeature.js';
 import { useCardStatus }  from '../hooks/useCardStatus.js';
 import { connectionLost } from '../hooks/useWebSocket.js';
 import CollapseCard   from '../parts/cardCollapse.jsx';
@@ -56,7 +56,6 @@ function duration(ms, t) {
 export default function BackupCard({ open, send, focus }) {
     const { t }        = useT();
     const { settings, user } = useUser();
-    const on           = useFeature('backup');
 
     const [probe,    setProbe]    = useState(null);    // { host, disks } | null
     const [probing,  setProbing]  = useState(false);
@@ -91,7 +90,7 @@ export default function BackupCard({ open, send, focus }) {
     }, [t]);
 
     const { status, loadStatus, loadError } = useCardStatus(send, COMMANDS.SYSTEM_BACKUP_STATUS,
-        { on: open && on, poll: Status_ => Status_.running || Status_.setting_up, poll_ms: _POLL_MS });
+        { on: open, poll: Status_ => Status_.running || Status_.setting_up, poll_ms: _POLL_MS });
     useEffect(() => { if (loadError) fail(loadError); }, [loadError, fail]);
 
     const lookForDisks = useCallback(() => {
@@ -101,9 +100,9 @@ export default function BackupCard({ open, send, focus }) {
     }, [send, fail]);
 
     useEffect(() => {
-        if (!open || !on) return;
+        if (!open) return;
         setError(''); setPermErr(false); setProbe(null); setSetUpRefused(false);
-    }, [open, on]);
+    }, [open]);
 
     // Could this server ever do bootable backups: a Raspberry Pi, on SQLite.
     const usable    = !!status?.supported && !!status.db_supported;
@@ -111,9 +110,9 @@ export default function BackupCard({ open, send, focus }) {
 
     // The disk list is only needed while there is no backup disk.
     useEffect(() => {
-        if (open && on && usable && status.set_up && !settingUp
+        if (open && usable && status.set_up && !settingUp
             && !status.target && !status.running && !probe) lookForDisks();
-    }, [open, on, usable, settingUp, status, probe, lookForDisks]);
+    }, [open, usable, settingUp, status, probe, lookForDisks]);
 
     // Seed the editor from what the server arms — unless it is mid-edit, so a
     // poll during a run cannot overwrite what the person is typing.
@@ -183,8 +182,6 @@ export default function BackupCard({ open, send, focus }) {
         setProbe(null);
         await start(COMMANDS.SYSTEM_BACKUP_FORGET);
     }
-
-    if (!on) return null;
 
     // Opt-in (deploy/setup-backup.sh): until it has run, the card's whole job
     // is to offer it — a button, or the command where the server cannot start it.
@@ -271,7 +268,7 @@ export default function BackupCard({ open, send, focus }) {
                             <DayChips value={schedule.mask}
                                 onToggle={bit => editSchedule({ mask: schedule.mask ^ bit })} />
                             {!status.next_at && !schedDirty && !status.restored && (
-                                <span className="font-md text-warning">{t('serverconfig.backup_unscheduled')}</span>
+                                <span className="font-md">{t('serverconfig.backup_unscheduled')}</span>
                             )}
                         </div>
                     )}
