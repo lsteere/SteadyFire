@@ -325,12 +325,27 @@ else
     # Submodules are fetched in full here: OTBR's bootstrap fetches them
     # shallowly and ignores a failure (`|| true`), which on a commit behind
     # upstream fails silently.
-    if ! { { [ -d "$SRC/.git" ] || git clone --quiet "$OTBR_REPO" "$SRC"; } \
-            && git -C "$SRC" fetch --quiet origin \
+    # The fetch is only for a checkout made before the pinned commit changed:
+    # a fresh clone already holds it, and asking GitHub again is one more
+    # connection that can hang (tst, 2026-12-20: the clone took 5 s, the fetch
+    # after it hung for 5 minutes).
+    fetch_source() {
+        { [ -d "$SRC/.git" ] || git clone --quiet "$OTBR_REPO" "$SRC"; } \
+            && { git -C "$SRC" cat-file -e "$OTBR_REF^{commit}" 2>/dev/null \
+                 || git -C "$SRC" fetch --quiet origin; } \
             && git -C "$SRC" checkout --quiet --detach "$OTBR_REF" \
-            && git -C "$SRC" submodule update --init --recursive; }; then
-        stop "Downloading the border router's source failed. Its log is in the system journal; try again in a while."
-    fi
+            && git -C "$SRC" submodule update --init --recursive
+    }
+    # One connection that hangs or drops ends a try, so try again, keeping
+    # what is already downloaded: each step above reuses it.
+    tries=3
+    for try in $(seq 1 "$tries"); do
+        fetch_source && break
+        [ "$try" -lt "$tries" ] \
+            || stop "Downloading the border router's source failed $tries times. Its log is in the system journal; try again in a while."
+        say "Downloading the border router's source failed (try $try of $tries). Trying again in 30 seconds ..."
+        sleep 30
+    done
 
     # Compile jobs that fit beside the server: about 500 MB each of the memory
     # AVAILABLE now (its largest file took 494 MB on a Pi 3), never more than
