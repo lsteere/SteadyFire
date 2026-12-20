@@ -735,7 +735,7 @@ install_setup_unit() {
 # ----------------------------------------------------------------------------
 ensure_otbr_install() {
     install_setup_unit "$1" otbr-install otbr-setup \
-        "install the Thread border router" "Matter Config -> Thread -> Install border router" 3h \
+        "install the Thread border router" "Matter Config -> Thread -> Install border router" 30min \
         "setup-otbr.sh --prefix $PREFIX" \
         setup-otbr.sh _lib.sh systemd/otbr-agent.service.template
 }

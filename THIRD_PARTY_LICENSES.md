@@ -84,16 +84,31 @@ in, `deploy/setup-backup.sh` downloads it from upstream at a pinned commit (and
 `deploy/update.sh` refreshes it there), checks it against a pinned checksum, and keep it in `/usr/local/lib/steadyfire/`. SteadyFire
 runs it as a separate program — no linking, no combined work.
 
-## OpenThread Border Router (Thread) — BSD-3-Clause, not distributed
+## OpenThread Border Router (Thread) — BSD-3-Clause, distributed as a separate download
 
 A server's own Thread border router is [OpenThread Border Router](https://github.com/openthread/ot-br-posix)
-(ot-br-posix, with [OpenThread](https://github.com/openthread/openthread) inside it), which is
-**BSD-3-Clause**.
+(ot-br-posix, with [OpenThread](https://github.com/openthread/openthread) inside it).
 
-**This project does not redistribute it.** On a machine whose operator opts in,
-`deploy/setup-otbr.sh` fetches its source from upstream at a pinned commit and builds it there,
-with the build tools its own bootstrap installs from the distribution. SteadyFire talks to it
-only over its REST API on loopback, as a separate program — no linking, no combined work.
+**This project builds it, unmodified, and distributes the build** — not in the repository or the
+server release, but as the files of this repository's `otbr-v<version>` releases, which
+`deploy/setup-otbr.sh` downloads, on a machine whose operator opts in, and checks against a pinned
+checksum. [`scripts/build-otbr.sh`](scripts/build-otbr.sh) builds it on GitHub Actions
+([`.github/workflows/otbr.yml`](.github/workflows/otbr.yml)) from upstream's monthly release at a
+pinned commit; its source is upstream's at that commit, which every build names in its `BUILD`
+file. SteadyFire talks to it only over its REST API on loopback, as a separate program — no
+linking, no combined work.
+
+Each build carries the full license texts of what is compiled into it in its `LICENSES/`
+folder, with upstream's `NOTICE`:
+
+- OpenThread Border Router — Copyright (c) 2017, The OpenThread Authors. **BSD-3-Clause**.
+- OpenThread — Copyright (c) 2016, The OpenThread Authors. **BSD-3-Clause**.
+- [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) — Copyright The Mbed TLS Contributors.
+  Offered under Apache-2.0 OR GPL-2.0-or-later; distributed here under **Apache-2.0**
+  ([`licenses/Apache-2.0.txt`](licenses/Apache-2.0.txt)).
+- [cJSON](https://github.com/DaveGamble/cJSON) — Copyright (c) 2009-2017 Dave Gamble and cJSON
+  contributors. **MIT**.
+- [cpp-httplib](https://github.com/yhirose/cpp-httplib) — Copyright (c) 2017 yhirose. **MIT**.
 
 ## React, React DOM & Scheduler
 

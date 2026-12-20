@@ -7,7 +7,7 @@
 // ============================================================================
 // Installed root-owned as /usr/local/sbin/<slug>-thread-radio (deploy/_lib.sh
 // ensure_thread_radio), the one thing the server's sudoers rule lets it run for
-// the radio (spec D5). Building the border router stays setup-otbr.sh's; this
+// the radio (spec D5). Installing the border router stays setup-otbr.sh's; this
 // changes only WHICH radio it drives.
 //
 //   <slug>-thread-radio set --usb=/dev/serial/by-id/… [--baud=N]

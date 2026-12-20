@@ -9,25 +9,13 @@
 // A job row is server/classes/monitor/Jobs.js's shape.
 // ============================================================================
 
-// An install's time left is guessed from its own pace, once it has built
-// enough steps for the pace to mean something.
-const _ESTIMATE_AFTER_STEPS = 20;
-
 /**
- * Where a border router install has got to: its stage, and while building,
- * ninja's count with the time left at the pace so far.
+ * Where a border router install has got to: its stage.
  *
- * @param {{stage, step, steps, stage_at}} Install
+ * @param {{stage}} Install
  */
 export function installProgress(Install, t) {
-    if (Install.stage !== 'building' || !Install.steps) {
-        return t(`thread.install_stage_${Install.stage ?? 'queued'}`);
-    }
-    const Built = t('thread.install_stage_building', { step: Install.step, steps: Install.steps });
-    const elapsed_ms = Install.stage_at ? Date.now() - Date.parse(Install.stage_at) : 0;
-    if (Install.step < _ESTIMATE_AFTER_STEPS || !(elapsed_ms > 0)) return Built;
-    const count = Math.max(1, Math.ceil(elapsed_ms / Install.step * (Install.steps - Install.step) / 60_000));
-    return `${Built} · ${t('thread.install_minutes_left', { count })}`;
+    return t(`thread.install_stage_${Install.stage ?? 'queued'}`);
 }
 
 // A server update's runner (deploy/server-update.sh) records a phase for each

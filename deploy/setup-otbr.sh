@@ -14,14 +14,16 @@
 # firewall and NAT rules. Whoever plugs a Thread radio into this machine runs
 # this once.
 #
-# Builds OpenThread Border Router (ot-br-posix) from upstream at a pinned
-# commit, runs it as a supervised otbr-agent.service on the radio, and leaves it
-# running with NO network. The app's Thread card (Matter Config) then starts a
-# new network on it, or joins one.
+# Installs OpenThread Border Router (ot-br-posix), as this project builds it
+# from upstream's release (scripts/build-otbr.sh, on GitHub Actions) and pins it
+# here by sha256, runs it as a supervised otbr-agent.service on the radio, and
+# leaves it running with NO network. The app's Thread card (Matter Config) then
+# starts a new network on it, or joins one.
 #
 # Options:
-#   --prefix DIR   install root (default /opt/steadyfire); the source is kept
-#                  in DIR/ot-br-posix
+#   --prefix DIR   install root (default /opt/steadyfire). Before 0.17 this
+#                  script BUILT OTBR, from source kept in DIR/ot-br-posix; a
+#                  run here removes that source and what its build installed.
 #   --radio PATH   the radio (default: the radio already named in
 #                  /etc/default/otbr-agent, else the only device in
 #                  /dev/serial/by-id)
@@ -41,13 +43,12 @@
 # too, writes what it is doing to /var/lib/$SLUG/otbr-install.json, which the
 # Thread card shows (host/BorderRouterInstall.js).
 #
-# ★★ THE SERVER KEEPS RUNNING (Q13, proven on a Pi 3 on 2026-12-08). The build
-# runs one compile job per ~500 MB of memory AVAILABLE beside the server, marks
-# itself the kernel's first choice to kill, and takes the CPU and the disk only
-# when nothing else wants them. A memory cap would be neater, and cannot work:
-# Raspberry Pi OS boots with the kernel's memory accounting switched off.
+# ★★ NOTHING IS COMPILED HERE. The bundle is a few MB: the two programs,
+# upstream's own setup scripts, and the licenses. The machine's networking is
+# set up by upstream's script/setup itself, run without its build
+# (script/host-setup in the bundle), so it is what upstream's setup would do.
 #
-# Running it again rebuilds only when the pinned commit has changed. The unit
+# Running it again installs only when the pinned version has changed. The unit
 # is rewritten every time. ★ The radio is KEPT: /etc/default/otbr-agent is the
 # one record of which radio this server drives, so a run without --radio keeps
 # the radio named there, exactly as written, whatever kind it is. --radio
@@ -59,14 +60,10 @@
 # the options line names none, which is how "none" is written (D14). The app's
 # Thread card chooses the radio (the $SLUG-thread-radio chooser this installs).
 #
-# ⚠ OTBR's bootstrap installs bind9 and rsyslog. Neither is needed: OpenThread
-# forwards Thread devices' DNS to this machine's own resolver, the journal
-# already keeps the logs, and bind9 answers DNS on every address the machine
-# has. Both are removed again, unless they were installed before this ran.
-#
-# ⚠ OpenThread Border Router is BSD-3-Clause. It is built HERE, from upstream,
-# at the operator's direction. This project never redistributes it, and talks
-# to it only over its loopback REST API. See THIRD_PARTY_LICENSES.md.
+# ⚠ OpenThread Border Router is BSD-3-Clause, with BSD, Apache-2.0 and MIT code
+# inside it. This project redistributes it as built, with every license in the
+# bundle's LICENSES/ (kept under OTBR_HOME), and talks to it only over its
+# loopback REST API. See THIRD_PARTY_LICENSES.md.
 # ============================================================================
 set -euo pipefail
 
@@ -74,10 +71,18 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=deploy/_lib.sh
 . "$SCRIPT_DIR/_lib.sh"
 
-# The commit every server builds: the one the server's REST client was measured
-# against (server/classes/host/ThreadBorderRouter.js). Change it deliberately.
-OTBR_REPO="https://github.com/openthread/ot-br-posix"
-OTBR_REF="563d4381c34e69d8552e97933eefe32138ffd176"
+# The border router every server installs: scripts/build-otbr.sh's VERSION,
+# built by .github/workflows/otbr.yml and published as the prerelease
+# otbr-vVERSION. Its REST API is the one the server's client was checked
+# against (server/classes/host/ThreadBorderRouter.js). Moving it:
+# docs/release-process.md. A sum that does not match stops the install.
+OTBR_VERSION="2026.12.0-1"
+OTBR_SHA256_ARM64=""
+OTBR_SHA256_X64=""
+REPO="lsteere/SteadyFire"
+# Root's, never in the prefix: the prefix is writable by the server's group,
+# and these run as root (ensure_node's rule).
+OTBR_HOME="/usr/local/lib/$SLUG/otbr"
 
 PREFIX="/opt/$SLUG"
 RADIO=""
@@ -93,7 +98,7 @@ while [ $# -gt 0 ]; do
         --baud)     BAUD="$2";   BAUD_GIVEN=1; shift 2 ;;
         --infra)    INFRA="$2";  shift 2 ;;
         --no-start) NO_START=1;  shift ;;
-        -h|--help)  sed -n '5,70p' "$0"; exit 0 ;;
+        -h|--help)  sed -n '5,67p' "$0"; exit 0 ;;
         *)          fail "Unknown option: $1" ;;
     esac
 done
@@ -109,9 +114,8 @@ mkdir -p "$STATE_DIR"
 #   started_at   when this run began
 #   (the server matches its own request by finished_at: a request while a run
 #   is going joins that run)
-#   stage        checking | fetching | tools | building | installing | starting
-#   stage_at     when that stage began (the card's time left is built from it)
-#   step, steps  ninja's own [n/N] while building
+#   stage        checking | fetching | installing | starting
+#   stage_at     when that stage began
 #   finished_at, ok, message   once it has ended
 # Every way out goes through stop (failed) or finish (done); the EXIT trap
 # catches anything else, such as a command `set -e` ended the run on.
@@ -120,8 +124,6 @@ STATUS_FILE="$STATE_DIR/otbr-install.json"
 STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 STAGE="checking"
 STAGE_AT="$STARTED_AT"
-STEP=0
-STEPS=0
 FINISHED=0
 
 write_status() {   # write_status [true|false message]
@@ -129,26 +131,29 @@ write_status() {   # write_status [true|false message]
     if [ $# -gt 0 ]; then
         ended=", \"finished_at\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\", \"ok\": $1, \"message\": $(json_string "$2")"
     fi
-    printf '{ "started_at": "%s", "stage": "%s", "stage_at": "%s", "step": %d, "steps": %d%s }\n' \
-        "$STARTED_AT" "$STAGE" "$STAGE_AT" "$STEP" "$STEPS" "$ended" > "$STATUS_FILE.tmp"
+    printf '{ "started_at": "%s", "stage": "%s", "stage_at": "%s"%s }\n' \
+        "$STARTED_AT" "$STAGE" "$STAGE_AT" "$ended" > "$STATUS_FILE.tmp"
     chmod 0644 "$STATUS_FILE.tmp"
     mv -f "$STATUS_FILE.tmp" "$STATUS_FILE"
 }
 
-stage() { STAGE="$1"; STAGE_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ); STEP=0; STEPS=0; write_status; }
+stage() { STAGE="$1"; STAGE_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ); write_status; }
 stop()   { FINISHED=1; write_status false "$*"; fail "$*"; }
 finish() { FINISHED=1; write_status true "$*"; say "$*"; exit 0; }
 trap '[ "$FINISHED" -eq 1 ] || write_status false "The install stopped unexpectedly. Its log is in the system journal."' EXIT
 write_status
-for tool in systemctl curl ip; do
+for tool in systemctl curl ip tar sha256sum; do
     command -v "$tool" >/dev/null 2>&1 || stop "'$tool' is required but not installed. Install it with the package manager, then try again."
 done
 [[ "$BAUD" =~ ^[0-9]+$ ]] || stop "--baud takes a number, e.g. 460800"
 
+# The version installed here, as this script last installed it.
+VERSION_FILE="$STATE_DIR/otbr-version"
+# What a version of this script before 0.17 left: the source it built from,
+# the commit it built, and the packages OTBR's bootstrap added (bind9, rsyslog)
+# that it had still to remove.
 SRC="$PREFIX/ot-br-posix"
 BUILT_REF_FILE="$STATE_DIR/otbr-built-ref"
-# Packages OTBR's bootstrap added that this machine did not have before. Kept
-# in a file so a run that fails part-way still removes them on the next run.
 ADDED_FILE="$STATE_DIR/otbr-added-packages"
 UNIT="otbr-agent.service"
 DEFAULTS="/etc/default/otbr-agent"
@@ -245,46 +250,39 @@ if [ -n "$RADIO" ]; then
 fi
 
 # ----------------------------------------------------------------------------
-# Whether a build is needed, and if so, whether it can succeed: checked before
-# anything on the machine changes, so a run refused here leaves it as it was.
+# Whether to install, and which build: checked before anything on the machine
+# changes, so a run refused here leaves it as it was.
 # ----------------------------------------------------------------------------
-NEED_BUILD=1
-if [ "$(cat "$BUILT_REF_FILE" 2>/dev/null || true)" = "$OTBR_REF" ] && [ -x /usr/sbin/otbr-agent ]; then
-    NEED_BUILD=0
+case "$(uname -m)" in
+    aarch64) ARCH=arm64; SHA256="$OTBR_SHA256_ARM64" ;;
+    x86_64)  ARCH=x64;   SHA256="$OTBR_SHA256_X64" ;;
+    *)       stop "There is no border router build for this machine ($(uname -m)), only for 64-bit ARM and x86." ;;
+esac
+[[ "$SHA256" =~ ^[0-9a-f]{64}$ ]] || stop "This release pins no border router build for $ARCH."
+NAME="otbr-$OTBR_VERSION-linux-$ARCH"
+BUNDLE="$OTBR_HOME/$NAME"
+
+NEED_INSTALL=1
+if [ "$(cat "$VERSION_FILE" 2>/dev/null || true)" = "$OTBR_VERSION" ] \
+    && [ -x /usr/sbin/otbr-agent ] && [ -x "$BUNDLE/script/host-setup" ]; then
+    NEED_INSTALL=0
 fi
 
-if [ "$NEED_BUILD" -eq 1 ]; then
-    # The source and the build together are about 1.5 GB.
-    free_mb=$(df -Pm "$(dirname "$SRC")" | awk 'NR == 2 { print $4 }')
-    [ "${free_mb:-0}" -ge 2048 ] || stop "Not enough disk space to build the border router: it needs about 2 GB free, and there is ${free_mb:-no} MB."
-    # One compile job needs up to ~500 MB (measured on a Pi 3); swap absorbs
-    # the rest, as long as there is something to start from.
-    avail_mb=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)
-    [ "${avail_mb:-0}" -ge 400 ] || stop "Not enough free memory to build the border router: it needs about 400 MB, and there is ${avail_mb:-no} MB. Close some programs, then try again."
-    if command -v apt-get >/dev/null 2>&1; then
-        timeout 180 apt-get update -qq >/dev/null 2>&1 \
-            || stop "The package mirror cannot be reached, so the build tools cannot be installed. Check this machine's internet connection, then try again."
+MISSING=()
+if [ "$NEED_INSTALL" -eq 1 ]; then
+    # Upstream's setup runs everything through sudo, as root as well.
+    command -v sudo >/dev/null 2>&1 \
+        || stop "'sudo' is required but not installed. Install it with the package manager, then try again."
+    # Upstream's firewall and NAT services, and the agent's own firewall rules.
+    for tool in iptables ipset; do
+        command -v "$tool" >/dev/null 2>&1 || MISSING+=("$tool")
+    done
+    if [ ${#MISSING[@]} -gt 0 ] && ! command -v apt-get >/dev/null 2>&1; then
+        stop "${MISSING[*]} is required but not installed. Install it with the package manager, then try again."
     fi
-    # git fetches the source. A fresh Raspberry Pi OS Lite may not have it, and
-    # nothing before this asks for it (the installer installs Node itself).
-    if ! command -v git >/dev/null 2>&1; then
-        command -v apt-get >/dev/null 2>&1 \
-            || stop "'git' is required but not installed. Install it with the package manager, then try again."
-        DEBIAN_FRONTEND=noninteractive timeout 600 apt-get install -y -qq git >/dev/null 2>&1 \
-            || stop "git could not be installed, so the border router's source cannot be fetched."
-    fi
-    timeout 30 git ls-remote --exit-code "$OTBR_REPO" HEAD >/dev/null 2>&1 \
-        || stop "GitHub cannot be reached, so the border router's source cannot be fetched. Check this machine's internet connection, then try again."
-
-    # ★ THE BUILD IS WHAT GIVES WAY, never the server (see the top of this
-    # file). Everything started from here on inherits it.
-    echo 1000 > "/proc/$$/oom_score_adj"
-    renice -n 10 -p $$ >/dev/null 2>&1 || true
-    if command -v ionice >/dev/null 2>&1; then ionice -c 3 -p $$ >/dev/null 2>&1 || true; fi
 fi
 
-# A masked unit makes OTBR's own setup stop with an error, and a rendered unit
-# file cannot be written over the mask's symlink.
+# A rendered unit file cannot be written over a mask's symlink.
 systemctl unmask "$UNIT" >/dev/null 2>&1 || true
 
 had_pkg() {
@@ -293,86 +291,95 @@ had_pkg() {
 }
 
 # ----------------------------------------------------------------------------
-# Build, only when the pinned commit is not the one already built here.
+# Install, only when the pinned version is not the one installed here.
 # ----------------------------------------------------------------------------
-# ninja's own count, passed through and kept in the status file.
-show_progress() {
-    local line
-    while IFS= read -r line; do
-        printf '%s\n' "$line"
-        if [[ $line =~ ^\[([0-9]+)/([0-9]+)\] ]]; then
-            STEP=${BASH_REMATCH[1]}
-            STEPS=${BASH_REMATCH[2]}
-            write_status
-        fi
-    done
-}
-
-if [ "$NEED_BUILD" -eq 0 ]; then
-    say "OpenThread Border Router ${OTBR_REF:0:8} is already built."
+if [ "$NEED_INSTALL" -eq 0 ]; then
+    say "OpenThread Border Router $OTBR_VERSION is already installed."
+    stage installing
 else
-    for pkg in bind9 rsyslog; do
-        if ! had_pkg "$pkg" && ! grep -qx "$pkg" "$ADDED_FILE" 2>/dev/null; then
-            echo "$pkg" >> "$ADDED_FILE"
-        fi
-    done
-
-    # Built and run as root, so never from a checkout another account could edit.
-    if [ -e "$SRC" ] && [ "$(stat -c %u "$SRC")" -ne 0 ]; then rm -rf "$SRC"; fi
-
     stage fetching
-    say "Fetching OpenThread Border Router ${OTBR_REF:0:8} into $SRC ..."
-    # Submodules are fetched in full here: OTBR's bootstrap fetches them
-    # shallowly and ignores a failure (`|| true`), which on a commit behind
-    # upstream fails silently.
-    # The fetch is only for a checkout made before the pinned commit changed:
-    # a fresh clone already holds it, and asking GitHub again is one more
-    # connection that can hang (tst, 2026-12-20: the clone took 5 s, the fetch
-    # after it hung for 5 minutes).
-    fetch_source() {
-        { [ -d "$SRC/.git" ] || git clone --quiet "$OTBR_REPO" "$SRC"; } \
-            && { git -C "$SRC" cat-file -e "$OTBR_REF^{commit}" 2>/dev/null \
-                 || git -C "$SRC" fetch --quiet origin; } \
-            && git -C "$SRC" checkout --quiet --detach "$OTBR_REF" \
-            && git -C "$SRC" submodule update --init --recursive
-    }
-    # One connection that hangs or drops ends a try, so try again, keeping
-    # what is already downloaded: each step above reuses it.
+    install -d -m 0755 -o root -g root "/usr/local/lib/$SLUG" "$OTBR_HOME"
+    PART="$OTBR_HOME/.download"
+    rm -rf "$PART"
+    mkdir -m 0700 "$PART"
+    say "Downloading OpenThread Border Router $OTBR_VERSION ($ARCH) ..."
+    URL="https://github.com/$REPO/releases/download/otbr-v$OTBR_VERSION/$NAME.tar.gz"
     tries=3
     for try in $(seq 1 "$tries"); do
-        fetch_source && break
+        fetch -fsSL -o "$PART/$NAME.tar.gz" "$URL" && break
         [ "$try" -lt "$tries" ] \
-            || stop "Downloading the border router's source failed $tries times. Its log is in the system journal; try again in a while."
-        say "Downloading the border router's source failed (try $try of $tries). Trying again in 30 seconds ..."
+            || stop "Downloading the border router failed $tries times. Check this machine's internet connection, then try again."
+        say "Downloading the border router failed (try $try of $tries). Trying again in 30 seconds ..."
         sleep 30
     done
+    echo "$SHA256  $PART/$NAME.tar.gz" | sha256sum -c --status - \
+        || stop "The border router downloaded is not the one this release pins (sha256 $(sha256sum "$PART/$NAME.tar.gz" | cut -d' ' -f1)). Nothing was installed."
+    mkdir "$PART/$NAME"
+    tar -xzf "$PART/$NAME.tar.gz" -C "$PART/$NAME" --strip-components=1 --no-same-owner \
+        || stop "The border router download could not be unpacked."
+    for f in sbin/otbr-agent sbin/ot-ctl script/host-setup; do
+        [ -x "$PART/$NAME/$f" ] || stop "The border router download has no $f."
+    done
+    rm -rf "$BUNDLE"
+    mv "$PART/$NAME" "$BUNDLE"
+    rm -rf "$PART"
 
-    # Compile jobs that fit beside the server: about 500 MB each of the memory
-    # AVAILABLE now (its largest file took 494 MB on a Pi 3), never more than
-    # the CPUs. A Pi 3 with the server running gets 1; without a limit it runs
-    # nproc + 2 and runs out.
-    mem_mb=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)
-    jobs=$(( mem_mb / 500 ))
-    [ "$jobs" -ge 1 ] || jobs=1
-    [ "$jobs" -le "$(nproc)" ] || jobs=$(nproc)
-
-    stage tools
-    say "Installing build tools (OTBR's bootstrap) ..."
-    ( cd "$SRC" && ./script/bootstrap ) || stop "Installing the build tools failed. Its log is in the system journal."
-    stage building
-    say "Building with $jobs job(s). This takes about 30 minutes on a Raspberry Pi 3, less on anything newer ..."
-    if ! ( cd "$SRC" && INFRA_IF_NAME="$INFRA" \
-        OTBR_OPTIONS="-DCMAKE_JOB_POOLS=otbr=$jobs -DCMAKE_JOB_POOL_COMPILE=otbr -DCMAKE_JOB_POOL_LINK=otbr" \
-        ./script/setup ) 2>&1 | show_progress; then
-        stop "The border router's build failed. If its log in the system journal says Killed, it ran out of memory: close some programs, then try again."
+    stage installing
+    if [ ${#MISSING[@]} -gt 0 ]; then
+        say "Installing ${MISSING[*]} ..."
+        timeout 180 apt-get update -qq >/dev/null 2>&1 \
+            || stop "The package mirror cannot be reached, so ${MISSING[*]} cannot be installed. Check this machine's internet connection, then try again."
+        DEBIAN_FRONTEND=noninteractive timeout 600 apt-get install -y -qq --no-install-recommends "${MISSING[@]}" >/dev/null 2>&1 \
+            || stop "${MISSING[*]} could not be installed."
     fi
-    echo "$OTBR_REF" > "$BUILT_REF_FILE"
+
+    # The machine's networking, as upstream's script/setup sets it up. PLATFORM
+    # only names the system in its log; upstream asks lsb_release, which a
+    # minimal system may not have. OTBR_NFTABLES=0 is how the bundle is built
+    # (iptables and ipset, upstream's default); said here, not read from the
+    # marker file a source build leaves, which an older one may have left.
+    say "Setting up this machine's networking for the border router (upstream's setup, without its build) ..."
+    HOST_ENV=("INFRA_IF_NAME=$INFRA" "OTBR_NFTABLES=0")
+    if [ ! -f /etc/rpi-issue ] && ! command -v lsb_release >/dev/null 2>&1; then
+        HOST_ENV+=("PLATFORM=$(. /etc/os-release 2>/dev/null && echo "${ID:-linux}")")
+    fi
+    env "${HOST_ENV[@]}" "$BUNDLE/script/host-setup" \
+        || stop "Setting up this machine's networking for the border router failed. Its log is in the system journal."
+
+    # By rename, so an agent already running keeps the copy it started with
+    # until the restart below.
+    for bin in otbr-agent ot-ctl; do
+        install -m 0755 -o root -g root "$BUNDLE/sbin/$bin" "/usr/sbin/.$bin.new"
+        mv -f "/usr/sbin/.$bin.new" "/usr/sbin/$bin"
+    done
+    echo "$OTBR_VERSION" > "$VERSION_FILE"
+    find "$OTBR_HOME" -mindepth 1 -maxdepth 1 ! -name "$NAME" -exec rm -rf {} +
+    say "Installed OpenThread Border Router $OTBR_VERSION."
 fi
 
-stage installing
+# ----------------------------------------------------------------------------
+# A border router a version of this script before 0.17 BUILT here: its source
+# (about 1.5 GB), and what that build installed that this one does not (an init
+# script, a DBus policy, the web GUI). The two programs have just been replaced,
+# and the defaults file is this script's own record of the radio: both stay.
+# ----------------------------------------------------------------------------
+if [ -d "$SRC" ]; then
+    say "Removing the border router source an earlier version built from ($SRC) ..."
+    systemctl disable --now otbr-web >/dev/null 2>&1 || true
+    if [ -f "$SRC/build/otbr/install_manifest.txt" ]; then
+        while IFS= read -r f; do
+            case "$f" in ''|/usr/sbin/otbr-agent|/usr/sbin/ot-ctl|"$DEFAULTS") continue ;; esac
+            rm -f "$f"
+        done < "$SRC/build/otbr/install_manifest.txt"
+    fi
+    rm -rf "$SRC"
+fi
+rm -f "$BUILT_REF_FILE"
 
 # ----------------------------------------------------------------------------
-# What the bootstrap added and nothing here needs. Only what it added.
+# Packages OTBR's bootstrap added for an earlier version's build and that it
+# had still to remove (a run that failed part-way): bind9 and rsyslog. Only
+# what it added.
 # ----------------------------------------------------------------------------
 if [ -s "$ADDED_FILE" ] && command -v apt-get >/dev/null 2>&1; then
     while read -r pkg; do

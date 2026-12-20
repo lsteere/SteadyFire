@@ -1,0 +1,63 @@
+# The OpenThread Border Router deploy/setup-otbr.sh installs, built by
+# scripts/build-otbr.sh (what it builds, and why, is written there).
+#
+# A push that touches the recipe builds it as a check; an otbr-v* tag builds the
+# one to release. Publishing is by hand (docs/release-process.md), and ALWAYS as
+# a prerelease: servers update to the newest release that is not one.
+#
+# Ubuntu 22.04 on purpose, for both machines: the oldest glibc a bundle runs on
+# is the build machine's, and the recipe refuses one above its floor.
+name: otbr
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['scripts/build-otbr.sh', '.github/workflows/otbr.yml']
+    tags: ['otbr-v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: ubuntu-22.04-arm
+          - arch: x64
+            runner: ubuntu-22.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: A tag names the version it builds
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version=$(scripts/build-otbr.sh version)
+          [ "$GITHUB_REF_NAME" = "otbr-v$version" ] || {
+            echo "Tag $GITHUB_REF_NAME does not match version $version"; exit 1; }
+
+      - name: Source
+        run: scripts/build-otbr.sh fetch "$RUNNER_TEMP/ot-br-posix"
+
+      # Upstream's own list of build tools. WEB_GUI=0: the GUI is not built, so
+      # its Node.js is not needed.
+      - name: Build tools
+        working-directory: ${{ runner.temp }}/ot-br-posix
+        env:
+          WEB_GUI: '0'
+        run: ./script/bootstrap
+
+      - name: Build
+        run: scripts/build-otbr.sh build "$RUNNER_TEMP/ot-br-posix" "$RUNNER_TEMP/out"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: otbr-${{ matrix.arch }}
+          path: ${{ runner.temp }}/out/

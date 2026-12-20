@@ -31,17 +31,18 @@ sudo bash /opt/steadyfire/current/deploy/setup-otbr.sh
 The **Thread Network** card shows this same line while the server has no
 border router of its own.
 
-The script builds OpenThread Border Router from upstream, at a pinned version,
-and runs it as `otbr-agent.service`, which systemd restarts if it stops. The
-first run takes about 25 minutes on a Raspberry Pi 3 (less on anything newer)
-and about 1GB of disk. The server is stopped while it runs and started again at
-the end.
+The script downloads OpenThread Border Router, a pinned release that this
+project builds from upstream's source (`scripts/build-otbr.sh`, run on GitHub
+Actions by `.github/workflows/otbr.yml`). It checks the download against a
+checksum pinned in the script, installs it, and runs it as `otbr-agent.service`,
+which systemd restarts if it stops. Nothing is compiled on the server: it takes
+about a minute and a few MB, on 64-bit ARM (`aarch64`) and x86-64.
 
 It isn't part of the installer because it changes the machine's networking:
-IPv6 forwarding, router advertisements, firewall and NAT rules. A server that
-uses another machine's border router needs none of that. OTBR's own setup also
-installs bind9 and rsyslog; the script removes them again unless they were
-there before.
+IPv6 forwarding, router advertisements, firewall and NAT rules (upstream's own
+setup scripts, shipped with the build, do that part, and it installs `iptables`
+and `ipset` if they are missing). A server that uses another machine's border
+router needs none of that.
 
 It finds the radio by itself when the radio is the only USB serial device
 plugged in. Otherwise, or for a radio that runs at a different speed:
@@ -53,7 +54,7 @@ plugged in. Otherwise, or for a radio that runs at a different speed:
 | `--infra IF` | The LAN interface (default: the one with the default route). |
 | `--no-start` | Install, but leave the border router off. |
 
-Running it again rebuilds only if the pinned version has changed, so it is also
+Running it again reinstalls only if the pinned version has changed, so it is also
 how you switch to a different radio, or start the border router after plugging
 a radio in. If the radio doesn't answer within 30 seconds, the script leaves the
 border router off and prints its log. The usual causes are the wrong firmware

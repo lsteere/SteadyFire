@@ -13,12 +13,11 @@
 // itself: it starts ONE root-owned unit (Host.startBorderRouterInstall, put in
 // place by deploy/_lib.sh ensure_otbr_install), then follows it: the unit's
 // ActiveState says whether it is still going, and the file the script writes
-// says how far it has got (its stage, and ninja's [n/N] while building) and
-// how it ended.
+// says how far it has got (its stage) and how it ended.
 //
-// ★★ THE SERVER KEEPS RUNNING. The build gives way instead (setup-otbr.sh):
-// one compile job per ~500 MB available, and the kernel's first choice to
-// kill. Proven on a Pi 3 (spec Q13): ~30 minutes, the app slower now and then.
+// ★ NOTHING IS BUILT HERE. The script downloads the border router this project
+// builds (scripts/build-otbr.sh), checks it against the sha256 the release
+// pins, and installs it: about a minute, beside a server that keeps running.
 //
 // ★ A UNIT, NEVER A CHILD: an update of ours restarts the server, and a child
 // of the server would die with it, half-way through OTBR's own setup.
@@ -28,7 +27,7 @@
 //
 // NEVER WITH A BACKUP OR AN OS UPDATE. Install is refused while either runs;
 // a scheduled backup waits for an install (Backup.js), and so does the nightly
-// upkeep (Upkeep.js), so an OS update's restart cannot cut a build short.
+// upkeep (Upkeep.js), so an OS update's restart cannot cut an install short.
 //
 // NO NOTICES. A person started it and the card shows it, as with OS Updates'
 // Update now. HEALTH: while it runs, the border router reads "being installed"
@@ -118,27 +117,24 @@ export class BorderRouterInstall {
     /**
      * For the Thread card, cheap enough to poll while an install runs:
      *   running    an install is in progress
-     *   stage      checking | fetching | tools | building | installing | starting
-     *   step, steps  ninja's [n/N] while building
-     *   stage_at   when that stage began (the card's time left is built from it)
+     *   stage      checking | fetching | installing | starting
+     *   stage_at   when that stage began
      *   last       the last install that ended: { ok, message, finished_at }
      */
     /** Home's In progress (monitor/Jobs.js): the install running, or null. */
     async job() {
         if (!this.running) return null;
-        const { stage, step, steps, stage_at } = await this.status();
+        const { stage, stage_at } = await this.status();
         return { kind: 'border_router_install', subsystem: 'border_router', started_at: this._requested_at,
-                 by: this._by, stage, step, steps, stage_at };
+                 by: this._by, stage, stage_at };
     }
 
     async status() {
-        const Out_ = { running: this.running, stage: null, step: 0, steps: 0, stage_at: null, last: this._Last };
+        const Out_ = { running: this.running, stage: null, stage_at: null, last: this._Last };
         if (!this.running) return Out_;
         const Res_ = await this.App.Host?.readBorderRouterInstall();
         if (this._answers(Res_) && !Res_.finished_at) {
             Out_.stage      = Res_.stage ?? null;
-            Out_.step       = Number(Res_.step) || 0;
-            Out_.steps      = Number(Res_.steps) || 0;
             Out_.stage_at   = Res_.stage_at ?? null;
         }
         return Out_;
