@@ -217,7 +217,12 @@ export class SocketHub {
             await new Promise(resolve => Wss.close(resolve));
         }
         if (this._Http) {
-            await new Promise(resolve => this._Http.close(resolve));
+            // ⚠ close() alone waits, with no limit, for a connection that has not
+            // finished a request — and browsers open spare ones that never send
+            // any. One held a stop until systemd killed the server at 90 s.
+            const closed = new Promise(resolve => this._Http.close(resolve));
+            this._Http.closeAllConnections();
+            await closed;
             this._Http = null;
         }
     }
