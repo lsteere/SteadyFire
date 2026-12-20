@@ -20,30 +20,6 @@ SteadyFire is a smart-home server and a personal productivity app in one.
 
 Both are on the same Home screen, behind one sign-in, on your own server, with no Google or Apple account. You set it all up in the app, with no config files to edit. There's nothing to install on the phone either: the app runs in the browser, so you open your server's address and add it to your home screen. It works on a big screen too, but every page, the admin pages included, is designed for a phone first.
 
-## Why SteadyFire
-
-- **One app for the whole household.** Everyone gets their own sign-in. The app that turns on the porch light also holds the shopping list, the chores and the birthdays.
-- **Made for people who aren't programmers.** Watches, routines, modes and schedules are built by choosing from plain-language lists.
-- **Matter, directly.** The server pairs and controls Matter devices itself, over Wi-Fi or Thread, on your own network, with no cloud account in between. YoLink devices connect through your YoLink account.
-- **Pair with your phone's Bluetooth.** The Pi's own Bluetooth only reaches about 3 m (10 ft). An Android phone held next to the device can do it instead.
-- **Safety interlocks.** A rule can refuse a command that isn't safe right now (a door-and-lock kit won't lock while its door is open), whether a person or a routine sent it.
-- **Thread you can see.** A map of your Thread network shows each device's path and signal to the border router. One script sets up a border router on the Pi with a USB Thread radio.
-- **It looks after itself.** Firmware updates for Matter devices, an optional nightly bootable backup, a nightly database check, and operating system updates if you switch them on. SteadyFire itself updates from the app, and goes back by itself if the new version doesn't work. When something goes wrong, such as a device going offline, the network dropping, or a backup failing, it tells you.
-
-Also: notifications in the app, by email, as a sound or spoken aloud; Ranges, which name the bands of any attribute ("Dry · Comfortable · Damp"), dew point included; brightness that follows the time of day; English and Spanish.
-
-## More than devices: the Organizer
-
-The Organizer is SteadyFire's personal productivity half.
-
-- **Notes and to-do lists.** Each person's own, or shared with everyone or with the people you pick. To-dos can have a due date and be marked high priority.
-- **A calendar of reminders.** They can be all-day, at a set time, or several days long, and can repeat every year for birthdays. Holidays and the server's special dates appear on the calendar too, the same ones your schedules use.
-- **Coming Up on Home.** What's due shows on the Home screen, on the day or as many days ahead as you choose, beside your devices.
-- **Works offline on the phone.** Edits made without a connection sync when it's back, and if two copies disagree, it shows you both.
-- **Archived, never lost.** Slide a note or a finished to-do away and it's kept in the archive.
-
-It works with no smart devices at all: Matter and YoLink both start switched off on a new install.
-
 ## Try it without moving your devices
 
 A Matter device can be in more than one app at once. If yours are already in Apple Home, Google Home, SmartThings or Home Assistant, leave them there: in that app, choose the option to share or pair the device with another app, then type the code it gives you into SteadyFire's **Add Device → Enter Code**. Both apps control it from then on, so you can try SteadyFire on a spare Pi and take it away again without re-pairing anything.
