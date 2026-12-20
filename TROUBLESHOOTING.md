@@ -407,9 +407,6 @@ instead of **Use for Backups**.
 
 **Cause and fix**, by reason:
 
-- **"this system is running from it"** — the server booted from that disk. A
-  disk can't back itself up. If you didn't expect this, you are running from a
-  backup; see the next entry.
 - **"it is mounted (in use)"** — the disk was mounted somewhere on purpose (in
   `/etc/fstab`, or by hand). Disks the desktop mounts automatically when you
   insert them are fine and are handled for you; anything else must be unmounted
@@ -420,11 +417,13 @@ instead of **Use for Backups**.
   needs. It doesn't count package downloads and other caches the system can
   fetch again, so the figure can be well below what `df` reports as used.
 
+The disk the server is running from isn't listed at all, because it can't back
+itself up.
+
 ### Booted from the backup disk, but no "running from the backup" notice
 
 **Symptom:** you started the server from its backup disk and everything works,
-but Home shows no notice that it is running from the backup. The Backup card
-lists the disk as "this system is running from it".
+but Home shows no notice that it is running from the backup.
 
 **Cause:** in releases 0.5.4 and 0.5.5, the **first** copy made to a newly
 chosen disk did not record which disk was the backup disk. Every later backup

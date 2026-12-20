@@ -217,8 +217,9 @@ checksummed copy of [rpi-clone](https://github.com/geerlingguy/rpi-clone) in
 (`/etc/sudoers.d/steadyfire-backup`) that lets the server run that one tool.
 Updates keep them current. To remove backups, delete those three.
 
-The card then lists the removable disks it can see. A disk that can't be used
-says why (too small, the running disk, mounted somewhere).
+The card then lists the removable disks it can see, leaving out the one the
+system runs from. A disk that can't be used says why (too small, or mounted
+somewhere).
 
 **Choosing a disk erases it.** **Use for backups** asks you to type a
 confirmation word, then copies the whole system onto the disk. The first copy

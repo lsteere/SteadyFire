@@ -305,11 +305,12 @@ phaseProbe() {
     fi
     for dev in $(lsblk -dnpo NAME); do
         [ "$(_field "$dev" TYPE)" = "disk" ] || continue
-        if _isSystemDisk "$dev"; then
-            verdict=running
-        elif ! _isRemovable "$dev"; then
-            continue
-        elif _isMounted "$dev"; then
+        # The disk this system runs from is not listed (user, 2026-12-20): nobody
+        # plugged it in to back up to, and on a Pi run from its SD card it kept
+        # "no disk, plug one in" from ever being said. phaseAdopt still refuses it.
+        _isSystemDisk "$dev" && continue
+        _isRemovable "$dev" || continue
+        if _isMounted "$dev"; then
             verdict=mounted
         elif [ -n "$adopted" ] && [ "$(_field "$dev" PTUUID)" = "$adopted" ]; then
             verdict=adopted
@@ -317,8 +318,6 @@ phaseProbe() {
             size=$(_field "$dev" SIZE)
             if [ "$size" -ge "$need" ]; then verdict=eligible; else verdict=too_small; fi
         fi
-        # Removable system disk only: a fixed one was never a candidate.
-        [ "$verdict" = running ] && ! _isRemovable "$dev" && continue
         # An SD card has no MODEL; its CID name (e.g. SM128) is what it has.
         model=$(_field "$dev" MODEL)
         [ -n "$model" ] || model=$(cat "/sys/block/$(basename "$dev")/device/name" 2>/dev/null)
