@@ -32,6 +32,8 @@
 
 import { exec, spawn } from 'child_process';
 import fs              from 'fs';
+import path            from 'path';
+import { fileURLToPath } from 'url';
 
 import { log }    from '../../../shared/Utils.js';
 import { EVENTS } from '../../../shared/Shared.js';
@@ -119,9 +121,20 @@ const _SERVER_UPDATE_FAILURE = `${_SERVER_UPDATE_DIR}/last-failure.log`;
 // unit deploy/_lib.sh ensure_otbr_install puts in place on every machine with
 // systemd. The OS update's shape: the server only STARTS the unit and reads
 // the status file the script writes (host/BorderRouterInstall.js follows it).
+// The update unit runs the same script with --update (a border router
+// we installed, nothing changed but its programs); both write the one
+// status file.
 const _OTBR_INSTALL_UNIT   = `${SLUG}-otbr-install.service`;
 const _OTBR_INSTALL_START  = `${_SYSTEMCTL} --no-block start ${_OTBR_INSTALL_UNIT}`;
+const _OTBR_UPDATE_UNIT    = `${SLUG}-otbr-update.service`;
+const _OTBR_UPDATE_START   = `${_SYSTEMCTL} --no-block start ${_OTBR_UPDATE_UNIT}`;
 const _OTBR_INSTALL_STATUS = `/var/lib/${SLUG}/otbr-install.json`;
+// What the script leaves to say a border router is ours: the version
+// it installed, or (before 0.17) the commit it compiled. World-readable.
+const _OTBR_VERSION_FILE   = `/var/lib/${SLUG}/otbr-version`;
+const _OTBR_BUILT_REF_FILE = `/var/lib/${SLUG}/otbr-built-ref`;
+// The version this release installs: its own deploy/otbr-release.
+const _OTBR_PIN_FILE       = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../deploy/otbr-release');
 
 /**
  * Every privileged command THIS class runs. Exported because the repair
@@ -165,6 +178,7 @@ export function privilegedCommands() {
         _OS_UPDATE_START,
         _SERVER_UPDATE_START,
         _OTBR_INSTALL_START,
+        _OTBR_UPDATE_START,
         _BACKUP_SETUP_START,
         _WIFI_SCAN,
         _BT_UNBLOCK,
@@ -467,28 +481,51 @@ export class Host {
         }
     }
 
-    /** Is the unit that installs the border router in place? */
-    borderRouterInstallAvailable() {
-        return fs.existsSync(`/etc/systemd/system/${_OTBR_INSTALL_UNIT}`);
+    /**
+     * Is the unit that installs ('install') or updates ('update') the border
+     * router in place?
+     */
+    borderRouterInstallAvailable(mode = 'install') {
+        return fs.existsSync(`/etc/systemd/system/${mode === 'update' ? _OTBR_UPDATE_UNIT : _OTBR_INSTALL_UNIT}`);
     }
 
-    /** Start installing the border router. Answers once systemd has queued it. */
-    async startBorderRouterInstall() {
-        return this.runPrivileged(_OTBR_INSTALL_START);
+    /** Start installing or updating the border router. Answers once systemd has queued it. */
+    async startBorderRouterInstall(mode = 'install') {
+        return this.runPrivileged(mode === 'update' ? _OTBR_UPDATE_START : _OTBR_INSTALL_START);
     }
 
-    /** systemd's ActiveState for the install unit ('activating' while it runs), or null. */
-    async borderRouterInstallUnitState() {
-        return (await unitProperty(_OTBR_INSTALL_UNIT, 'ActiveState'))?.trim() || null;
+    /** systemd's ActiveState for the install or update unit ('activating' while it runs), or null. */
+    async borderRouterInstallUnitState(mode = 'install') {
+        return (await unitProperty(mode === 'update' ? _OTBR_UPDATE_UNIT : _OTBR_INSTALL_UNIT, 'ActiveState'))?.trim() || null;
     }
 
     /**
-     * What the install script last wrote — its stage and ninja's [n/N] while it
-     * runs, its outcome once it has ended (finished_at) — or null. Unprivileged:
-     * the script writes it world-readable.
+     * What the install script last wrote — its stage while it runs, its
+     * outcome once it has ended (finished_at) — or null. Unprivileged: the
+     * script writes it world-readable.
      */
     async readBorderRouterInstall() {
         return _readStatus(_OTBR_INSTALL_STATUS);
+    }
+
+    /**
+     * The border router versions, as files say:
+     *   installed     the version setup-otbr.sh installed here, or null
+     *   source_build  a version of it before 0.17 compiled the one here
+     *   pinned        the version this release installs, or null
+     * Neither installed nor source_build: none here, or one built by hand.
+     */
+    async readBorderRouterVersions() {
+        const text = async (file) => {
+            try { return (await fs.promises.readFile(file, 'utf8')).trim(); } catch { return ''; }
+        };
+        const pin = (await text(_OTBR_PIN_FILE)).split('\n')
+            .map(line => line.match(/^version=(.+)$/)?.[1]?.trim()).find(Boolean);
+        return {
+            installed:    (await text(_OTBR_VERSION_FILE)) || null,
+            source_build: fs.existsSync(_OTBR_BUILT_REF_FILE),
+            pinned:       pin || null,
+        };
     }
 
     /** systemd's ActiveState for the update unit ('activating' while it runs), or null. */

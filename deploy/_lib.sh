@@ -124,12 +124,14 @@ install_sudoers() {
 #   Host.unblockBluetooth()     — Server Config -> Bluetooth -> Turn on
 #   Host.startOsUpdate()        — System Settings -> Operating System Updates
 #   Host.startServerUpdate()    — System Maintenance -> Server Update
-#   BorderRouterInstall.begin() — Matter -> Thread -> Install border router
+#   BorderRouterInstall.begin() — Matter -> Thread -> Install border router;
+#                                 Update border router, and after a server
+#                                 update that worked (the otbr-update unit)
 #   Backup.setUp()              — System Maintenance -> Backup -> Set up backups
 #   $SLUG-thread-radio          — Matter -> Thread -> Radio (any arguments: it
 #                                 checks its own, and is root-owned)
 # (Running a bootable backup has its OWN file, written by setup-backup.sh.)
-$user ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/systemctl --no-block start $SLUG-os-update.service, /usr/bin/systemctl --no-block start $SLUG-update.service, /usr/bin/systemctl --no-block start $SLUG-otbr-install.service, /usr/bin/systemctl --no-block start $SLUG-backup-setup.service, /usr/bin/nmcli device wifi list --rescan yes, /usr/sbin/rfkill unblock bluetooth, $THREAD_RADIO_BIN$wifi
+$user ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/systemctl --no-block start $SLUG-os-update.service, /usr/bin/systemctl --no-block start $SLUG-update.service, /usr/bin/systemctl --no-block start $SLUG-otbr-install.service, /usr/bin/systemctl --no-block start $SLUG-otbr-update.service, /usr/bin/systemctl --no-block start $SLUG-backup-setup.service, /usr/bin/nmcli device wifi list --rescan yes, /usr/sbin/rfkill unblock bluetooth, $THREAD_RADIO_BIN$wifi
 EOF
 
     if ! visudo -cqf "$tmp" 2>/dev/null; then
@@ -726,18 +728,23 @@ install_setup_unit() {
 
 # ----------------------------------------------------------------------------
 # ensure_otbr_install <release-dir> — what lets the app install the border
-# router (design/Network_Radio_Design.md D19). host/BorderRouterInstall.js
-# follows it. On every machine with systemd, radio or none, since a radio can
-# be plugged in later.
+# router (design/Network_Radio_Design.md D19), and update one SteadyFire
+# installed (setup-otbr.sh --update). host/BorderRouterInstall.js follows both.
+# On every machine with systemd, radio or none, since a radio can be plugged in
+# later.
 #
+# ★ ONE copy for both units, so the two always run the same script and pin.
 # ★ The copy has no server source beside it, so the script leaves the Thread
 # radio programs to ensure_thread_radio, here.
 # ----------------------------------------------------------------------------
 ensure_otbr_install() {
+    local files=(setup-otbr.sh _lib.sh otbr-release systemd/otbr-agent.service.template)
     install_setup_unit "$1" otbr-install otbr-setup \
         "install the Thread border router" "Matter Config -> Thread -> Install border router" 30min \
-        "setup-otbr.sh --prefix $PREFIX" \
-        setup-otbr.sh _lib.sh systemd/otbr-agent.service.template
+        "setup-otbr.sh --prefix $PREFIX" "${files[@]}"
+    install_setup_unit "$1" otbr-update otbr-setup \
+        "update the Thread border router" "Matter Config -> Thread -> Update border router, and after a server update" 30min \
+        "setup-otbr.sh --prefix $PREFIX --update" "${files[@]}"
 }
 
 # ----------------------------------------------------------------------------

@@ -73,7 +73,7 @@
 //   switchBorderRouter()                       move our own radio onto it, last
 //   startNetwork(name)                         our own radio, running none: start one
 //   getRadios() / setRadio(choice)             which radio our own border router drives
-//   installBorderRouter(actor)                 install one here, where none is
+//   installBorderRouter(actor)                 install one here, where none is; update ours
 //   can_onboard_wifi / wifiCredentials()       the Wi-Fi a new device is handed, IF any
 //   setWifiCredentials(ssid, password)
 //   onboarding_networks                        the networks a new device can join, and which are set up
@@ -955,7 +955,8 @@ export class ProtocolAdapter {
     }
 
     /**
-     * Install this server's own border router, where none is installed
+     * Install this server's own border router, where none is installed, or
+     * update the one we installed, where a newer one is on offer
      * (App.BorderRouterInstall). Returns at once; its progress rides on
      * getNetworks as `install`.
      *

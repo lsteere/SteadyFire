@@ -10,7 +10,7 @@
 // ============================================================================
 
 /**
- * Where a border router install has got to: its stage.
+ * Where a border router install or update has got to: its stage.
  *
  * @param {{stage}} Install
  */
@@ -53,7 +53,7 @@ export function serverUpdateProgress(phase, t) {
 /** A job row's heading on Home. */
 export function jobTitle(Row, t) {
     switch (Row.kind) {
-        case 'border_router_install': return t('jobs.border_router_install');
+        case 'border_router_install': return t(Row.mode === 'update' ? 'jobs.border_router_update' : 'jobs.border_router_install');
         case 'backup':                return t('jobs.backup');
         case 'os_update':             return t('jobs.os_update');
         case 'server_update':         return t('jobs.server_update');

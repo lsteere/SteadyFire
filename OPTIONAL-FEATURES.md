@@ -34,7 +34,7 @@ border router of its own.
 The script downloads OpenThread Border Router, a pinned release that this
 project builds from upstream's source (`scripts/build-otbr.sh`, run on GitHub
 Actions by `.github/workflows/otbr.yml`). It checks the download against a
-checksum pinned in the script, installs it, and runs it as `otbr-agent.service`,
+checksum the release pins (`deploy/otbr-release`), installs it, and runs it as `otbr-agent.service`,
 which systemd restarts if it stops. Nothing is compiled on the server: it takes
 about a minute and a few MB, on 64-bit ARM (`aarch64`) and x86-64.
 
@@ -59,6 +59,17 @@ how you switch to a different radio, or start the border router after plugging
 a radio in. If the radio doesn't answer within 30 seconds, the script leaves the
 border router off and prints its log. The usual causes are the wrong firmware
 or the wrong `--baud`.
+
+**Updates.** A border router this script installed moves to the version a new
+release pins by itself, after a **Server Update** has finished and passed its
+checks. It never goes to an older version. Until then, and after a failed try,
+the **Thread Network** card offers **Update border router**. A border router
+built by an earlier version of this script (from source) moves to the
+downloaded build only by that button; its source tree is removed once the new
+one is running. A border router installed some other way is never updated by
+the app. The update keeps the radio, the settings and whether it is switched
+on; if the new version doesn't reach the radio within 30 seconds, the old one
+is put back. By hand: `sudo bash /opt/steadyfire/current/deploy/setup-otbr.sh --update`.
 
 When it finishes, open **System Settings → Protocol Adapters → Matter → Thread
 Network**:

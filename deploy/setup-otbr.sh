@@ -32,21 +32,39 @@
 #                  own default)
 #   --infra IF     the LAN interface (default: the one with the default route)
 #   --no-start     install, but leave the border router off
+#   --update       only replace the programs of a border router this script
+#                  installed, with the version this release pins. Nothing else
+#                  changes: the radio, the settings, and whether it is on. A
+#                  border router that was off stays off. Takes no other option
+#                  but --prefix.
 #
 # More than one USB serial device and no --radio: installed and left off, and
 # the radio is chosen in the Thread card (or with --radio).
 #
+# ★★ A WORKING BORDER ROUTER IS NEVER LEFT WORSE. When the programs are
+# replaced on a border router that answered before, and the new ones do not
+# reach the radio within 30 seconds, the previous programs (kept in
+# OTBR_HOME/previous) are put back and started, and the run says it failed.
+#
 # ★ THE APP CAN RUN IT TOO (design/Network_Radio_Design.md D19): converge_host
-# installs a root-owned copy of this script, with _lib.sh and the unit template,
-# under /usr/local/lib/$SLUG/otbr-setup, and a oneshot $SLUG-otbr-install.service
-# that runs it. The server may only start that unit. Every run, from a shell
-# too, writes what it is doing to /var/lib/$SLUG/otbr-install.json, which the
-# Thread card shows (host/BorderRouterInstall.js).
+# installs a root-owned copy of this script, with _lib.sh, otbr-release and the
+# unit template, under /usr/local/lib/$SLUG/otbr-setup, and two oneshots that
+# run it: $SLUG-otbr-install.service (Install, where there is none) and
+# $SLUG-otbr-update.service (--update: Update on the card, and by itself after
+# a Server Update that worked). The server may only start those units. Every
+# run, from a shell too, writes what it is doing to
+# /var/lib/$SLUG/otbr-install.json, which the Thread card shows
+# (host/BorderRouterInstall.js).
 #
 # ★★ NOTHING IS COMPILED HERE. The bundle is a few MB: the two programs,
 # upstream's own setup scripts, and the licenses. The machine's networking is
 # set up by upstream's script/setup itself, run without its build
 # (script/host-setup in the bundle), so it is what upstream's setup would do.
+# Which build, and its sha256 for each architecture: deploy/otbr-release.
+#
+# ★ "OURS" is /var/lib/$SLUG/otbr-version (this script
+# installed a build) or otbr-built-ref (a version of it before 0.17 compiled
+# one). A border router built by hand has neither, and --update leaves it be.
 #
 # Running it again installs only when the pinned version has changed. The unit
 # is rewritten every time. ★ The radio is KEPT: /etc/default/otbr-agent is the
@@ -71,18 +89,20 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=deploy/_lib.sh
 . "$SCRIPT_DIR/_lib.sh"
 
-# The border router every server installs: scripts/build-otbr.sh's VERSION,
-# built by .github/workflows/otbr.yml and published as the prerelease
-# otbr-vVERSION. Its REST API is the one the server's client was checked
-# against (server/classes/host/ThreadBorderRouter.js). Moving it:
-# docs/release-process.md. A sum that does not match stops the install.
-OTBR_VERSION="2026.12.0-1"
-OTBR_SHA256_ARM64=""
-OTBR_SHA256_X64=""
+# The border router every server installs (deploy/otbr-release): the version
+# scripts/build-otbr.sh builds, published as the prerelease otbr-v<version>,
+# and each architecture's sha256. Its REST API is the one the server's client
+# was checked against (server/classes/host/ThreadBorderRouter.js). Read, never
+# sourced: it is data. A sum that does not match stops the install.
+PIN_FILE="$SCRIPT_DIR/otbr-release"
+pinned() { { sed -n "s/^$1=//p" "$PIN_FILE" 2>/dev/null || true; } | head -n 1; }
+OTBR_VERSION=$(pinned version)
 REPO="lsteere/SteadyFire"
 # Root's, never in the prefix: the prefix is writable by the server's group,
 # and these run as root (ensure_node's rule).
 OTBR_HOME="/usr/local/lib/$SLUG/otbr"
+# The programs a replace took the place of, until the next one.
+PREVIOUS="$OTBR_HOME/previous"
 
 PREFIX="/opt/$SLUG"
 RADIO=""
@@ -90,18 +110,23 @@ BAUD=460800
 BAUD_GIVEN=0
 INFRA=""
 NO_START=0
+UPDATE=0
+OTHER_OPTION=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --prefix)   PREFIX="$2"; shift 2 ;;
-        --radio)    RADIO="$2";  shift 2 ;;
-        --baud)     BAUD="$2";   BAUD_GIVEN=1; shift 2 ;;
-        --infra)    INFRA="$2";  shift 2 ;;
-        --no-start) NO_START=1;  shift ;;
-        -h|--help)  sed -n '5,67p' "$0"; exit 0 ;;
+        --radio)    RADIO="$2";  OTHER_OPTION=1; shift 2 ;;
+        --baud)     BAUD="$2";   BAUD_GIVEN=1; OTHER_OPTION=1; shift 2 ;;
+        --infra)    INFRA="$2";  OTHER_OPTION=1; shift 2 ;;
+        --no-start) NO_START=1;  OTHER_OPTION=1; shift ;;
+        --update)   UPDATE=1;    shift ;;
+        -h|--help)  sed -n '5,84p' "$0"; exit 0 ;;
         *)          fail "Unknown option: $1" ;;
     esac
 done
+[ "$UPDATE" -eq 0 ] || [ "$OTHER_OPTION" -eq 0 ] \
+    || fail "--update keeps the radio and settings as they are, so it takes no other option but --prefix."
 
 [ "$(id -u)" -eq 0 ] || fail "Run with sudo: sudo bash setup-otbr.sh"
 
@@ -114,7 +139,8 @@ mkdir -p "$STATE_DIR"
 #   started_at   when this run began
 #   (the server matches its own request by finished_at: a request while a run
 #   is going joins that run)
-#   stage        checking | fetching | installing | starting
+#   stage        checking | fetching | installing | starting, and restoring
+#                while the previous programs are put back
 #   stage_at     when that stage began
 #   finished_at, ok, message   once it has ended
 # Every way out goes through stop (failed) or finish (done); the EXIT trap
@@ -160,9 +186,30 @@ DEFAULTS="/etc/default/otbr-agent"
 REST="http://127.0.0.1:8081"
 
 # ----------------------------------------------------------------------------
+# The border router's options as the defaults file has them, one word each, into
+# AGENT_WORDS (empty with no file). read -a splits on spaces without expanding a
+# glob in them.
+# ----------------------------------------------------------------------------
+AGENT_WORDS=()
+if [ -r "$DEFAULTS" ]; then
+    agent_opts=$(grep -E '^[[:space:]]*OTBR_AGENT_OPTS=' "$DEFAULTS" | tail -n 1 || true)
+    agent_opts=${agent_opts#*OTBR_AGENT_OPTS=}
+    agent_opts=${agent_opts%"${agent_opts##*[![:space:]]}"}
+    agent_opts=${agent_opts#[\"\']}
+    agent_opts=${agent_opts%[\"\']}
+    read -r -a AGENT_WORDS <<< "$agent_opts"
+fi
+
+# ----------------------------------------------------------------------------
 # The LAN interface: the one carrying the default route, not an assumed wlan0.
 # ----------------------------------------------------------------------------
 route_dev() { ip "$1" route show default 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); exit }}'; }
+# --update keeps the interface the border router was set up on (its -B).
+if [ "$UPDATE" -eq 1 ]; then
+    for i in "${!AGENT_WORDS[@]}"; do
+        if [ "${AGENT_WORDS[$i]}" = "-B" ]; then INFRA="${AGENT_WORDS[$((i + 1))]:-}"; fi
+    done
+fi
 if [ -z "$INFRA" ]; then
     INFRA=$(route_dev -4)
     [ -n "$INFRA" ] || INFRA=$(route_dev -6)
@@ -177,22 +224,15 @@ say "LAN interface: $INFRA"
 # ----------------------------------------------------------------------------
 RADIO_URL=""
 RADIO_SHOWN=""
+RADIOS_MANY=0
 
 # The radio already named in the defaults file, as its whole URL, into
 # RADIO_URL. Kept exactly as written: a network radio's URL carries the bridge's
 # arguments, and a hand-built server's may carry options this script never
 # writes. Nothing named leaves RADIO_URL empty; more than one is refused.
 read_kept_radio() {
-    [ -r "$DEFAULTS" ] || return 0
-    local opts word words found=()
-    opts=$(grep -E '^[[:space:]]*OTBR_AGENT_OPTS=' "$DEFAULTS" | tail -n 1 || true)
-    opts=${opts#*OTBR_AGENT_OPTS=}
-    opts=${opts%"${opts##*[![:space:]]}"}
-    opts=${opts#[\"\']}
-    opts=${opts%[\"\']}
-    # read -a splits on spaces without expanding a glob in the options.
-    read -r -a words <<< "$opts"
-    for word in "${words[@]}"; do
+    local word found=()
+    for word in "${AGENT_WORDS[@]}"; do
         case "$word" in spinel+*://*) found+=("$word") ;; esac
     done
     case ${#found[@]} in
@@ -206,47 +246,50 @@ read_kept_radio() {
     esac
 }
 
-if [ -z "$RADIO" ]; then
-    read_kept_radio
-fi
-
-if [ -n "$RADIO_URL" ]; then
-    [ "$BAUD_GIVEN" -eq 0 ] || stop "--baud changes the speed of a radio given with --radio. To change this radio's speed, name it too: --radio PATH --baud N"
-    # The part after the scheme and before the query: a device for a USB
-    # radio, the program it runs for a bridged one.
-    kept_path=${RADIO_URL#*://}
-    kept_path=${kept_path%%\?*}
-    RADIO_SHOWN="$kept_path"
-    say "Radio: keeping the one already set, $RADIO_URL"
-    # Not a failure: a bridged radio's device can exist only while its bridge
-    # runs, and starting the border router below is what decides.
-    [ -e "$kept_path" ] || say "WARNING: $kept_path is not there right now. The border router is started on it anyway."
-fi
-
-# Otherwise a USB radio, by its /dev/serial/by-id path, which survives a replug.
-RADIOS_MANY=0
-if [ -z "$RADIO_URL" ] && [ -z "$RADIO" ]; then
-    RADIOS=()
-    if [ -d /dev/serial/by-id ]; then
-        for dev in /dev/serial/by-id/*; do [ -e "$dev" ] && RADIOS+=("$dev"); done
+# --update never chooses a radio: the border router keeps the one it has, and
+# whether it is on.
+if [ "$UPDATE" -eq 0 ]; then
+    if [ -z "$RADIO" ]; then
+        read_kept_radio
     fi
-    case ${#RADIOS[@]} in
-        0) say "No USB radio found. The border router is installed but left off until one is plugged in." ;;
-        1) RADIO="${RADIOS[0]}" ;;
-        *) printf '  %s\n' "${RADIOS[@]}" >&2
-           say "More than one USB serial device is plugged in, so none is chosen here. The border router is installed but left off: choose its radio in the app's Thread card, or run this again with --radio PATH."
-           RADIOS_MANY=1 ;;
-    esac
-fi
-if [ -n "$RADIO" ]; then
-    [ -e "$RADIO" ] || stop "No such device: $RADIO"
-    case "$RADIO" in
-        /dev/serial/by-id/*) ;;
-        *) say "WARNING: $RADIO can change name when USB devices are replugged; its /dev/serial/by-id path cannot." ;;
-    esac
-    say "Radio: $RADIO at $BAUD baud"
-    RADIO_URL="spinel+hdlc+uart://$RADIO?uart-baudrate=$BAUD"
-    RADIO_SHOWN="$RADIO"
+
+    if [ -n "$RADIO_URL" ]; then
+        [ "$BAUD_GIVEN" -eq 0 ] || stop "--baud changes the speed of a radio given with --radio. To change this radio's speed, name it too: --radio PATH --baud N"
+        # The part after the scheme and before the query: a device for a USB
+        # radio, the program it runs for a bridged one.
+        kept_path=${RADIO_URL#*://}
+        kept_path=${kept_path%%\?*}
+        RADIO_SHOWN="$kept_path"
+        say "Radio: keeping the one already set, $RADIO_URL"
+        # Not a failure: a bridged radio's device can exist only while its bridge
+        # runs, and starting the border router below is what decides.
+        [ -e "$kept_path" ] || say "WARNING: $kept_path is not there right now. The border router is started on it anyway."
+    fi
+
+    # Otherwise a USB radio, by its /dev/serial/by-id path, which survives a replug.
+    if [ -z "$RADIO_URL" ] && [ -z "$RADIO" ]; then
+        RADIOS=()
+        if [ -d /dev/serial/by-id ]; then
+            for dev in /dev/serial/by-id/*; do [ -e "$dev" ] && RADIOS+=("$dev"); done
+        fi
+        case ${#RADIOS[@]} in
+            0) say "No USB radio found. The border router is installed but left off until one is plugged in." ;;
+            1) RADIO="${RADIOS[0]}" ;;
+            *) printf '  %s\n' "${RADIOS[@]}" >&2
+               say "More than one USB serial device is plugged in, so none is chosen here. The border router is installed but left off: choose its radio in the app's Thread card, or run this again with --radio PATH."
+               RADIOS_MANY=1 ;;
+        esac
+    fi
+    if [ -n "$RADIO" ]; then
+        [ -e "$RADIO" ] || stop "No such device: $RADIO"
+        case "$RADIO" in
+            /dev/serial/by-id/*) ;;
+            *) say "WARNING: $RADIO can change name when USB devices are replugged; its /dev/serial/by-id path cannot." ;;
+        esac
+        say "Radio: $RADIO at $BAUD baud"
+        RADIO_URL="spinel+hdlc+uart://$RADIO?uart-baudrate=$BAUD"
+        RADIO_SHOWN="$RADIO"
+    fi
 fi
 
 # ----------------------------------------------------------------------------
@@ -254,18 +297,98 @@ fi
 # changes, so a run refused here leaves it as it was.
 # ----------------------------------------------------------------------------
 case "$(uname -m)" in
-    aarch64) ARCH=arm64; SHA256="$OTBR_SHA256_ARM64" ;;
-    x86_64)  ARCH=x64;   SHA256="$OTBR_SHA256_X64" ;;
+    aarch64) ARCH=arm64 ;;
+    x86_64)  ARCH=x64 ;;
     *)       stop "There is no border router build for this machine ($(uname -m)), only for 64-bit ARM and x86." ;;
 esac
-[[ "$SHA256" =~ ^[0-9a-f]{64}$ ]] || stop "This release pins no border router build for $ARCH."
+SHA256=$(pinned "sha256_$ARCH")
+[[ "$OTBR_VERSION" =~ ^[0-9A-Za-z.-]+$ ]] && [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]] \
+    || stop "This release pins no border router build for $ARCH."
 NAME="otbr-$OTBR_VERSION-linux-$ARCH"
 BUNDLE="$OTBR_HOME/$NAME"
+INSTALLED=$(cat "$VERSION_FILE" 2>/dev/null || true)
+
+# The border router running now, in words, for what happens to it below.
+if [ -n "$INSTALLED" ]; then
+    PREVIOUS_NAME="version $INSTALLED"
+elif [ -f "$BUILT_REF_FILE" ]; then
+    PREVIOUS_NAME="the version built on this server"
+else
+    PREVIOUS_NAME="the version that was installed"
+fi
+
+if [ "$UPDATE" -eq 1 ]; then
+    [ -x /usr/sbin/otbr-agent ] || stop "There is no border router on this machine to update."
+    [ -n "$INSTALLED" ] || [ -f "$BUILT_REF_FILE" ] \
+        || stop "The border router on this machine was not installed by $BRAND, so it is not updated here. Update it the way it was installed."
+fi
 
 NEED_INSTALL=1
-if [ "$(cat "$VERSION_FILE" 2>/dev/null || true)" = "$OTBR_VERSION" ] \
-    && [ -x /usr/sbin/otbr-agent ] && [ -x "$BUNDLE/script/host-setup" ]; then
+if [ "$INSTALLED" = "$OTBR_VERSION" ] && [ -x /usr/sbin/otbr-agent ] && [ -x "$BUNDLE/script/host-setup" ]; then
     NEED_INSTALL=0
+fi
+
+# ----------------------------------------------------------------------------
+# A border router a version of this script before 0.17 BUILT here: its source
+# (about 1.5 GB), and what that build installed that this one does not (an init
+# script, a DBus policy, the web GUI). The two programs have been replaced by
+# then, and the defaults file is this script's own record of the radio: both
+# stay. Only once the programs that replace it are kept: put back, the old
+# build is what is running.
+# ----------------------------------------------------------------------------
+remove_source_build() {
+    if [ -d "$SRC" ]; then
+        say "Removing the border router source an earlier version built from ($SRC) ..."
+        systemctl disable --now otbr-web >/dev/null 2>&1 || true
+        if [ -f "$SRC/build/otbr/install_manifest.txt" ]; then
+            while IFS= read -r f; do
+                case "$f" in ''|/usr/sbin/otbr-agent|/usr/sbin/ot-ctl|"$DEFAULTS") continue ;; esac
+                rm -f "$f"
+            done < "$SRC/build/otbr/install_manifest.txt"
+        fi
+        rm -rf "$SRC"
+    fi
+    rm -f "$BUILT_REF_FILE"
+}
+
+# Off is disabled and stopped (see the top of this file).
+switch_off() { systemctl disable --now "$UNIT" >/dev/null 2>&1 || true; }
+
+# The REST API answers only once otbr-agent has the radio: it exits if the
+# radio does not answer, and systemd keeps restarting it.
+answers_within_30s() {
+    local _
+    for _ in $(seq 1 30); do
+        curl -sf -o /dev/null --max-time 2 "$REST/node" && return 0
+        sleep 1
+    done
+    return 1
+}
+
+# The previous programs back in place and started. True when they reach the
+# radio.
+put_back() {
+    stage restoring
+    say "Putting $PREVIOUS_NAME back ..."
+    local bin
+    for bin in otbr-agent ot-ctl; do
+        [ -e "$PREVIOUS/$bin" ] || continue
+        install -m 0755 -o root -g root "$PREVIOUS/$bin" "/usr/sbin/.$bin.new"
+        mv -f "/usr/sbin/.$bin.new" "/usr/sbin/$bin"
+    done
+    if [ -s "$PREVIOUS/version" ]; then cp "$PREVIOUS/version" "$VERSION_FILE"; else rm -f "$VERSION_FILE"; fi
+    systemctl --no-block restart "$UNIT"
+    answers_within_30s
+}
+
+if [ "$UPDATE" -eq 1 ] && [ "$NEED_INSTALL" -eq 0 ]; then
+    remove_source_build
+    finish "OpenThread Border Router $OTBR_VERSION is already installed."
+fi
+# An update never goes back: an older release run here leaves a newer one be.
+if [ "$UPDATE" -eq 1 ] && [ -n "$INSTALLED" ] && [ "$INSTALLED" != "$OTBR_VERSION" ] \
+    && [ "$(printf '%s\n%s\n' "$INSTALLED" "$OTBR_VERSION" | sort -V | tail -n 1)" = "$INSTALLED" ]; then
+    finish "OpenThread Border Router $INSTALLED is installed, newer than this release's $OTBR_VERSION, and is left as it is."
 fi
 
 MISSING=()
@@ -289,6 +412,15 @@ had_pkg() {
     command -v dpkg-query >/dev/null 2>&1 \
         && dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed'
 }
+
+# How the border router was doing before anything changes: whether it is on
+# (enabled, the server's own reading), and whether it answered. A replace that
+# loses a radio the old programs had is put back (see the top of this file).
+WAS_ON=0
+if systemctl is-enabled --quiet "$UNIT" 2>/dev/null; then WAS_ON=1; fi
+WAS_UP=0
+if curl -sf -o /dev/null --max-time 2 "$REST/node"; then WAS_UP=1; fi
+REPLACED=0
 
 # ----------------------------------------------------------------------------
 # Install, only when the pinned version is not the one installed here.
@@ -346,6 +478,18 @@ else
     env "${HOST_ENV[@]}" "$BUNDLE/script/host-setup" \
         || stop "Setting up this machine's networking for the border router failed. Its log is in the system journal."
 
+    # The programs being replaced, kept until the next replace: what is put back
+    # if the new ones do not reach the radio.
+    rm -rf "$PREVIOUS"
+    if [ -x /usr/sbin/otbr-agent ]; then
+        mkdir -m 0755 "$PREVIOUS"
+        for bin in otbr-agent ot-ctl; do
+            [ ! -e "/usr/sbin/$bin" ] || cp -p "/usr/sbin/$bin" "$PREVIOUS/$bin"
+        done
+        [ -z "$INSTALLED" ] || echo "$INSTALLED" > "$PREVIOUS/version"
+        REPLACED=1
+    fi
+
     # By rename, so an agent already running keeps the copy it started with
     # until the restart below.
     for bin in otbr-agent ot-ctl; do
@@ -353,28 +497,9 @@ else
         mv -f "/usr/sbin/.$bin.new" "/usr/sbin/$bin"
     done
     echo "$OTBR_VERSION" > "$VERSION_FILE"
-    find "$OTBR_HOME" -mindepth 1 -maxdepth 1 ! -name "$NAME" -exec rm -rf {} +
+    find "$OTBR_HOME" -mindepth 1 -maxdepth 1 ! -name "$NAME" ! -name previous -exec rm -rf {} +
     say "Installed OpenThread Border Router $OTBR_VERSION."
 fi
-
-# ----------------------------------------------------------------------------
-# A border router a version of this script before 0.17 BUILT here: its source
-# (about 1.5 GB), and what that build installed that this one does not (an init
-# script, a DBus policy, the web GUI). The two programs have just been replaced,
-# and the defaults file is this script's own record of the radio: both stay.
-# ----------------------------------------------------------------------------
-if [ -d "$SRC" ]; then
-    say "Removing the border router source an earlier version built from ($SRC) ..."
-    systemctl disable --now otbr-web >/dev/null 2>&1 || true
-    if [ -f "$SRC/build/otbr/install_manifest.txt" ]; then
-        while IFS= read -r f; do
-            case "$f" in ''|/usr/sbin/otbr-agent|/usr/sbin/ot-ctl|"$DEFAULTS") continue ;; esac
-            rm -f "$f"
-        done < "$SRC/build/otbr/install_manifest.txt"
-    fi
-    rm -rf "$SRC"
-fi
-rm -f "$BUILT_REF_FILE"
 
 # ----------------------------------------------------------------------------
 # Packages OTBR's bootstrap added for an earlier version's build and that it
@@ -412,22 +537,27 @@ if [ -d "$SCRIPT_DIR/../server/classes/host" ]; then
 fi
 
 # ----------------------------------------------------------------------------
-# The supervised unit, and the radio it runs on: with none, the options line
-# names none.
+# The supervised unit, and with Install the radio it runs on: with none, the
+# options line names none. --update keeps the defaults file as it is.
 # ----------------------------------------------------------------------------
 render_unit "$UNIT" "$SCRIPT_DIR/.." "" "" ""
-{
-    echo "# Written by $BRAND setup-otbr.sh. The radio is chosen in the app's Thread card, or with --radio here."
-    echo "OTBR_AGENT_OPTS=\"-I wpan0 -B $INFRA${RADIO_URL:+ $RADIO_URL} trel://$INFRA\""
-    echo "OTBR_NO_AUTO_ATTACH=0"
-} > "$DEFAULTS"
+if [ "$UPDATE" -eq 0 ]; then
+    {
+        echo "# Written by $BRAND setup-otbr.sh. The radio is chosen in the app's Thread card, or with --radio here."
+        echo "OTBR_AGENT_OPTS=\"-I wpan0 -B $INFRA${RADIO_URL:+ $RADIO_URL} trel://$INFRA\""
+        echo "OTBR_NO_AUTO_ATTACH=0"
+    } > "$DEFAULTS"
+fi
 systemctl daemon-reload
 
-# Off is disabled and stopped (see the top of this file).
-switch_off() { systemctl disable --now "$UNIT" >/dev/null 2>&1 || true; }
-
-if [ -z "$RADIO_URL" ] || [ "$NO_START" -eq 1 ]; then
+if [ "$UPDATE" -eq 1 ]; then
+    if [ "$WAS_ON" -eq 0 ]; then
+        remove_source_build
+        finish "Border router updated to $OTBR_VERSION. It was switched off, and is left off."
+    fi
+elif [ -z "$RADIO_URL" ] || [ "$NO_START" -eq 1 ]; then
     switch_off
+    remove_source_build
     if [ "$RADIOS_MANY" -eq 1 ]; then
         finish "Border router installed and left off: more than one USB serial device is plugged in. Choose its radio in the Thread card."
     elif [ -z "$RADIO_URL" ]; then
@@ -435,29 +565,34 @@ if [ -z "$RADIO_URL" ] || [ "$NO_START" -eq 1 ]; then
     else
         finish "Border router installed and left off (--no-start), set to $RADIO_SHOWN."
     fi
+else
+    systemctl enable --quiet "$UNIT"
 fi
-
-systemctl enable --quiet "$UNIT"
 # --no-block: a network radio's drop-in has otbr-agent wait until the radio is
 # found, and a restart that waited with it would hang here for as long as the
 # radio is away. The check below decides instead.
 systemctl --no-block restart "$UNIT"
 
 stage starting
-
-# The REST API answers only once otbr-agent has the radio: it exits if the
-# radio does not answer, and systemd keeps restarting it.
 say "Waiting for the border router to reach its radio ..."
-up=0
-for _ in $(seq 1 30); do
-    if curl -sf -o /dev/null --max-time 2 "$REST/node"; then up=1; break; fi
-    sleep 1
-done
-if [ "$up" -eq 0 ]; then
+if ! answers_within_30s; then
     journalctl -u "$UNIT" -n 15 --no-pager >&2 || true
+    if [ "$REPLACED" -eq 1 ] && [ "$WAS_UP" -eq 1 ]; then
+        put_back \
+            && stop "Version $OTBR_VERSION of the border router did not reach its radio within 30 seconds, so $PREVIOUS_NAME was put back, and it is running again."
+        stop "Version $OTBR_VERSION of the border router did not reach its radio within 30 seconds, and nor did $PREVIOUS_NAME when it was put back. Check the radio in the Thread card."
+    fi
+    if [ "$UPDATE" -eq 1 ]; then
+        # It was not answering before the update either: the radio, not the
+        # version. The new programs are kept.
+        remove_source_build
+        finish "Border router updated to $OTBR_VERSION. It was not reaching its radio before the update and still is not: check the radio in the Thread card."
+    fi
     switch_off
-    stop "The border router is installed, but it could not reach the radio at $RADIO_SHOWN (log above). It is left off, still set to that radio, so running this again tries it again. Check that the radio runs OpenThread RCP firmware, and its speed (--baud)."
+    stop "The border router is installed, but it could not reach the radio at $RADIO_SHOWN. It is left off, still set to that radio, so running this again tries it again. Check that the radio runs OpenThread RCP firmware, and its speed (--baud)."
 fi
+remove_source_build
+[ "$UPDATE" -eq 0 ] || finish "Border router updated to $OTBR_VERSION, and running."
 
 # Which network it runs, if any, by name only. The dataset holds the network
 # key, so it is never printed.

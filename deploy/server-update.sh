@@ -796,7 +796,7 @@ check_run() {
     save_state
 
     STEP_CODE=job_running
-    for unit in "$SLUG-os-update.service" "$SLUG-otbr-install.service" "$SLUG-backup-setup.service"; do
+    for unit in "$SLUG-os-update.service" "$SLUG-otbr-install.service" "$SLUG-otbr-update.service" "$SLUG-backup-setup.service"; do
         case "$(timeout 10 systemctl show "$unit" -p ActiveState --value 2>/dev/null)" in
             active|activating|deactivating|reloading) abort job_running "$unit is running. Try again when it finishes." ;;
         esac

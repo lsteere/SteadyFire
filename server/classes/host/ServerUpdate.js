@@ -396,6 +396,15 @@ export class ServerUpdate {
             ? `Update finished (${Meta_.code}): ${Meta_.message}`
             : `Update failed (${Meta_.code}): ${Meta_.message}`);
 
+        // ★ A version that WORKED moves the border router we installed
+        // to the version it pins (BorderRouterInstall.afterServerUpdate): never
+        // a version that went back, and never inside this run, whose rollback
+        // knows nothing of the border router.
+        if (ok) {
+            this.App.BorderRouterInstall?.afterServerUpdate()
+                .catch(err => log(this.App, 'ERROR', 'ServerUpdate', 'Could not update the border router after the server update', err));
+        }
+
         if (!ok && Meta_.rolled_back) {
             this.App.Notification?.fireSystem('server.update_failed', {
                 to_version:   Meta_.to_version ?? 'the new version',

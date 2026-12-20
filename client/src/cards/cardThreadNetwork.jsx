@@ -85,7 +85,7 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
     const [copied,   setCopied]   = useState(null);    // hex shown when the clipboard refused
     const [starting, setStarting] = useState(null);    // 'asking' | 'busy' for a new network
     const [newName,  setNewName]  = useState('');
-    const [installing, setInstalling] = useState(null); // 'asking' | 'busy' for Install
+    const [installing, setInstalling] = useState(null); // 'asking' | 'asking_update' | 'busy' for Install and Update
 
     const Selected = state?.selected ?? null;
     const target   = Selected ? Selected.network ?? Selected.network_id : null;
@@ -104,10 +104,10 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
 
     useEffect(() => { load(); }, [load]);
 
-    // ── Install ──────────────────────────────────────────────────────────
-    // The card asks again every _POLL_MS while it runs. How it ended is said
+    // ── Install and Update ───────────────────────────────────────────────
+    // The card asks again every _POLL_MS while one runs. How it ended is said
     // once, here, to whoever watched it; a failure also stays on the card
-    // while there is still no border router.
+    // while there is still no border router, or still an update on offer.
     const Install = state?.install ?? null;
     const install_running = !!Install?.running;
     useEffect(() => {
@@ -119,7 +119,8 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
     const was_installing = useRef(false);
     useEffect(() => {
         if (was_installing.current && !install_running && Install?.last) {
-            showToast?.(Install.last.ok ? t('thread.install_done') : t('thread.install_failed', { message: Install.last.message ?? '' }));
+            const verb = Install.last.mode === 'update' ? 'update' : 'install';
+            showToast?.(Install.last.ok ? t(`thread.${verb}_done`) : t(`thread.${verb}_failed`, { message: Install.last.message ?? '' }));
         }
         was_installing.current = install_running;
     }, [install_running]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -341,12 +342,14 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
                 <div className="separator-line">
                     <div className="drawer-item"><strong className="font-md">{t('thread.br_title')}</strong></div>
 
-                    {state.setup_command && (install_running ? (
+                    {install_running && (
                         <div className="drawer-item drawer-item--stack">
-                            <span className="font-md">{t('thread.install_running')}</span>
+                            <span className="font-md">{t(Install.mode === 'update' ? 'thread.update_running' : 'thread.install_running')}</span>
                             <span className="font-sm dim w-full">{installProgress(Install, t)}</span>
                         </div>
-                    ) : (
+                    )}
+
+                    {state.setup_command && !install_running && (
                         <div className="drawer-item drawer-item--stack">
                             <span className="font-md w-full">{t('thread.br_none')}</span>
                             {Install?.can_install && (
@@ -357,13 +360,31 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
                                     </button>
                                 </div>
                             )}
-                            {Install?.last && !Install.last.ok && (
+                            {Install?.last && !Install.last.ok && Install.last.mode !== 'update' && (
                                 <span className="font-sm w-full">{t('thread.install_failed', { message: Install.last.message ?? '' })}</span>
                             )}
                             <CommandFixBox quiet msg={t(Install?.can_install ? 'thread.setup_hint_shell' : 'thread.setup_hint')}
                                            commands={[state.setup_command]} />
                         </div>
-                    ))}
+                    )}
+
+                    {Install?.update && !install_running && (
+                        <div className="drawer-item drawer-item--stack">
+                            <span className="font-md w-full">{Install.update.from
+                                ? t('thread.update_available', { from: Install.update.from, to: Install.update.to })
+                                : t('thread.update_available_source', { to: Install.update.to })}</span>
+                            <div className="col items-start">
+                                <button className={button} disabled={installing === 'busy'}
+                                        onClick={() => setInstalling('asking_update')}>
+                                    {t('thread.update_button')}
+                                </button>
+                            </div>
+                            {Install.last && !Install.last.ok && Install.last.mode === 'update' && (
+                                <span className="font-sm w-full">{t('thread.update_failed', { message: Install.last.message ?? '' })}</span>
+                            )}
+                            <span className="font-sm dim w-full">{t(Install.update.from ? 'thread.update_hint' : 'thread.update_hint_source')}</span>
+                        </div>
+                    )}
 
                     {lead && (
                         <BorderRouterRow send={send} protocol={protocol} lead={lead} InUse={state.radio}
@@ -425,6 +446,16 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
                 title={t('thread.install_title')}
                 body={t('thread.install_body')}
                 confirmLabel={t('thread.install_button')}
+                danger={false}
+                onConfirm={startInstall}
+                onCancel={() => setInstalling(null)}
+            />
+
+            <ModalConfirm
+                open={installing === 'asking_update'}
+                title={t('thread.update_title', { to: Install?.update?.to })}
+                body={t('thread.update_body')}
+                confirmLabel={t('thread.update_button')}
                 danger={false}
                 onConfirm={startInstall}
                 onCancel={() => setInstalling(null)}

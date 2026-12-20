@@ -48,10 +48,10 @@ test('★★ deploy/_lib.sh BRAND matches shared/Brand.js — they are a PAIR', 
 
 // install.sh and update.sh are downloaded and run STANDALONE, before any
 // release exists on disk to import shared/Brand.js from, so each spells the
-// repository out; server-update.sh runs from a root-owned copy with no release
-// beside it. Same unavoidable-duplication argument as SLUG/BRAND above, and the
-// same answer: assert they agree rather than hope.
-for (const script of ['deploy/install.sh', 'deploy/update.sh', 'deploy/server-update.sh']) {
+// repository out; server-update.sh and setup-otbr.sh run from root-owned copies
+// with no release beside them. Same unavoidable-duplication argument as
+// SLUG/BRAND above, and the same answer: assert they agree rather than hope.
+for (const script of ['deploy/install.sh', 'deploy/update.sh', 'deploy/server-update.sh', 'deploy/setup-otbr.sh']) {
     test(`★ ${script} points at REPO — a rename must move every copy`, () => {
         const body = fs.readFileSync(path.join(ROOT, script), 'utf8');
         assert.match(body, new RegExp(`^REPO="${REPO}"`, 'm'));

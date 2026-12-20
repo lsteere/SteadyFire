@@ -1,0 +1,12 @@
+# The OpenThread Border Router build every server installs: the version
+# scripts/build-otbr.sh builds, published as this repository's prerelease
+# otbr-v<version>, and the sha256 of each architecture's bundle
+# (otbr-<version>-linux-<arch>.tar.gz).
+#
+# Read by deploy/setup-otbr.sh, which refuses a download whose sum does not
+# match, and by the server (host/BorderRouterInstall.js), which updates a
+# border router SteadyFire installed to this version after a Server Update
+# that worked. Moving it: docs/release-process.md. key=value, nothing else.
+version=2026.12.0-1
+sha256_arm64=
+sha256_x64=

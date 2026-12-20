@@ -1570,9 +1570,11 @@ export class MatterAdapter extends ProtocolAdapter {
      *   radio           the radio our own border router drives
      *                   (ThreadBorderRouter.radio), when one is installed here;
      *                   else null
-     *   install         installing one here (BorderRouterInstall.status), when
-     *                   none is installed or one is being installed; else null.
-     *                   `can_install` says whether Install is offered.
+     *   install         installing or updating one here
+     *                   (BorderRouterInstall.status), when none is installed,
+     *                   one is being installed or updated, or a newer one is
+     *                   on offer; else null. `can_install` says whether Install
+     *                   is offered, `update` ({ from, to }) whether Update is.
      *
      * Border routers are heard fresh (mDNS, ~2 s), not from the last walk: a
      * router just plugged in is what this list is opened to find.
@@ -1639,18 +1641,26 @@ export class MatterAdapter extends ProtocolAdapter {
 
     async _installState(Service) {
         const Install = this.app.BorderRouterInstall;
-        if (!Install || (Service !== null && !Install.running)) return null;
-        return { ...await Install.status(), can_install: Service === null && Install.available && !Install.running };
+        if (!Install) return null;
+        const Offer_ = Service !== null && !Install.running && Install.updateAvailable
+            ? await Install.updateOffer() : null;
+        if (Service !== null && !Install.running && !Offer_) return null;
+        return {
+            ...await Install.status(),
+            can_install: Service === null && Install.available && !Install.running,
+            update:      Offer_ ? { from: Offer_.from, to: Offer_.to } : null,
+        };
     }
 
-    // ★ ONLY WHERE NONE IS INSTALLED. Rebuilding a working one (D12) waits
-    // for a newer pinned OTBR commit, and has to compile before OTBR's own
-    // setup stops the running one (spec Q14).
+    // Install where none is installed; where one is, Update — only one
+    // we installed, to a newer version (BorderRouterInstall.updateOffer,
+    // Q14b), which BorderRouterInstall.begin refuses without.
     async installBorderRouter(actor) {
-        if (await this._otbrService() !== null) {
+        if (await this._otbrService() === null) return this.app.BorderRouterInstall.begin(actor);
+        if (!await this.app.BorderRouterInstall.updateOffer()) {
             throw new Error('A border router is already installed on this server.');
         }
-        return this.app.BorderRouterInstall.begin(actor);
+        return this.app.BorderRouterInstall.begin(actor, { mode: 'update' });
     }
 
     async getRadios() {
