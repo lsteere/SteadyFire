@@ -64,6 +64,10 @@ export default function BackupCard({ open, send, focus }) {
     const [permErr,  setPermErr]  = useState(false);
     const [adopting, setAdopting] = useState(null);    // the disk awaiting the typed word
     const [forgetting, setForgetting] = useState(false);
+    const [confirmSetUp, setConfirmSetUp] = useState(false);
+    // The server may not start the setup itself (its own sudoers rule is gone or
+    // older than the setup), so the card hands over the command instead.
+    const [setUpRefused, setSetUpRefused] = useState(false);
 
     // The schedule being edited: the time spec without its days, and the days
     // as the chips' bitmask. A lit chip is a day it runs, literally — no days
@@ -76,8 +80,8 @@ export default function BackupCard({ open, send, focus }) {
     // capability, not the card's.
     const canSchedule = canRun(user, COMMANDS.SYSTEM_CONFIG_SET);
 
-    // Not set up and not permitted are ONE answer: setup-backup.sh installs the
-    // tool and writes its sudoers file, so re-running it repairs either.
+    // Not set up and not permitted are ONE answer: the setup installs the tool
+    // and writes its sudoers file, so running it again repairs either.
     // A reply lost with the connection says nothing about what was asked; the
     // status asked for when the server is back does.
     const fail = useCallback((e) => {
@@ -87,7 +91,7 @@ export default function BackupCard({ open, send, focus }) {
     }, [t]);
 
     const { status, loadStatus, loadError } = useCardStatus(send, COMMANDS.SYSTEM_BACKUP_STATUS,
-        { on: open && on, poll: Status_ => Status_.running, poll_ms: _POLL_MS });
+        { on: open && on, poll: Status_ => Status_.running || Status_.setting_up, poll_ms: _POLL_MS });
     useEffect(() => { if (loadError) fail(loadError); }, [loadError, fail]);
 
     const lookForDisks = useCallback(() => {
@@ -98,13 +102,18 @@ export default function BackupCard({ open, send, focus }) {
 
     useEffect(() => {
         if (!open || !on) return;
-        setError(''); setPermErr(false); setProbe(null);
+        setError(''); setPermErr(false); setProbe(null); setSetUpRefused(false);
     }, [open, on]);
+
+    // Could this server ever do bootable backups: a Raspberry Pi, on SQLite.
+    const usable    = !!status?.supported && !!status.db_supported;
+    const settingUp = !!status?.setting_up;
 
     // The disk list is only needed while there is no backup disk.
     useEffect(() => {
-        if (open && on && status?.set_up && !status.target && !status.running && !probe) lookForDisks();
-    }, [open, on, status, probe, lookForDisks]);
+        if (open && on && usable && status.set_up && !settingUp
+            && !status.target && !status.running && !probe) lookForDisks();
+    }, [open, on, usable, settingUp, status, probe, lookForDisks]);
 
     // Seed the editor from what the server arms — unless it is mid-edit, so a
     // poll during a run cannot overwrite what the person is typing.
@@ -155,6 +164,20 @@ export default function BackupCard({ open, send, focus }) {
         });
     }
 
+    // Installs the tool, or puts back a permission that has gone; the disks are
+    // looked for once the status says it has ended.
+    async function setUp() {
+        setConfirmSetUp(false);
+        setError(''); setPermErr(false); setProbe(null);
+        try {
+            await send(COMMANDS.SYSTEM_BACKUP_SET_UP);
+            await loadStatus();
+        } catch (e) {
+            if (e?.message === 'PERMISSION_DENIED') { setPermErr(true); setSetUpRefused(true); }
+            else fail(e);
+        }
+    }
+
     async function forget() {
         setForgetting(false);
         setProbe(null);
@@ -164,11 +187,12 @@ export default function BackupCard({ open, send, focus }) {
     if (!on) return null;
 
     // Opt-in (deploy/setup-backup.sh): until it has run, the card's whole job
-    // is to say so and hand over the command.
-    const needsSetup = (status && !status.set_up) || permErr
-                    || (probe?.host?.pi && !probe.host.tools_ready);
+    // is to offer it — a button, or the command where the server cannot start it.
+    const needsSetup = usable && !settingUp
+                    && (!status.set_up || permErr || (probe && !probe.host?.tools_ready));
+    const canSetUp   = !!status?.can_set_up && !setUpRefused;
     async function checkAgain() {
-        setPermErr(false); setProbe(null);
+        setPermErr(false); setProbe(null); setSetUpRefused(false);
         await loadStatus();
     }
 
@@ -193,8 +217,13 @@ export default function BackupCard({ open, send, focus }) {
             )}>
             <div className="drawer-item font-md dim">{t('serverconfig.backup_hint')}</div>
 
-            {status && !status.db_supported && (
-                <div className="drawer-item font-md">{t('serverconfig.backup_db_unsupported')}</div>
+            {status && !usable && (
+                <div className="drawer-item font-md">
+                    {t(status.supported ? 'serverconfig.backup_db_unsupported' : 'serverconfig.backup_not_pi')}
+                </div>
+            )}
+            {settingUp && (
+                <div className="drawer-item font-md text-warning">{t('serverconfig.backup_setting_up')}</div>
             )}
 
             {/* ── A run in progress ─────────────────────────────────────── */}
@@ -294,12 +323,9 @@ export default function BackupCard({ open, send, focus }) {
             )}
 
             {/* ── No disk yet: what the server can see ──────────────────── */}
-            {status && !Target_ && !running && !needsSetup && (
+            {usable && !Target_ && !running && !settingUp && !needsSetup && (
                 <>
-                    {probe?.host && !probe.host.pi && (
-                        <div className="drawer-item font-md">{t('serverconfig.backup_not_pi')}</div>
-                    )}
-                    {probe?.host?.pi && (
+                    {probe?.host && (
                         <div className="drawer-item font-md dim">
                             {t('serverconfig.backup_needs', { size: formatBytes(probe.host.needed_bytes) })}
                         </div>
@@ -313,7 +339,7 @@ export default function BackupCard({ open, send, focus }) {
                             {Disk.verdict === 'eligible' ? (
                                 <Gate run={COMMANDS.SYSTEM_BACKUP_ADOPT}>
                                     <button className="btn btn-secondary font-md py-xs px-lg"
-                                        disabled={!status.db_supported || !probe.host?.tools_ready}
+                                        disabled={!probe.host?.tools_ready}
                                         onClick={() => setAdopting(Disk)}>
                                         {t('serverconfig.backup_use')}
                                     </button>
@@ -334,7 +360,20 @@ export default function BackupCard({ open, send, focus }) {
 
             <div className="col py-md px-lg">
                 <SectionError msg={error} />
-                {needsSetup && (
+                {/* Until the disks have been read, which the tool working proves. */}
+                {status?.setup_error && !settingUp && !probe && (
+                    <SectionError msg={t('serverconfig.backup_setup_failed', { message: status.setup_error })} />
+                )}
+                {needsSetup && canSetUp && (
+                    <Gate run={COMMANDS.SYSTEM_BACKUP_SET_UP}>
+                        <span className="font-md">{t('serverconfig.backup_setup_offer')}</span>
+                        <button className="btn btn-secondary font-md py-xs px-lg" style={{ alignSelf: 'flex-start' }}
+                            onClick={() => setConfirmSetUp(true)}>
+                            {t('serverconfig.backup_setup_button')}
+                        </button>
+                    </Gate>
+                )}
+                {needsSetup && !canSetUp && (
                     <>
                         <CommandFixBox msg={t('serverconfig.backup_setup_needed')} commands={[status?.setup_command]} />
                         <button className="btn btn-secondary font-md py-xs px-lg" style={{ alignSelf: 'flex-start' }}
@@ -360,6 +399,16 @@ export default function BackupCard({ open, send, focus }) {
                 confirmWord={t('serverconfig.backup_erase_word')}
                 onConfirm={() => adopt(adopting)}
                 onCancel={() => setAdopting(null)}
+            />
+
+            <ModalConfirm
+                open={confirmSetUp}
+                title={t('serverconfig.backup_setup_title')}
+                body={t('serverconfig.backup_setup_body')}
+                confirmLabel={t('serverconfig.backup_setup_button')}
+                danger={false}
+                onConfirm={setUp}
+                onCancel={() => setConfirmSetUp(false)}
             />
 
             <ModalConfirm

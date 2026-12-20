@@ -124,18 +124,10 @@ STEP=0
 STEPS=0
 FINISHED=0
 
-_json_string() {
-    local s=${1//\\/\\\\}
-    s=${s//\"/\\\"}
-    s=${s//$'\n'/ }
-    s=${s//$'\t'/ }
-    printf '"%s"' "$s"
-}
-
 write_status() {   # write_status [true|false message]
     local ended=""
     if [ $# -gt 0 ]; then
-        ended=", \"finished_at\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\", \"ok\": $1, \"message\": $(_json_string "$2")"
+        ended=", \"finished_at\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\", \"ok\": $1, \"message\": $(json_string "$2")"
     fi
     printf '{ "started_at": "%s", "stage": "%s", "stage_at": "%s", "step": %d, "steps": %d%s }\n' \
         "$STARTED_AT" "$STAGE" "$STAGE_AT" "$STEP" "$STEPS" "$ended" > "$STATUS_FILE.tmp"

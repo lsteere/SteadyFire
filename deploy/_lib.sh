@@ -32,6 +32,23 @@ fail() { echo "[$SLUG] ERROR: $*" >&2; exit 1; }
 # under 1 KB/s for a whole minute is a stall. Every download here goes through it.
 fetch() { curl --connect-timeout 20 --speed-limit 1024 --speed-time 60 "$@"; }
 
+# json_string <text> — the text as a JSON string, for the status files the
+# scripts here write and the server reads. One line: a newline becomes a space.
+json_string() {
+    local s=${1//\\/\\\\}
+    s=${s//\"/\\\"}
+    s=${s//$'\n'/ }
+    s=${s//$'\t'/ }
+    printf '"%s"' "$s"
+}
+
+# is_raspberry_pi — can this machine do bootable backups at all? The same test
+# deploy/backup-clone.sh makes before it touches a disk, and Host.js before the
+# app offers them.
+is_raspberry_pi() {
+    [ -f /boot/firmware/config.txt ] && grep -qa '^Raspberry Pi' /proc/device-tree/model 2>/dev/null
+}
+
 # ----------------------------------------------------------------------------
 # render_unit <unit-name> <release-dir> <node-bin> <user> <workdir>
 #
@@ -107,11 +124,12 @@ install_sudoers() {
 #   Host.unblockBluetooth()     — Server Config -> Bluetooth -> Turn on
 #   Host.startOsUpdate()        — System Settings -> Operating System Updates
 #   Host.startServerUpdate()    — System Maintenance -> Server Update
-#   BorderRouterInstall.start() — Matter -> Thread -> Install border router
+#   BorderRouterInstall.begin() — Matter -> Thread -> Install border router
+#   Backup.setUp()              — System Maintenance -> Backup -> Set up backups
 #   $SLUG-thread-radio          — Matter -> Thread -> Radio (any arguments: it
 #                                 checks its own, and is root-owned)
-# (Bootable backups have their OWN file, written by setup-backup.sh.)
-$user ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/systemctl --no-block start $SLUG-os-update.service, /usr/bin/systemctl --no-block start $SLUG-update.service, /usr/bin/systemctl --no-block start $SLUG-otbr-install.service, /usr/bin/nmcli device wifi list --rescan yes, /usr/sbin/rfkill unblock bluetooth, $THREAD_RADIO_BIN$wifi
+# (Running a bootable backup has its OWN file, written by setup-backup.sh.)
+$user ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/systemctl --no-block start $SLUG-os-update.service, /usr/bin/systemctl --no-block start $SLUG-update.service, /usr/bin/systemctl --no-block start $SLUG-otbr-install.service, /usr/bin/systemctl --no-block start $SLUG-backup-setup.service, /usr/bin/nmcli device wifi list --rescan yes, /usr/sbin/rfkill unblock bluetooth, $THREAD_RADIO_BIN$wifi
 EOF
 
     if ! visudo -cqf "$tmp" 2>/dev/null; then
@@ -123,7 +141,7 @@ EOF
 
     install -m 0440 -o root -g root "$tmp" "$dest"
     rm -f "$tmp"
-    say "Installed $dest (reboot, poweroff, start OS updates, update the server, install the border router, reconnect, restart and scan WiFi, unblock Bluetooth, choose the Thread radio)."
+    say "Installed $dest (reboot, poweroff, start OS updates, update the server, install the border router, set up backups, reconnect, restart and scan WiFi, unblock Bluetooth, choose the Thread radio)."
 }
 
 # ----------------------------------------------------------------------------
@@ -137,8 +155,10 @@ EOF
 #
 # ★★ OPT-IN, NOT PART OF install.sh (user decision 2026-10-06, the TTS
 # precedent). It is a root tool that erases disks: only a box whose operator
-# asked for backups carries it, or the sudo permission to run it. Its own
-# sudoers FILE, so it is added and removed without touching the main rule.
+# asked for backups carries it, or the sudo permission to run it. Asking is
+# either the command or Set up backups on the Backup card (ensure_backup_setup,
+# user 2026-12-20). Its own sudoers FILE, so it is added and removed without
+# touching the main rule.
 #
 # ★★ ALL ROOT-OWNED IN ROOT-OWNED DIRECTORIES. The sudoers line lets the service
 # account run $SLUG-backup as root with any arguments, so whoever can edit that
@@ -166,7 +186,7 @@ install_backup_tools() {
     local tmp
 
     [ "$(id -u)" -eq 0 ]             || { say "ERROR: backup tools need root."; return 1; }
-    [ -f /boot/firmware/config.txt ] || { say "ERROR: bootable backups need a Raspberry Pi (no /boot/firmware/config.txt)."; return 1; }
+    is_raspberry_pi                  || { say "ERROR: bootable backups need a Raspberry Pi."; return 1; }
     [ -f "$src" ]                    || { say "ERROR: $src is missing from this release."; return 1; }
     { [ -n "$user" ] && id "$user" >/dev/null 2>&1; } \
                                      || { say "ERROR: no such service user: '$user'."; return 1; }
@@ -637,46 +657,43 @@ ensure_thread_radio() {
 }
 
 # ----------------------------------------------------------------------------
-# ensure_otbr_install <release-dir> — what lets the app install the border
-# router (design/Network_Radio_Design.md D19)
+# install_setup_unit <release-dir> <unit> <dir> <what> <from> <timeout> <command> <file>...
+# — what lets the app run one of the optional setup scripts (deploy/setup-*.sh)
 #
-#   /usr/local/lib/$SLUG/otbr-setup/deploy/       root-owned copies of
-#       setup-otbr.sh _lib.sh systemd/otbr-agent.service.template
-#   /etc/systemd/system/$SLUG-otbr-install.service  the oneshot that runs it
+#   /usr/local/lib/$SLUG/<dir>/deploy/       root-owned copies of <file>...
+#   /etc/systemd/system/$SLUG-<unit>.service  the oneshot that runs <command>,
+#                                             the script and its options
 #
 # The server is granted only STARTING that unit (install_sudoers) and reads the
-# status file the script writes; host/BorderRouterInstall.js follows it. Nothing
-# here installs a border router: a person pressing Install does, and until then
-# the machine is as it was. On every machine with systemd, radio or none, since
-# a radio can be plugged in later.
+# status file the script writes. Nothing here sets anything up: a person
+# pressing the button in the app does, and until then the machine is as it was.
+# <what> finishes the sentence "the app can ...", <from> says where the button is.
 #
 # ★ The copy keeps the release's deploy/ layout, so the script finds _lib.sh and
-# the unit template where it always does. It has no server source beside it, so
-# it leaves the Thread radio programs to ensure_thread_radio, here.
-# ★ RefuseManualStop=yes: stopped half-way, OTBR's setup can leave a border
-# router half-installed. Only a shutdown or its time limit stops it.
+# the rest where it always does.
+# ★ RefuseManualStop=yes: stopped half-way, a setup can be left half done. Only
+# a shutdown or its time limit stops it.
 # ★ Root-owned under /usr/local, never run from the release directory — the
 # backup tools' rule (see install_backup_tools).
 # ⚠ Not under --no-systemd: it belongs to whatever install owns this MACHINE.
 # ----------------------------------------------------------------------------
-OTBR_INSTALL_FILES="setup-otbr.sh _lib.sh systemd/otbr-agent.service.template"
-
-ensure_otbr_install() {
-    local release_dir="$1"
+install_setup_unit() {
+    local release_dir="$1" name="$SLUG-$2" dir="/usr/local/lib/$SLUG/$3" what="$4" from="$5" timeout="$6" command="$7"
+    shift 7
     [ "${NO_SYSTEMD:-0}" -eq 0 ] || return 0
-    [ "$(id -u)" -eq 0 ] || { say "Not root — installing the border router from the app is not set up."; return 0; }
+    [ "$(id -u)" -eq 0 ] || { say "Not root — the app cannot $what."; return 0; }
     command -v systemctl >/dev/null 2>&1 || return 0
 
     local f
-    for f in $OTBR_INSTALL_FILES; do
-        [ -f "$release_dir/deploy/$f" ] || { say "WARNING: deploy/$f is missing from this release — the border router cannot be installed from the app."; return 0; }
+    for f in "$@"; do
+        [ -f "$release_dir/deploy/$f" ] || { say "WARNING: deploy/$f is missing from this release — the app cannot $what."; return 0; }
     done
 
-    local dir="/usr/local/lib/$SLUG/otbr-setup"
-    local unit="/etc/systemd/system/$SLUG-otbr-install.service"
+    local unit="/etc/systemd/system/$name.service"
     local tmp changed=0
-    install -d -m 0755 -o root -g root "/usr/local/lib/$SLUG" "$dir" "$dir/deploy" "$dir/deploy/systemd"
-    for f in $OTBR_INSTALL_FILES; do
+    install -d -m 0755 -o root -g root "/usr/local/lib/$SLUG" "$dir" "$dir/deploy"
+    for f in "$@"; do
+        install -d -m 0755 -o root -g root "$(dirname "$dir/deploy/$f")"
         if ! cmp -s "$release_dir/deploy/$f" "$dir/deploy/$f"; then
             install -m 0644 -o root -g root "$release_dir/deploy/$f" "$dir/deploy/$f"; changed=1
         fi
@@ -685,17 +702,17 @@ ensure_otbr_install() {
     tmp=$(mktemp)
     printf '%s\n' \
         "# Installed by $BRAND. Do not edit by hand — reinstalling overwrites it." \
-        "# Started by the $BRAND server (Matter Config -> Thread -> Install border router)." \
+        "# Started by the $BRAND server ($from)." \
         "[Unit]" \
-        "Description=$BRAND: install the Thread border router" \
+        "Description=$BRAND: $what" \
         "After=network-online.target" \
         "Wants=network-online.target" \
         "RefuseManualStop=yes" \
         "" \
         "[Service]" \
         "Type=oneshot" \
-        "ExecStart=/bin/bash $dir/deploy/setup-otbr.sh --prefix $PREFIX" \
-        "TimeoutStartSec=3h" > "$tmp"
+        "ExecStart=/bin/bash $dir/deploy/$command" \
+        "TimeoutStartSec=$timeout" > "$tmp"
     if ! { [ -f "$unit" ] && cmp -s "$tmp" "$unit"; }; then
         install -m 0644 -o root -g root "$tmp" "$unit"; changed=1
     fi
@@ -703,8 +720,39 @@ ensure_otbr_install() {
 
     [ "$changed" -eq 1 ] || return 0
     systemctl daemon-reload
-    say "Installed $SLUG-otbr-install (the border router can be installed from the app's Thread card)."
+    say "Installed $name (the app can $what: $from)."
     return 0
+}
+
+# ----------------------------------------------------------------------------
+# ensure_otbr_install <release-dir> — what lets the app install the border
+# router (design/Network_Radio_Design.md D19). host/BorderRouterInstall.js
+# follows it. On every machine with systemd, radio or none, since a radio can
+# be plugged in later.
+#
+# ★ The copy has no server source beside it, so the script leaves the Thread
+# radio programs to ensure_thread_radio, here.
+# ----------------------------------------------------------------------------
+ensure_otbr_install() {
+    install_setup_unit "$1" otbr-install otbr-setup \
+        "install the Thread border router" "Matter Config -> Thread -> Install border router" 3h \
+        "setup-otbr.sh --prefix $PREFIX" \
+        setup-otbr.sh _lib.sh systemd/otbr-agent.service.template
+}
+
+# ----------------------------------------------------------------------------
+# ensure_backup_setup <release-dir> — what lets the app set up bootable backups.
+# host/Backup.js follows it. Only on a Raspberry Pi, the one machine they work on.
+#
+# ★ THE OPT-IN STAYS A PERSON'S (install_backup_tools): this puts the means of
+# asking in place, not the tool that erases disks or the permission to run it.
+# ----------------------------------------------------------------------------
+ensure_backup_setup() {
+    is_raspberry_pi || return 0
+    install_setup_unit "$1" backup-setup backup-setup \
+        "set up bootable backups" "System Maintenance -> Backup -> Set up backups" 15min \
+        setup-backup.sh \
+        setup-backup.sh _lib.sh backup-clone.sh
 }
 
 # ----------------------------------------------------------------------------
@@ -950,6 +998,7 @@ ensure_host() {
     ensure_os_updates "$release_dir"
     ensure_thread_radio "$release_dir"
     ensure_otbr_install "$release_dir"
+    ensure_backup_setup "$release_dir"
     ensure_update_tool "$release_dir"
     ensure_persistent_journal
     remove_matterjs_server

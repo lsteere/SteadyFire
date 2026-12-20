@@ -5,7 +5,8 @@
 // HOST
 // ============================================================================
 // Power control for the machine this server runs on (reboot and shutdown),
-// the root half of a bootable backup (deploy/backup-clone.sh), starting an
+// the root half of a bootable backup (deploy/backup-clone.sh) and starting its
+// one-time setup (deploy/setup-backup.sh), starting an
 // operating-system update run (deploy/os-update.sh), starting the Thread
 // border router's install (deploy/setup-otbr.sh), listing the WiFi
 // networks it hears, asking NetworkManager to reconnect a WiFi adapter it has
@@ -71,6 +72,14 @@ const _IFACE = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}$/;
 // script validates its own). Not in privilegedCommands for that reason: the
 // main rule would be offering a permission for a tool that is not there.
 const _BACKUP = `/usr/local/sbin/${SLUG}-backup`;
+
+// Setting that tool up from the Backup card, through the copy and unit
+// deploy/_lib.sh ensure_backup_setup puts in place on a Raspberry Pi. The OS
+// update's shape: the server only STARTS the unit and reads what the script
+// writes when it ends.
+const _BACKUP_SETUP_UNIT   = `${SLUG}-backup-setup.service`;
+const _BACKUP_SETUP_START  = `${_SYSTEMCTL} --no-block start ${_BACKUP_SETUP_UNIT}`;
+const _BACKUP_SETUP_STATUS = `/var/lib/${SLUG}/backup-setup.json`;
 
 // How long each backup phase may run before it is called hung. A first copy of
 // a large system to a slow card is the long one; the rest are bounded by what
@@ -146,6 +155,9 @@ const _OTBR_INSTALL_STATUS = `/var/lib/${SLUG}/otbr-install.json`;
 // The OS update entry starts one named unit and nothing else (startOsUpdate);
 // so does the server update's (startServerUpdate), which installs only GitHub's
 // latest release — nothing the server writes chooses what it installs.
+// The backup setup's (startBackupSetup) installs the disk-erasing backup tool and
+// its own rule, so on a Pi this entry is what stands between this account and
+// that tool. Accepted (user, 2026-12-20): the tool refuses the running disks.
 export function privilegedCommands() {
     return [
         `${_SYSTEMCTL} reboot`,
@@ -153,6 +165,7 @@ export function privilegedCommands() {
         _OS_UPDATE_START,
         _SERVER_UPDATE_START,
         _OTBR_INSTALL_START,
+        _BACKUP_SETUP_START,
         _WIFI_SCAN,
         _BT_UNBLOCK,
         ..._wifiAdapters().flatMap(device => [
@@ -191,6 +204,16 @@ function _permissionDenied() {
     const err = new Error('PERMISSION_DENIED');
     err.code  = 'PERMISSION_DENIED';
     return err;
+}
+
+// What a root script of ours last wrote about its run, or null when it never
+// has or it cannot be read. Unprivileged: each writes its file world-readable.
+async function _readStatus(file) {
+    try {
+        return JSON.parse(await fs.promises.readFile(file, 'utf8'));
+    } catch {
+        return null;
+    }
 }
 
 // sudo refused rather than the command failing: everything printed is sudo's
@@ -331,9 +354,42 @@ export class Host {
         return Report_;
     }
 
-    /** Has the operator run setup-backup.sh? The tool's presence is the opt-in. */
+    /** Has setup-backup.sh been run, from the app or a shell? The tool's presence is the opt-in. */
     backupInstalled() {
         return fs.existsSync(_BACKUP);
+    }
+
+    /**
+     * Can this machine do bootable backups at all? Only a Raspberry Pi: the
+     * test deploy/backup-clone.sh and deploy/_lib.sh is_raspberry_pi make.
+     */
+    backupSupported() {
+        try {
+            return fs.existsSync('/boot/firmware/config.txt')
+                && fs.readFileSync('/proc/device-tree/model', 'utf8').startsWith('Raspberry Pi');
+        } catch {
+            return false;
+        }
+    }
+
+    /** Is the unit that sets the backup tool up in place? */
+    backupSetupAvailable() {
+        return fs.existsSync(`/etc/systemd/system/${_BACKUP_SETUP_UNIT}`);
+    }
+
+    /** Start setting the backup tool up. Answers once systemd has queued it. */
+    async startBackupSetup() {
+        return this.runPrivileged(_BACKUP_SETUP_START);
+    }
+
+    /** systemd's ActiveState for the setup unit ('activating' while it runs), or null. */
+    async backupSetupUnitState() {
+        return (await unitProperty(_BACKUP_SETUP_UNIT, 'ActiveState'))?.trim() || null;
+    }
+
+    /** How the last setup ended: { finished_at, ok, message }, or null. */
+    async readBackupSetup() {
+        return _readStatus(_BACKUP_SETUP_STATUS);
     }
 
     /**
@@ -396,11 +452,7 @@ export class Host {
      * and it holds no secret.
      */
     async readServerUpdateStatus() {
-        try {
-            return JSON.parse(await fs.promises.readFile(_SERVER_UPDATE_STATUS, 'utf8'));
-        } catch {
-            return null;
-        }
+        return _readStatus(_SERVER_UPDATE_STATUS);
     }
 
     /**
@@ -436,11 +488,7 @@ export class Host {
      * the script writes it world-readable.
      */
     async readBorderRouterInstall() {
-        try {
-            return JSON.parse(await fs.promises.readFile(_OTBR_INSTALL_STATUS, 'utf8'));
-        } catch {
-            return null;
-        }
+        return _readStatus(_OTBR_INSTALL_STATUS);
     }
 
     /** systemd's ActiveState for the update unit ('activating' while it runs), or null. */
@@ -454,11 +502,7 @@ export class Host {
      * writes it world-readable.
      */
     async readOsUpdateResult() {
-        try {
-            return JSON.parse(await fs.promises.readFile(_OS_UPDATE_STATUS, 'utf8'));
-        } catch {
-            return null;
-        }
+        return _readStatus(_OS_UPDATE_STATUS);
     }
 
     /**

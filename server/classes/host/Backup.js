@@ -61,6 +61,12 @@
 // the copy was made — read from the stamp settle writes onto every copy, since
 // the copy's own database was snapshotted before that run's row existed.
 //
+// SETTING UP: the tool that copies is root's and erases disks, so only a server
+// whose owner asked for backups has it. Asking is Set up backups on the card
+// (setUp) or setup-backup.sh in a shell: one script either way. It takes
+// seconds and running it again does no harm, so unlike a border router install
+// nothing about it is stored — after a restart the tool is there or it is not.
+//
 // What this class does NOT decide: which disk is safe to write, whether it is
 // big enough, which files may be copied as root. Those are the root script's,
 // re-checked on every call, because a check made here and acted on there is a
@@ -78,6 +84,7 @@ import { parseSpec }       from '../../../shared/TimeSpec.js';
 import { SLUG }            from '../../../shared/Brand.js';
 import { CONFIG_PATH }     from '../Config.js';
 import { setupCommand }    from './_setupCommand.js';
+import { followUnitRun }   from './Systemd.js';
 
 /**
  * A moment as a sentence the server writes says it: "3:00 AM on Thursday,
@@ -105,6 +112,12 @@ const _MISSED_GRACE_MS = 15 * 60_000;
 // The one-time setup an operator runs to opt in, as a command for THIS install.
 const _SETUP_COMMAND = setupCommand('setup-backup.sh');
 
+// The setup downloads one small script, so it is watched more closely than the
+// long runs are. Its unit's own TimeoutStartSec is 15 minutes.
+const _SETUP_POLL_MS  = 1000;
+const _SETUP_GRACE_MS = 60_000;
+const _SETUP_MAX_MS   = 16 * 60_000;
+
 // Where settle stamps each copy with the moment it was made (backup-clone.sh).
 const _COPIED_AT_FILE = `/var/lib/${SLUG}/backup-copied-at`;
 
@@ -126,6 +139,10 @@ export class Backup {
         this._kind       = null;   // 'adopt' | 'run'
         this._stage      = null;   // the script's STAGE: copying | settling | checking
         this._started_at = null;
+
+        // Setting the backup tool up, and why the last try failed. Memory only.
+        this._setting_up  = false;
+        this._setup_error = null;
 
         // Newest first, as _history() returns them. Kept current by _record so
         // health() never has to read the database.
@@ -453,7 +470,11 @@ export class Backup {
         return {
             enabled:      this.enabled,
             db_supported: !!this.App.Database?.can_snapshot,
+            supported:     !!this.App.Host?.backupSupported(),
             set_up:        !!this.App.Host?.backupInstalled(),
+            can_set_up:    !!this.App.Host?.backupSetupAvailable(),
+            setting_up:    this._setting_up,
+            setup_error:   this._setup_error,
             setup_command: _SETUP_COMMAND,
             target:       this.target,
             time_spec:    this.time_spec,
@@ -470,6 +491,32 @@ export class Backup {
     }
 
     /**
+     * Install the backup tool and the permission to run it, or put either back.
+     * Answers once the setup has started; getStatus() follows it. Nothing is
+     * copied or erased: that waits for a disk to be chosen.
+     */
+    async setUp(actor) {
+        if (this._setting_up) throw this._error('busy', 'Backups are already being set up.');
+        this._requireStartable();
+        const Host = this.App.Host;
+        if (!Host.backupSupported())      throw this._error('not_pi', 'Bootable backups need a Raspberry Pi.');
+        if (!Host.backupSetupAvailable()) throw this._error('unavailable', 'This server cannot set up backups from the app. Run the command shown on the card instead.');
+
+        this._setting_up  = true;
+        this._setup_error = null;
+        const asked_ms = Date.now();
+        try {
+            await Host.startBackupSetup();
+        } catch (err) {
+            this._setting_up = false;
+            throw err;
+        }
+        log(this.App, 'INFO', 'Backup', `Backup setup started (${actor?.email || actor?.user_id || 'unknown'})`);
+        this._followSetup(asked_ms);
+        return { started: true };
+    }
+
+    /**
      * What the root script sees: whether this host can do bootable backups at
      * all, how big a disk must be, and every removable disk with a verdict.
      */
@@ -477,6 +524,7 @@ export class Backup {
         this._requireIdle();
         const Report_ = await this.App.Host.backup('probe', this.target ? [this.target.ptuuid] : []);
         if (!Report_.ok) throw this._error(Report_.code, Report_.message);
+        this._setup_error = null;   // the tool answered, so it is set up now
         return { host: Report_.host, disks: Report_.disks };
     }
 
@@ -513,6 +561,40 @@ export class Backup {
     }
 
     // ========================================================================
+    // THE SETUP
+    // ========================================================================
+
+    // Wait for the setup to end and keep why it failed, for the card. The
+    // script writes whole seconds, so this press's answer is one that finished
+    // at or after the second it was asked in.
+    async _followSetup(asked_ms) {
+        const Host = this.App.Host;
+        try {
+            const Run_ = await followUnitRun({
+                unitState:  () => Host.backupSetupUnitState(),
+                readAnswer: () => Host.readBackupSetup(),
+                isAnswer:   Res_ => Date.parse(Res_?.finished_at) >= Math.floor(asked_ms / 1000) * 1000,
+                asked_ms, resumed: false,
+                poll_ms: _SETUP_POLL_MS, grace_ms: _SETUP_GRACE_MS, max_ms: _SETUP_MAX_MS,
+            });
+            if (!Run_.answer) {
+                this._setup_error = Run_.ended === 'timeout'
+                    ? 'It did not finish in the time it is allowed.'
+                    : 'It stopped without saying how it went. Its log is in the system journal.';
+            } else if (!Run_.answer.ok) {
+                this._setup_error = Run_.answer.message || 'It stopped without saying why.';
+            }
+        } catch (err) {
+            this._setup_error = err.message;
+        } finally {
+            this._setting_up = false;
+        }
+        log(this.App, this._setup_error ? 'WARN' : 'INFO', 'Backup', this._setup_error
+            ? `Backup setup failed: ${this._setup_error}`
+            : 'Backup setup finished');
+    }
+
+    // ========================================================================
     // THE RUN
     // ========================================================================
 
@@ -521,6 +603,7 @@ export class Backup {
         this._stage      = 'copying';
         this._started_at = new Date().toISOString();
         this._by         = personName(actor);
+        this._setup_error = null;
         const started_ms = Date.now();
         const who        = actor?.email || actor?.user_id || 'system';
 

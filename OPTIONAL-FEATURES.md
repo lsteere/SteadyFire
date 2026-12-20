@@ -201,25 +201,26 @@ at the last backup. No re-pairing devices, no rebuilding routines.
 - The default SQLite database. Installs on PostgreSQL cannot take a consistent
   bootable copy, and the feature says so.
 
-It isn't installed by default, because it needs a tool that runs as root and
-erases disks, and only a server whose owner asked for backups should have one.
-One command sets it up:
+**Turning it on:** **System Settings → Advanced Features → Server:
+Bootable Backups**. A **Backup** card then appears on the **System Maintenance** page.
+
+**Setting it up, once:** press **Set Up Backups** on that card. The backup tool
+isn't installed by default, because it runs as root and erases disks, and only a
+server whose owner asked for backups should have one. It takes a few seconds and
+needs the internet. To do it from a shell instead:
 
 ```bash
 sudo bash /opt/steadyfire/current/deploy/setup-backup.sh
 ```
 
-That installs the backup tool (`/usr/local/sbin/steadyfire-backup`), a pinned,
+Either way installs the backup tool (`/usr/local/sbin/steadyfire-backup`), a pinned,
 checksummed copy of [rpi-clone](https://github.com/geerlingguy/rpi-clone) in
 `/usr/local/lib/steadyfire/`, and a sudoers file
 (`/etc/sudoers.d/steadyfire-backup`) that lets the server run that one tool.
 Updates keep them current. To remove backups, delete those three.
 
-**Turning it on:** **System Settings → Advanced Features → Server:
-Bootable Backups**. A **Backup** card then appears on the **System Maintenance** page,
-listing the removable disks it can see. A disk that can't be used says why (too
-small, the running disk, mounted somewhere). If the setup command hasn't been
-run, the card shows it instead.
+The card then lists the removable disks it can see. A disk that can't be used
+says why (too small, the running disk, mounted somewhere).
 
 **Choosing a disk erases it.** **Use for backups** asks you to type a
 confirmation word, then copies the whole system onto the disk. The first copy

@@ -21,6 +21,9 @@ export function backupHandlers(app) {
     return {
         [COMMANDS.SYSTEM_BACKUP_STATUS]: async () => backup().getStatus(),
 
+        // Installs the root tool and its permission; nothing is copied or erased.
+        [COMMANDS.SYSTEM_BACKUP_SET_UP]: async (_params, user) => backup().setUp(user),
+
         [COMMANDS.SYSTEM_BACKUP_DISKS]:  async () => backup().listDisks(),
 
         // Erases params.dev. serial and size are what the person was shown;

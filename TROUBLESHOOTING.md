@@ -382,15 +382,19 @@ These apply to bootable backups (see `OPTIONAL-FEATURES.md`).
 
 ### The Backup card asks for a one-time setup
 
-**Symptom:** the **Backup** card shows "Bootable backups need a one-time setup"
-with a command, instead of a list of disks.
+**Symptom:** the **Backup** card shows "Bootable backups need a one-time setup",
+with a **Set Up Backups** button or a command, instead of a list of disks.
 
 **Cause:** backups need a tool that runs as administrator and erases disks, so
 it is only installed on servers whose owner asks for it. The same message
 appears if the tool is installed but its permission file was removed.
 
-**Fix:** copy the command shown on the card, run it once on the server, then tap
-**Look Again**. It is:
+**Fix:** press **Set Up Backups**. If it says the setup didn't finish, the reason
+follows; most often the server couldn't reach github.com. Press it again once
+that is put right.
+
+If the card shows a command instead, this server can't start the setup itself.
+Run the command once on the server, then tap **Look Again**. It is:
 
 ```
 sudo bash /opt/steadyfire/current/deploy/setup-backup.sh
