@@ -404,13 +404,15 @@ export function ReadingTags({ items }) {
 // when there's nothing to show.
 // onWifiClick / onBatteryClick make those glyphs buttons (a device or kit page
 // opens their history from them); cards leave them unset and the glyphs stay
-// plain badges.
+// plain badges. onThreadClick does the same for the Thread badge, but only while
+// it shows "!" (on another network): there is something to do then, the move,
+// and the "!" is what stays after the Home notice is acknowledged.
 // The signal shown is the device's own radio: Wi-Fi RSSI, or for a mesh device
 // the weakest hop on its path to the border router (meshRssi) — signalOf.
 // `radio` is the band table the device's own RSSI reads on (its signal_radio).
 // A KIT has no radio of its own and shows its weakest member's signal, so it
 // passes that member's radio and says whose it is in the titles.
-export function DeviceBadges({ protocol, isThread = false, repeaterRole = null, meshNetwork = null, wifiRssi = null, meshRssi = null, radio = null, battery = null, online = true, onWifiClick = null, onBatteryClick = null, signalTitle, batteryTitle }) {
+export function DeviceBadges({ protocol, isThread = false, repeaterRole = null, meshNetwork = null, wifiRssi = null, meshRssi = null, radio = null, battery = null, online = true, onWifiClick = null, onBatteryClick = null, onThreadClick = null, signalTitle, batteryTitle }) {
     const { t } = useT();
     const reading     = online ? signalOf(radio, wifiRssi, meshRssi) : null;
     const showBattery = online && battery != null;
@@ -420,11 +422,14 @@ export function DeviceBadges({ protocol, isThread = false, repeaterRole = null, 
                   title={signalTitle ?? (reading.mesh ? t('detail.mesh_signal_title', { rssi: reading.rssi }) : undefined)} />
     );
     const batteryIcon = showBattery && <BatteryIndicator percent={battery} title={batteryTitle} />;
+    const elsewhere = meshNetwork?.selected === false ? t('detail.thread_elsewhere', { network: meshNetwork.name }) : null;
+    const thread = <ThreadBadge isThread={isThread} repeaterRole={repeaterRole} elsewhere={elsewhere} />;
     return (
         <span className="row-inline gap-xs shrink-0">
             {protocol && !isThread && <ProtoBadge protocol={protocol} />}
-            <ThreadBadge isThread={isThread} repeaterRole={repeaterRole}
-                         elsewhere={meshNetwork?.selected === false ? t('detail.thread_elsewhere', { network: meshNetwork.name }) : null} />
+            {isThread && onThreadClick && elsewhere
+                ? <button className="btn-bare" onClick={onThreadClick}>{thread}</button>
+                : thread}
             {signal && (onWifiClick
                 ? <button className="btn-bare" onClick={onWifiClick}>{signal}</button>
                 : signal)}

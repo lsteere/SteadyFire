@@ -9,7 +9,10 @@
 // different questions or wait different lengths of time.
 //
 // The move is an ACTION (Save rules, rule 6): it happens at once, after a
-// confirm, because it takes the device away for about two minutes. The command
+// confirm, because it takes the device away for about two minutes. A host that
+// already IS that confirm — the device page's Thread sheet, whose title asks the
+// question — passes confirm={false}: a dialog cannot open over a sheet, since a
+// sheet draws above it. The command
 // resolves only when the device is there, so the button waits with it — the
 // client timeout is longer than the server's own fail-safe.
 //
@@ -29,10 +32,11 @@ import { useT } from '../context/I18nContext.jsx';
  * @param {string}   props.name       - the device, as the user knows it
  * @param {string}   props.target     - the network it moves onto
  * @param {boolean}  [props.moving]   - a move the server already has under way
+ * @param {boolean}  [props.confirm]  - false when the host already asked (above)
  * @param {Function} [props.showToast]
  * @param {Function} [props.onMoved]  - after it lands, to refresh a list
  */
-export default function MoveNetworkButton({ send, node_cid, name, target, moving = false, showToast, onMoved }) {
+export default function MoveNetworkButton({ send, node_cid, name, target, moving = false, confirm = true, showToast, onMoved }) {
     const { t } = useT();
     const [asking, setAsking] = useState(false);
     const [busy,   setBusy]   = useState(false);
@@ -54,7 +58,7 @@ export default function MoveNetworkButton({ send, node_cid, name, target, moving
     const working = busy || moving;
     return (<>
         <button className="btn btn-secondary font-md py-xs px-md shrink-0"
-                disabled={working} onClick={() => setAsking(true)}>
+                disabled={working} onClick={() => (confirm ? setAsking(true) : move())}>
             {working ? t('thread.moving') : t('thread.move')}
         </button>
         <ModalConfirm

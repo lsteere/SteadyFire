@@ -238,6 +238,7 @@ export default function ServiceDetailPage({
     const [shareSheetOpen,   setShareSheetOpen]   = useState(false);
     const [wifiSheetOpen,    setWifiSheetOpen]    = useState(false);
     const [batterySheetOpen, setBatterySheetOpen] = useState(false);
+    const [threadSheetOpen,  setThreadSheetOpen]  = useState(false);
     // Service image picker state
     const [imageSheetOpen, setImageSheetOpen] = useState(false);
 
@@ -826,6 +827,9 @@ export default function ServiceDetailPage({
     // the badge's "!" is the only reminder, and Move is on the Thread card.
     const elsewhere = device?.mesh_network?.selected === false && !device.mesh_network.acked
         ? device.mesh_network : null;
+    // The same fact before any acknowledgement: the Thread badge's "!" and the
+    // sheet it opens, which offer the move whether or not Home was told OK.
+    const onOtherNetwork = device?.mesh_network?.selected === false ? device.mesh_network : null;
 
     const serviceRows = (device?.services || [])
         .filter(svc => svc.endpoint_type_name)
@@ -925,6 +929,7 @@ export default function ServiceDetailPage({
                             onWifiClick={hasSignalHistory(device, t) ? () => setWifiSheetOpen(true) : null}
                             battery={device.battery}
                             onBatteryClick={hasBatteryHistory(device, t) ? () => setBatterySheetOpen(true) : null}
+                            onThreadClick={() => setThreadSheetOpen(true)}
                             online={online}
                         />
                     )}
@@ -1052,6 +1057,28 @@ export default function ServiceDetailPage({
                              units={device ? [device] : []} send={send} />
                 <BatterySheet open={batterySheetOpen} onClose={() => setBatterySheetOpen(false)}
                               units={device ? [device] : []} send={send} />
+
+                {/* The Thread badge's "!": which network it is on, and the move.
+                    The sheet is the question (its title asks it), so the button
+                    does not ask again. */}
+                <Sheet open={threadSheetOpen && !!onOtherNetwork}
+                       title={onOtherNetwork ? t('thread.move_title', { name: deviceLabel(device), network: onOtherNetwork.target }) : ''}
+                       onClose={() => setThreadSheetOpen(false)}>
+                    {onOtherNetwork && (
+                        <div className="col gap-md pt-sm px-lg pb-md">
+                            <p className="font-md my-0">{t('thread.network_elsewhere', { network: onOtherNetwork.name })}</p>
+                            <p className="font-md dim my-0">{t('thread.move_body')}</p>
+                            {onOtherNetwork.target && canRun(user, COMMANDS.NODE_MOVE_NETWORK) && (
+                                <div className="row">
+                                    <MoveNetworkButton send={send} node_cid={device.node_cid} name={deviceLabel(device)}
+                                                       target={onOtherNetwork.target} moving={onOtherNetwork.moving}
+                                                       confirm={false} showToast={showToast}
+                                                       onMoved={() => { setThreadSheetOpen(false); reloadDevice(); }} />
+                                </div>
+                            )}
+                        </div>
+                    )}
+                </Sheet>
 
                 {/* Device Settings — the header's Device Settings button: the device's own
                     settings, and sharing it with another app. */}
