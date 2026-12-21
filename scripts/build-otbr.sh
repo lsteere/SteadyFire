@@ -49,7 +49,7 @@ set -euo pipefail
 OTBR_TAG="v2026.12.0"
 OTBR_COMMIT="5b0d73192274a325a311e2569c5324d244beabaf"
 # Ours: raised when the same upstream release is built again differently.
-BUILD=1
+BUILD=2
 VERSION="${OTBR_TAG#v}-$BUILD"
 OTBR_REPO="https://github.com/openthread/ot-br-posix"
 
@@ -143,8 +143,19 @@ build() {
     local bundle="$out/$name" root="$out/.install-$arch"
     rm -rf "$bundle" "$root" "$src/build/otbr"
 
+    # ★ REPRODUCIBLE: the same commit gives the same bytes, on any machine of
+    # the same system. The compiler writes the commit's time where it would
+    # write the clock (OpenThread's version string carries __DATE__ __TIME__),
+    # and the source as ot-br-posix/ where it would write this path (the agent's
+    # log lines carry __FILE__). Set here, not inherited, so nothing else in the
+    # environment changes the build.
+    local stamp flags
+    stamp=$(git -C "$src" log -1 --format=%ct)
+    flags="-ffile-prefix-map=$src=ot-br-posix"
+
     # Upstream's own wrapper: cmake, then ninja, in build/otbr.
-    (cd "$src" && ./script/cmake-build "${OPTIONS[@]}")
+    (cd "$src" && SOURCE_DATE_EPOCH="$stamp" CFLAGS="$flags" CXXFLAGS="$flags" \
+        ./script/cmake-build "${OPTIONS[@]}")
     DESTDIR="$root" ninja -C "$src/build/otbr" install
 
     # OpenThread's TCP stack (tcplp, BSD-licensed file by file, with no license
@@ -216,6 +227,7 @@ build() {
         echo "built on:    $(. /etc/os-release && echo "$PRETTY_NAME"), $(c++ --version | head -n 1)"
         echo "needs:       glibc $glibc, libstdc++ $glibcxx,$needed"
         echo "options:     ${OPTIONS[*]}"
+        echo "flags:       SOURCE_DATE_EPOCH=$stamp CFLAGS=CXXFLAGS=-ffile-prefix-map=<source>=ot-br-posix"
     } > "$bundle/BUILD"
     cat "$bundle/BUILD"
 
@@ -226,8 +238,6 @@ build() {
         || fail "The agent needs libstdc++ $glibcxx; the floor is $FLOOR_GLIBCXX. Build on an older system."
 
     # Owner, modes and times fixed, so the archive depends on what is in it.
-    local stamp
-    stamp=$(git -C "$src" log -1 --format=%ct)
     tar -C "$out" --sort=name --owner=0 --group=0 --numeric-owner --mode=go-w --mtime="@$stamp" -cf - "$name" \
         | gzip -9n > "$out/$name.tar.gz"
     (cd "$out" && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
