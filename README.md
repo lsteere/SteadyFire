@@ -6,10 +6,10 @@
 [![License: AGPL-3.0](https://img.shields.io/github/license/lsteere/SteadyFire)](LICENSE.md)
 
 <p align="center">
-  <img src=".github/screenshots/home.png" width="200" alt="Home: modes, devices, and what's coming up">
-  <img src=".github/screenshots/device.png" width="200" alt="A device page">
-  <img src=".github/screenshots/watch.png" width="200" alt="Editing a watch">
-  <img src=".github/screenshots/organizer.png" width="200" alt="The Organizer: a shared to-do list">
+  <img src=".github/screenshots/home.png" width="23%" alt="Home: modes, devices, and what's coming up">
+  <img src=".github/screenshots/device.png" width="23%" alt="A device page">
+  <img src=".github/screenshots/watch.png" width="23%" alt="Editing a watch">
+  <img src=".github/screenshots/organizer.png" width="23%" alt="The Organizer: a shared to-do list">
 </p>
 
 SteadyFire is a smart-home server and a personal productivity app in one.
@@ -66,7 +66,7 @@ A Matter device can be in more than one app at once. If yours are already in App
 
 4. **Note the setup code** printed at the end of the install. It proves you are the person who installed the server, so nobody else on your network can claim it first. Lost it? Run `sudo cat /opt/steadyfire/setup-code`; the file is deleted once the admin account exists.
 
-6. **Open `http://<your-server-ip>:8443`** in a browser and create the admin account: enter your email and the setup code, then choose your password. Additional users are added later by invitation from **User Admin**. Home then shows **Getting Started** cards with the next steps: dismiss any you don't want. On an Android 17 or newer phone, the browser needs the **Nearby devices** permission to open this address: see [The app won't open on an Android phone](TROUBLESHOOTING.md#the-app-wont-open-on-an-android-phone).
+5. **Open `http://<your-server-ip>:8443`** in a browser and create the admin account: enter your email and the setup code, then choose your password. Additional users are added later by invitation from **User Admin**. Home then shows **Getting Started** cards with the next steps: dismiss any you don't want. On an Android 17 or newer phone, the browser needs the **Nearby devices** permission to open this address: see [The app won't open on an Android phone](TROUBLESHOOTING.md#the-app-wont-open-on-an-android-phone).
 
 ### Running the server
 
