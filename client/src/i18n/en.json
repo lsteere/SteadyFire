@@ -1799,6 +1799,7 @@
   "matter.enable_label": "Enable Matter",
   "matter.enable_hint": "Run Matter on this server. If you have any Matter Thread devices you will also need a Thread border router on this network. Turn this off for a YoLink-only (or other protocol-only) server.",
   "matter.disabled_notice": "Matter is disabled. Enable it above and save to configure commissioning.",
+  "matter.not_running": "Matter is not running yet. Its Wi-Fi and Thread settings appear here once the server has restarted.",
   "matter.server_section": "Matter",
   "matter.versions": "Versions",
   "matter.system_section": "System",

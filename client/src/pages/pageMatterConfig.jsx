@@ -39,7 +39,7 @@ import { CancelIcon }          from '../utils/Icons.jsx';
 
 // ---- Main component ---------------------------------------------------------
 
-export default function MatterConfigPage({ open, send, onClose, focus = null, navGuardRef, active, showToast, onNavigateToCid }) {
+export default function MatterConfigPage({ open, send, connected, onClose, focus = null, navGuardRef, active, showToast, onNavigateToCid }) {
     const { t } = useT();
 
     const [loading,   setLoading]   = useState(true);
@@ -52,6 +52,10 @@ export default function MatterConfigPage({ open, send, onClose, focus = null, na
 
     // Adapter enable/disable (config.matter.enabled; absent reads ON, a fresh install writes false). RESTART_KEY.
     const [enabledDraft,     setEnabledDraft]     = useState(true);
+    // Whether the server process this page is talking to runs Matter. The
+    // switch restarts the server, so this, not the saved switch, says when the
+    // cards below have a Matter to ask.
+    const [matterRunning,    setMatterRunning]    = useState(false);
     // Switching off forgets every Matter device; this is the answer to
     // "unpair them too?", given when the switch was turned off.
     const [unpairDraft,      setUnpairDraft]      = useState(false);
@@ -68,11 +72,15 @@ export default function MatterConfigPage({ open, send, onClose, focus = null, na
     const [wifiDraft,   setWifiDraft]   = useState({ ssid: '', password: '' });
     const [wifiEditing, setWifiEditing] = useState(false);
 
-    // Load config each time the page opens
+    // Load config when the page opens, and again whenever the connection comes
+    // back: saving the switch restarts the server, and so can an update or a
+    // power cut, after which what was loaded describes a process that is gone.
+    // A reload keeps an unsaved switch change, so a dropped connection does not
+    // undo what was being edited.
     useEffect(() => {
-        if (!open) return;
+        if (!open || !connected) return;
 
-        setLoading(true);
+        if (configRef === null) setLoading(true);
         setLoadError(null);
 
         send(COMMANDS.SYSTEM_CONFIG_GET)
@@ -85,14 +93,15 @@ export default function MatterConfigPage({ open, send, onClose, focus = null, na
                     wifi_ssid:              Ours_?.wifi?.wifi_ssid            ?? null,
                 });
                 setLibraryVersion(Ours_?.library_version ?? null);
-                setEnabledDraft(c.matter?.enabled !== false);
+                setMatterRunning(!!Ours_?.running);
+                if (!enabledDirty) setEnabledDraft(c.matter?.enabled !== false);
                 setLoading(false);
             })
             .catch(e => {
                 setLoadError(e.message || t('matter.load_failed'));
                 setLoading(false);
             });
-    }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [open, connected]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // ---- Dirty check + unsaved-changes guard --------------------------------
     // (Above the `open` early-return: hooks must run every render.)
@@ -100,8 +109,8 @@ export default function MatterConfigPage({ open, send, onClose, focus = null, na
     // Adapter enable toggle vs saved value (absent block = enabled).
     const enabledDirty = configRef !== null && enabledDraft !== (configRef.matter?.enabled !== false);
 
-    // Whether Matter is enabled as SAVED — commissioning cards only make sense
-    // when it is. Toggling the draft doesn't take effect until save + restart.
+    // Whether Matter is enabled as SAVED. Toggling the draft doesn't take effect
+    // until save + restart; the cards wait for matterRunning as well.
     const savedMatterEnabled = configRef === null || configRef.matter?.enabled !== false;
 
     // Credentials being typed are part of the draft, kept by the header Save.
@@ -227,7 +236,13 @@ export default function MatterConfigPage({ open, send, onClose, focus = null, na
                     </div>
                 )}
 
-                {savedMatterEnabled && (<>
+                {savedMatterEnabled && !matterRunning && (
+                    <div className="card font-md dim py-md px-lg">
+                        {t('matter.not_running')}
+                    </div>
+                )}
+
+                {savedMatterEnabled && matterRunning && (<>
 
                 {/* ── Library version ─ */}
                 {libraryVersion && (
@@ -296,7 +311,7 @@ export default function MatterConfigPage({ open, send, onClose, focus = null, na
                 </div>
 
                 {/* ── Thread Network ───────────────────────────────────────── */}
-                <ThreadNetworkCard send={send} protocol="Matter" showToast={showToast}
+                <ThreadNetworkCard send={send} connected={connected} protocol="Matter" showToast={showToast}
                                    cardRef={threadRef} className={threadFocus ? `card ${threadFocus}` : 'card'} />
 
                 </>)}

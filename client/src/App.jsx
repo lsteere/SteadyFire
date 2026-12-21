@@ -2212,6 +2212,7 @@ export default function App() {
                     <MatterConfigPage
                         open
                         send={send}
+                        connected={connected}
                         onClose={popPage}
                         onNavigateToCid={navigateToCid}
                         focus={d.once?.focus ?? null}

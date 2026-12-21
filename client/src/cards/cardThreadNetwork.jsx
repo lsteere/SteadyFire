@@ -68,11 +68,11 @@ import { useT } from '../context/I18nContext.jsx';
 import { CancelIcon } from '../utils/Icons.jsx';
 import { installProgress } from '../utils/jobText.js';
 
-// How often the card asks how an install is going. A build takes half an
-// hour, so ten seconds is fresh enough to read as live.
+// How often the card asks how an install or update is going. One takes about
+// a minute, so ten seconds is fresh enough to read as live.
 const _POLL_MS = 10_000;
 
-export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, className = 'card' }) {
+export default function ThreadNetworkCard({ send, connected, protocol, showToast, cardRef, className = 'card' }) {
     const { t } = useT();
 
     const [state,    setState]    = useState(null);    // NETWORK_GET_ALL
@@ -102,7 +102,9 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
         }
     }, [send, protocol]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    useEffect(() => { load(); }, [load]);
+    // Asked again whenever the connection comes back: after a server restart
+    // what was loaded describes a process that is gone.
+    useEffect(() => { if (connected) load(); }, [load, connected]);
 
     // ── Install and Update ───────────────────────────────────────────────
     // The card asks again every _POLL_MS while one runs. How it ended is said

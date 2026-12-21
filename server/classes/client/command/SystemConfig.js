@@ -32,6 +32,10 @@ function _requireSwitchable(app, protocol) {
 // secret) still has a block: its page must still say whether its secrets are
 // set, which is exactly what it needs to know to start.
 //   secrets_set      { key: boolean } for each RUNTIME_SECRET in its section
+//   running          whether THIS server process runs it. Switching a protocol
+//                    restarts the server, so a page that has just saved it on
+//                    is still talking to the old process: what to show waits
+//                    for this, not for the saved switch.
 //   library_version  the library that speaks it (ProtocolAdapter.libraryVersion)
 //   wifi             the Wi-Fi it hands new devices (wifiCredentials), or null
 function _protocolReports(app) {
@@ -42,6 +46,7 @@ function _protocolReports(app) {
             secrets_set: Object.fromEntries(RUNTIME_SECRETS
                 .filter(Secret_ => Secret_.section === section)
                 .map(Secret_ => [Secret_.key, !!app.config?.[section]?.[Secret_.key]])),
+            running:         !!Adapter,
             library_version: Adapter?.libraryVersion() ?? null,
             wifi:            Adapter?.wifiCredentials() ?? null,
         }];

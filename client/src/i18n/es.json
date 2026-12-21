@@ -1800,6 +1800,7 @@
   "matter.enable_label": "Habilitar Matter",
   "matter.enable_hint": "Ejecuta Matter en este servidor. Si tienes dispositivos Matter Thread, también necesitarás un router fronterizo Thread en esta red. Desactívalo para un servidor solo con YoLink (u otro protocolo).",
   "matter.disabled_notice": "Matter está deshabilitado. Actívalo arriba y guarda para configurar la vinculación.",
+  "matter.not_running": "Matter todavía no está en marcha. Sus ajustes de Wi-Fi y Thread aparecerán aquí cuando el servidor se haya reiniciado.",
   "matter.server_section": "Matter",
   "matter.versions": "Versiones",
   "matter.system_section": "Sistema",
