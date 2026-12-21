@@ -162,6 +162,25 @@ export default function UserSettingsPage({ open, send, connected, helperState = 
 
                     <div className="drawer-divider" />
 
+                    {/* Home's Getting Started cards (useGettingStarted.js): on is
+                        a list of dismissed cards, off is null — what Hide all
+                        writes. Switching it on starts the list empty, so every
+                        card is offered again and still goes once its step is
+                        done; this is the only way back after Hide all. */}
+                    <label className="drawer-item drawer-item--spread">
+                        <span>{t('settings.getting_started')}</span>
+                        <span className="toggle-switch">
+                            <input
+                                type="checkbox"
+                                checked={Array.isArray(s.getting_started)}
+                                onChange={e => updateSetting('getting_started', e.target.checked ? [] : null)}
+                            />
+                            <span className="toggle-slider" />
+                        </span>
+                    </label>
+
+                    <div className="drawer-divider" />
+
                     {/* How a name fits where it is drawn: the mode bar, the
                         favourite routines and the Month view, one row each
                         (utils/nameFit.js). The row shows the choice in force. */}

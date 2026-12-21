@@ -27,6 +27,8 @@
 // is the list of dismissed cards, null once the guide is hidden, and absent on
 // an account that was never offered it (UserService newAccountSettings). On
 // the account, not the browser, so a card dismissed here is gone on the phone.
+// The Getting Started switch in user settings sets it back to [] (every card
+// offered again) or to null, as Hide all does.
 // ============================================================================
 
 import { useState, useEffect } from 'react';

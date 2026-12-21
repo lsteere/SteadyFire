@@ -13,7 +13,8 @@
 // alone.
 //
 // ProtocolLinks is also the empty Devices page's way forward (pageDevices.jsx),
-// which is where somebody who dismissed the card here finds it again.
+// which is where somebody who dismissed the card here finds it again. The
+// Getting Started switch in user settings brings every card back.
 // ============================================================================
 
 import { useUser }        from '../context/UserContext.js';
