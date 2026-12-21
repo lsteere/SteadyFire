@@ -59,6 +59,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
+import { NAME as BRAND } from '../../../shared/Brand.js';
 import ModalConfirm from '../parts/modalConfirm.jsx';
 import Sheet from '../parts/sheet.jsx';
 import MoveNetworkButton from '../parts/buttonMoveNetwork.jsx';
@@ -372,19 +373,22 @@ export default function ThreadNetworkCard({ send, connected, protocol, showToast
 
                     {Install?.update && !install_running && (
                         <div className="drawer-item drawer-item--stack">
-                            <span className="font-md w-full">{Install.update.from
+                            <span className="font-md w-full">{Install.update.by_hand
+                                ? t('thread.update_available_hand', { brand: BRAND, from: Install.update.from, to: Install.update.to })
+                                : Install.update.from
                                 ? t('thread.update_available', { from: Install.update.from, to: Install.update.to })
                                 : t('thread.update_available_source', { to: Install.update.to })}</span>
                             <div className="col items-start">
                                 <button className={button} disabled={installing === 'busy'}
                                         onClick={() => setInstalling('asking_update')}>
-                                    {t('thread.update_button')}
+                                    {Install.update.by_hand ? t('thread.adopt_button', { brand: BRAND }) : t('thread.update_button')}
                                 </button>
                             </div>
                             {Install.last && !Install.last.ok && Install.last.mode === 'update' && (
                                 <span className="font-sm w-full">{t('thread.update_failed', { message: Install.last.message ?? '' })}</span>
                             )}
-                            <span className="font-sm dim w-full">{t(Install.update.from ? 'thread.update_hint' : 'thread.update_hint_source')}</span>
+                            <span className="font-sm dim w-full">{t(Install.update.by_hand ? 'thread.update_hint_hand'
+                                : Install.update.from ? 'thread.update_hint' : 'thread.update_hint_source')}</span>
                         </div>
                     )}
 
@@ -455,9 +459,11 @@ export default function ThreadNetworkCard({ send, connected, protocol, showToast
 
             <ModalConfirm
                 open={installing === 'asking_update'}
-                title={t('thread.update_title', { to: Install?.update?.to })}
-                body={t('thread.update_body')}
-                confirmLabel={t('thread.update_button')}
+                title={Install?.update?.by_hand
+                    ? t('thread.adopt_title', { brand: BRAND, to: Install.update.to })
+                    : t('thread.update_title', { to: Install?.update?.to })}
+                body={Install?.update?.by_hand ? t('thread.adopt_body', { brand: BRAND }) : t('thread.update_body')}
+                confirmLabel={Install?.update?.by_hand ? t('thread.adopt_button', { brand: BRAND }) : t('thread.update_button')}
                 danger={false}
                 onConfirm={startInstall}
                 onCancel={() => setInstalling(null)}

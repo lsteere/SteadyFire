@@ -33,10 +33,10 @@
 #   --infra IF     the LAN interface (default: the one with the default route)
 #   --no-start     install, but leave the border router off
 #   --update       only replace the programs of a border router this script
-#                  installed, with the version this release pins. Nothing else
-#                  changes: the radio, the settings, and whether it is on. A
-#                  border router that was off stays off. Takes no other option
-#                  but --prefix.
+#                  installed, or of one built by hand, with the version this
+#                  release pins. Nothing else changes: the radio, the
+#                  settings, and whether it is on. A border router that was off
+#                  stays off. Takes no other option but --prefix.
 #
 # More than one USB serial device and no --radio: installed and left off, and
 # the radio is chosen in the Thread card (or with --radio).
@@ -64,7 +64,11 @@
 #
 # ★ "OURS" is /var/lib/$SLUG/otbr-version (this script
 # installed a build) or otbr-built-ref (a version of it before 0.17 compiled
-# one). A border router built by hand has neither, and --update leaves it be.
+# one). A border router built by hand has neither. --update switches it to
+# ours when a person asks (Switch on the Thread card; the server never does it
+# by itself), and it is ours from then on. Its source, wherever it was built,
+# is not ours and is never removed: going back is installing it again the way
+# it was built.
 #
 # Running it again installs only when the pinned version has changed. The unit
 # is rewritten every time. ★ The radio is KEPT: /etc/default/otbr-agent is the
@@ -183,7 +187,8 @@ BUILT_REF_FILE="$STATE_DIR/otbr-built-ref"
 ADDED_FILE="$STATE_DIR/otbr-added-packages"
 UNIT="otbr-agent.service"
 DEFAULTS="/etc/default/otbr-agent"
-REST="http://127.0.0.1:8081"
+REST_PORT=8081
+REST="http://127.0.0.1:$REST_PORT"
 
 # ----------------------------------------------------------------------------
 # The border router's options as the defaults file has them, one word each, into
@@ -317,10 +322,19 @@ else
     PREVIOUS_NAME="the version that was installed"
 fi
 
+BY_HAND=0
 if [ "$UPDATE" -eq 1 ]; then
     [ -x /usr/sbin/otbr-agent ] || stop "There is no border router on this machine to update."
-    [ -n "$INSTALLED" ] || [ -f "$BUILT_REF_FILE" ] \
-        || stop "The border router on this machine was not installed by $BRAND, so it is not updated here. Update it the way it was installed."
+    if [ -z "$INSTALLED" ] && [ ! -f "$BUILT_REF_FILE" ]; then
+        BY_HAND=1
+        PREVIOUS_NAME="the border router built by hand"
+    fi
+fi
+# What a finished update is called: a border router built by hand is switched.
+if [ "$BY_HAND" -eq 1 ]; then
+    DONE_AS="Border router switched to $BRAND's build, $OTBR_VERSION"
+else
+    DONE_AS="Border router updated to $OTBR_VERSION"
 fi
 
 NEED_INSTALL=1
@@ -337,6 +351,8 @@ fi
 # build is what is running.
 # ----------------------------------------------------------------------------
 remove_source_build() {
+    # A border router built by hand: whatever is at $SRC is its, not ours.
+    [ "$BY_HAND" -eq 0 ] || return 0
     if [ -d "$SRC" ]; then
         say "Removing the border router source an earlier version built from ($SRC) ..."
         systemctl disable --now otbr-web >/dev/null 2>&1 || true
@@ -365,6 +381,31 @@ answers_within_30s() {
     return 1
 }
 
+# ★ NEW PROGRAMS ARE STARTED ONLY ONCE THE REST PORT IS CLEAR. Connections the
+# old agent closed linger on the port for up to a minute (TIME-WAIT), and Linux
+# lets a new listener bind over them only when both set the same reuse
+# option. OTBR moved from SO_REUSEPORT to SO_REUSEADDR on 2026-05-27 (#3361),
+# so a build from before then and one from after cannot follow each other
+# straight away: the new agent runs, but its REST server never starts and
+# never tries again. Found switching the dev box's hand-built May agent to
+# 2026.12.0-2. Stopped, then started once nothing is left on the port (at
+# most a minute). With no ss, it is started at once.
+rest_port_lingering() {
+    ss -Htan state time-wait "( sport = :$REST_PORT )" 2>/dev/null | grep -q .
+}
+restart_on_new_programs() {
+    systemctl stop "$UNIT" >/dev/null 2>&1 || true
+    if rest_port_lingering; then
+        say "Waiting for the old border router's connections to close (up to a minute) ..."
+        local _
+        for _ in $(seq 1 65); do
+            rest_port_lingering || break
+            sleep 1
+        done
+    fi
+    systemctl --no-block start "$UNIT"
+}
+
 # The previous programs back in place and started. True when they reach the
 # radio.
 put_back() {
@@ -377,7 +418,7 @@ put_back() {
         mv -f "/usr/sbin/.$bin.new" "/usr/sbin/$bin"
     done
     if [ -s "$PREVIOUS/version" ]; then cp "$PREVIOUS/version" "$VERSION_FILE"; else rm -f "$VERSION_FILE"; fi
-    systemctl --no-block restart "$UNIT"
+    restart_on_new_programs
     answers_within_30s
 }
 
@@ -553,7 +594,7 @@ systemctl daemon-reload
 if [ "$UPDATE" -eq 1 ]; then
     if [ "$WAS_ON" -eq 0 ]; then
         remove_source_build
-        finish "Border router updated to $OTBR_VERSION. It was switched off, and is left off."
+        finish "$DONE_AS. It was switched off, and is left off."
     fi
 elif [ -z "$RADIO_URL" ] || [ "$NO_START" -eq 1 ]; then
     switch_off
@@ -571,9 +612,12 @@ fi
 # --no-block: a network radio's drop-in has otbr-agent wait until the radio is
 # found, and a restart that waited with it would hang here for as long as the
 # radio is away. The check below decides instead.
-systemctl --no-block restart "$UNIT"
-
 stage starting
+if [ "$REPLACED" -eq 1 ]; then
+    restart_on_new_programs
+else
+    systemctl --no-block restart "$UNIT"
+fi
 say "Waiting for the border router to reach its radio ..."
 if ! answers_within_30s; then
     journalctl -u "$UNIT" -n 15 --no-pager >&2 || true
@@ -586,13 +630,13 @@ if ! answers_within_30s; then
         # It was not answering before the update either: the radio, not the
         # version. The new programs are kept.
         remove_source_build
-        finish "Border router updated to $OTBR_VERSION. It was not reaching its radio before the update and still is not: check the radio in the Thread card."
+        finish "$DONE_AS. It was not reaching its radio before and still is not: check the radio in the Thread card."
     fi
     switch_off
     stop "The border router is installed, but it could not reach the radio at $RADIO_SHOWN. It is left off, still set to that radio, so running this again tries it again. Check that the radio runs OpenThread RCP firmware, and its speed (--baud)."
 fi
 remove_source_build
-[ "$UPDATE" -eq 0 ] || finish "Border router updated to $OTBR_VERSION, and running."
+[ "$UPDATE" -eq 0 ] || finish "$DONE_AS, and running."
 
 # Which network it runs, if any, by name only. The dataset holds the network
 # key, so it is never printed.

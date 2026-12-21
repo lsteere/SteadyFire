@@ -1648,13 +1648,14 @@ export class MatterAdapter extends ProtocolAdapter {
         return {
             ...await Install.status(),
             can_install: Service === null && Install.available && !Install.running,
-            update:      Offer_ ? { from: Offer_.from, to: Offer_.to } : null,
+            update:      Offer_ ? { from: Offer_.from, to: Offer_.to, by_hand: !!Offer_.by_hand } : null,
         };
     }
 
-    // Install where none is installed; where one is, Update — only one
-    // we installed, to a newer version (BorderRouterInstall.updateOffer,
-    // Q14b), which BorderRouterInstall.begin refuses without.
+    // Install where none is installed; where one is, Update — one we
+    // installed, to a newer version, or one built by hand, switched to ours
+    // (BorderRouterInstall.updateOffer, Q14b), which BorderRouterInstall.begin
+    // refuses without.
     async installBorderRouter(actor) {
         if (await this._otbrService() === null) return this.app.BorderRouterInstall.begin(actor);
         if (!await this.app.BorderRouterInstall.updateOffer()) {

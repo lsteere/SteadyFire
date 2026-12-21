@@ -66,8 +66,11 @@ checks. It never goes to an older version. Until then, and after a failed try,
 the **Thread Network** card offers **Update border router**. A border router
 built by an earlier version of this script (from source) moves to the
 downloaded build only by that button; its source tree is removed once the new
-one is running. A border router installed some other way is never updated by
-the app. The update keeps the radio, the settings and whether it is switched
+one is running. A border router built by hand is never updated by the app on
+its own: the card says it was built by hand and offers **Switch to SteadyFire's
+build**. After the switch it updates like one this script installed. Its
+source is left where it is, so going back is installing it again the way it
+was built. The update keeps the radio, the settings and whether it is switched
 on; if the new version doesn't reach the radio within 30 seconds, the old one
 is put back. By hand: `sudo bash /opt/steadyfire/current/deploy/setup-otbr.sh --update`.
 

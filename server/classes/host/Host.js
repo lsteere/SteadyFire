@@ -122,8 +122,8 @@ const _SERVER_UPDATE_FAILURE = `${_SERVER_UPDATE_DIR}/last-failure.log`;
 // systemd. The OS update's shape: the server only STARTS the unit and reads
 // the status file the script writes (host/BorderRouterInstall.js follows it).
 // The update unit runs the same script with --update (a border router
-// we installed, nothing changed but its programs); both write the one
-// status file.
+// we installed, nothing changed but its programs, or one built by hand that a
+// person switches to ours); both write the one status file.
 const _OTBR_INSTALL_UNIT   = `${SLUG}-otbr-install.service`;
 const _OTBR_INSTALL_START  = `${_SYSTEMCTL} --no-block start ${_OTBR_INSTALL_UNIT}`;
 const _OTBR_UPDATE_UNIT    = `${SLUG}-otbr-update.service`;
@@ -133,6 +133,8 @@ const _OTBR_INSTALL_STATUS = `/var/lib/${SLUG}/otbr-install.json`;
 // it installed, or (before 0.17) the commit it compiled. World-readable.
 const _OTBR_VERSION_FILE   = `/var/lib/${SLUG}/otbr-version`;
 const _OTBR_BUILT_REF_FILE = `/var/lib/${SLUG}/otbr-built-ref`;
+// Where every build installs the agent, ours and upstream's own alike.
+const _OTBR_AGENT          = '/usr/sbin/otbr-agent';
 // The version this release installs: its own deploy/otbr-release.
 const _OTBR_PIN_FILE       = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../deploy/otbr-release');
 
@@ -512,8 +514,12 @@ export class Host {
      * The border router versions, as files say:
      *   installed     the version setup-otbr.sh installed here, or null
      *   source_build  a version of it before 0.17 compiled the one here
+     *   by_hand       neither, but an agent is installed: the version it
+     *                 reports (upstream's version and commit, 0.3.0-1fde052),
+     *                 or null
      *   pinned        the version this release installs, or null
-     * Neither installed nor source_build: none here, or one built by hand.
+     * An agent that does not answer --version is not counted as one built by
+     * hand: a program that cannot say that much is not one to replace.
      */
     async readBorderRouterVersions() {
         const text = async (file) => {
@@ -521,11 +527,23 @@ export class Host {
         };
         const pin = (await text(_OTBR_PIN_FILE)).split('\n')
             .map(line => line.match(/^version=(.+)$/)?.[1]?.trim()).find(Boolean);
+        const installed    = (await text(_OTBR_VERSION_FILE)) || null;
+        const source_build = fs.existsSync(_OTBR_BUILT_REF_FILE);
         return {
-            installed:    (await text(_OTBR_VERSION_FILE)) || null,
-            source_build: fs.existsSync(_OTBR_BUILT_REF_FILE),
+            installed,
+            source_build,
+            by_hand:      installed || source_build ? null : await this._handBuiltVersion(),
             pinned:       pin || null,
         };
+    }
+
+    async _handBuiltVersion() {
+        if (!fs.existsSync(_OTBR_AGENT)) return null;
+        try {
+            return (await this._exec(`${_OTBR_AGENT} --version`, 5000)).split('\n')[0].trim() || null;
+        } catch {
+            return null;
+        }
     }
 
     /** systemd's ActiveState for the update unit ('activating' while it runs), or null. */

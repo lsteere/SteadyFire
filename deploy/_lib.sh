@@ -729,7 +729,8 @@ install_setup_unit() {
 # ----------------------------------------------------------------------------
 # ensure_otbr_install <release-dir> — what lets the app install the border
 # router (design/Network_Radio_Design.md D19), and update one SteadyFire
-# installed (setup-otbr.sh --update). host/BorderRouterInstall.js follows both.
+# installed or switch one built by hand to ours (setup-otbr.sh --update).
+# host/BorderRouterInstall.js follows both.
 # On every machine with systemd, radio or none, since a radio can be plugged in
 # later.
 #

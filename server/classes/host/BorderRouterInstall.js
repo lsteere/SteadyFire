@@ -28,9 +28,13 @@
 // forward (updateOffer). A border router compiled here before 0.17 is offered
 // Update on the card, never moved by itself: its source is deleted once it is
 // replaced, so that first move cannot be undone. One built by hand (prd, the
-// dev box) is never offered anything. The trigger is a Server Update that
-// WORKED (ServerUpdate._conclude), never one that went back, and never a
-// schedule: the release that pins the newer version is the one that asks.
+// dev box) is offered a SWITCH to ours, by a press only, never by itself: the
+// card says what it runs and that we do not update it. Its source is not ours
+// and is left where it is, so going back is installing it again the way it
+// was built. Once switched it is ours, and updates by itself. The trigger is
+// a Server Update that WORKED (ServerUpdate._conclude), never one that went
+// back, and never a schedule: the release that pins the newer version is the
+// one that asks.
 // ★ The script puts the previous programs back when the new ones do not reach
 // a radio the old ones did, and says it failed.
 //
@@ -109,13 +113,16 @@ export class BorderRouterInstall {
     }
 
     /**
-     * A newer border router for the one installed here, or null:
+     * A border router to put in place of the one installed here, or null:
      *   from        the version installed, or null for one compiled here
      *   to          the version this release installs
      *   automatic   moved by itself after a Server Update (a build we
      *               installed; one compiled here moves by a press, once)
-     * Null where none is installed, where one was built by hand, and where the
-     * one installed is this release's or newer (never back, by itself or not).
+     *   by_hand     the one here was built by hand: a switch to ours, by a
+     *               press. `from` is what it reports, which says nothing of
+     *               whether it is older, so it is never called newer.
+     * Null where none is installed, and where the one we installed is this
+     * release's or newer (never back, by itself or not).
      */
     async updateOffer() {
         const V_ = await this.App.Host?.readBorderRouterVersions();
@@ -124,7 +131,8 @@ export class BorderRouterInstall {
             return isNewerVersion(V_.installed, V_.pinned)
                 ? { from: V_.installed, to: V_.pinned, automatic: true } : null;
         }
-        return V_.source_build ? { from: null, to: V_.pinned, automatic: false } : null;
+        if (V_.source_build) return { from: null, to: V_.pinned, automatic: false };
+        return V_.by_hand ? { from: V_.by_hand, to: V_.pinned, automatic: false, by_hand: true } : null;
     }
 
     /**
@@ -145,7 +153,7 @@ export class BorderRouterInstall {
         this.App.ServerUpdate?.refuseWhileBusy();
 
         const Offer_ = updating ? await this.updateOffer() : null;
-        if (updating && !Offer_) throw this._error('no_update', 'There is no newer border router for this server.');
+        if (updating && !Offer_) throw this._error('no_update', 'There is no border router to update to on this server.');
         // The await above let another press in.
         if (this.running) throw this._error('busy', 'The border router is already being installed.');
 
