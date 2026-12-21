@@ -10,9 +10,9 @@
     "start": "node Server.js"
   },
   "dependencies": {
-    "@matter/dcl-data": "2026.11.27",
-    "@matter/main": "0.18.1",
-    "@matter/nodejs-ble": "0.18.1",
+    "@matter/dcl-data": "2026.12.19",
+    "@matter/main": "0.18.2",
+    "@matter/nodejs-ble": "0.18.2",
     "bcrypt": "^6.0.0",
     "dotenv": "^18.0.10",
     "mqtt": "^5.16.1",
