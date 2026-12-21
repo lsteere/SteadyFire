@@ -8,5 +8,5 @@
 # border router SteadyFire installed to this version after a Server Update
 # that worked. Moving it: docs/release-process.md. key=value, nothing else.
 version=2026.12.0-2
-sha256_arm64=
-sha256_x64=
+sha256_arm64=912cb7e4e6306f7e51215bb26c548ec2b55aef78a31f93defb4835e6e141e455
+sha256_x64=2d88b7644c5f883c48127ad09975c26f2300d193d0a790d7494a92ebbd35c333
