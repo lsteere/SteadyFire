@@ -390,10 +390,21 @@ answers_within_30s() {
 # never tries again. Found switching the dev box's hand-built May agent to
 # 2026.12.0-2. Stopped, then started once nothing is left on the port (at
 # most a minute). With no ss, it is started at once.
+# ★ ONLY WHERE THE OLD PROGRAMS ARE NOT OURS (a hand build, or one compiled
+# here before 0.17), whose option nobody knows. The server talks to the port
+# all the time, so there is always something left on it, and the wait is the
+# whole minute with Thread down (prd's switch, 2026-12-21). Every build of
+# ours is December 2026 or later and sets SO_REUSEADDR, so ours follows ours
+# at once. ⚠ When the pin moves, check the new release still sets it
+# (src/rest/rest_web_server.cpp); if not, ours needs the wait too.
 rest_port_lingering() {
     ss -Htan state time-wait "( sport = :$REST_PORT )" 2>/dev/null | grep -q .
 }
 restart_on_new_programs() {
+    if [ -n "$INSTALLED" ]; then
+        systemctl --no-block restart "$UNIT"
+        return
+    fi
     systemctl stop "$UNIT" >/dev/null 2>&1 || true
     if rest_port_lingering; then
         say "Waiting for the old border router's connections to close (up to a minute) ..."

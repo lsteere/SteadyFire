@@ -462,7 +462,8 @@ export default function ThreadNetworkCard({ send, connected, protocol, showToast
                 title={Install?.update?.by_hand
                     ? t('thread.adopt_title', { brand: BRAND, to: Install.update.to })
                     : t('thread.update_title', { to: Install?.update?.to })}
-                body={Install?.update?.by_hand ? t('thread.adopt_body', { brand: BRAND }) : t('thread.update_body')}
+                body={Install?.update?.by_hand ? t('thread.adopt_body', { brand: BRAND })
+                    : t(Install?.update?.from ? 'thread.update_body' : 'thread.update_body_source')}
                 confirmLabel={Install?.update?.by_hand ? t('thread.adopt_button', { brand: BRAND }) : t('thread.update_button')}
                 danger={false}
                 onConfirm={startInstall}
