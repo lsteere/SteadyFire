@@ -98,6 +98,12 @@ pinned commit; its source is upstream's at that commit, which every build names 
 file. SteadyFire talks to it only over its REST API on loopback, as a separate program — no
 linking, no combined work.
 
+Besides the two programs, each build carries upstream's own scripts from the same commit, which set
+up the machine's networking for the border router. One of them, `script/host-setup`, is upstream's
+`script/setup` with its two lines that remove and build the border router (`otbr_uninstall`,
+`otbr_install`) taken out, since the build is already made; it keeps upstream's copyright notice
+and license terms.
+
 Each build carries the full license texts of what is compiled into it in its `LICENSES/`
 folder, with upstream's `NOTICE`:
 
