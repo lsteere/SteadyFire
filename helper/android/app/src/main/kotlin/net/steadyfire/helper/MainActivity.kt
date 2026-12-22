@@ -58,12 +58,16 @@ class MainActivity : Activity() {
     /** The permission dialog is asked for once per link; after that, by the person. */
     private var asked = false
 
+    /** The person agreed to help the pending link's server, for this visit. */
+    private var agreed = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(build())
         if (savedInstanceState != null) {
             pending = savedInstanceState.getString(STATE_PENDING)
             asked = savedInstanceState.getBoolean(STATE_ASKED)
+            agreed = savedInstanceState.getBoolean(STATE_AGREED)
         } else if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
             take(intent)
         }
@@ -79,6 +83,7 @@ class MainActivity : Activity() {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_PENDING, pending)
         outState.putBoolean(STATE_ASKED, asked)
+        outState.putBoolean(STATE_AGREED, agreed)
     }
 
     private fun take(intent: Intent) {
@@ -89,6 +94,7 @@ class MainActivity : Activity() {
         }
         pending = intent.dataString
         asked = false
+        agreed = false
     }
 
     override fun onStart() {
@@ -130,15 +136,18 @@ class MainActivity : Activity() {
             return
         }
         val approved = Approved(this)
-        if (!approved.has(link.origin)) {
+        if (!agreed && !approved.has(link)) {
+            val question =
+                if (link.name.isEmpty()) getString(R.string.approve_text_unnamed, link.origin)
+                else getString(R.string.approve_text, link.name, link.origin)
             say(
                 R.string.approve_title,
-                if (link.name.isEmpty()) getString(R.string.approve_text_unnamed, link.origin)
-                else getString(R.string.approve_text, link.name, link.origin),
+                if (link.proves) question else question + "\n\n" + getString(R.string.approve_each_time),
             )
             buttons(
                 R.string.agree to {
-                    approved.add(link.origin)
+                    agreed = true
+                    approved.add(link)
                     proceed()
                 },
                 R.string.refuse to {
@@ -431,6 +440,7 @@ class MainActivity : Activity() {
     private companion object {
         const val STATE_PENDING = "pending"
         const val STATE_ASKED = "asked"
+        const val STATE_AGREED = "agreed"
         const val REQUEST_PERMISSION = 1
         const val LEAVE_MS = 4_000L
         const val GAP_DP = 20

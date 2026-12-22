@@ -7,8 +7,9 @@
     <string name="accept">Entiendo y acepto</string>
     <string name="decline">Rechazar</string>
     <string name="approve_title">¿Ayudar a este servidor?</string>
-    <string name="approve_text">¿Usar el Bluetooth de este teléfono para emparejar dispositivos para %1$s, en %2$s?\n\nMientras ayuda, ese servidor puede usarlo para llegar a cualquier dispositivo Bluetooth cercano. Acepta solo si es un servidor que administras tú o en el que confías plenamente.</string>
-    <string name="approve_text_unnamed">¿Usar el Bluetooth de este teléfono para emparejar dispositivos para el servidor en %1$s?\n\nMientras ayuda, ese servidor puede usarlo para llegar a cualquier dispositivo Bluetooth cercano. Acepta solo si es un servidor que administras tú o en el que confías plenamente.</string>
+    <string name="approve_text">¿Usar el Bluetooth de este teléfono para emparejar dispositivos para %1$s?\n\nSu dirección:\n%2$s\n\nMientras ayuda, ese servidor puede usarlo para llegar a cualquier dispositivo Bluetooth cercano. Acepta solo si es un servidor que administras tú o en el que confías plenamente.</string>
+    <string name="approve_text_unnamed">¿Usar el Bluetooth de este teléfono para emparejar dispositivos para este servidor?\n\nSu dirección:\n%1$s\n\nMientras ayuda, ese servidor puede usarlo para llegar a cualquier dispositivo Bluetooth cercano. Acepta solo si es un servidor que administras tú o en el que confías plenamente.</string>
+    <string name="approve_each_time">Acepta solo en tu propia red. Esta dirección no es segura (http), así que en otra red podría haber un servidor distinto en ella, y el ayudante pregunta cada vez.</string>
     <string name="agree">Aceptar</string>
     <string name="refuse">No</string>
     <string name="link_broken_title">Ese enlace no funciona</string>

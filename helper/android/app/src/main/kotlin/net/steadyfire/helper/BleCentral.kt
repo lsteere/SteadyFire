@@ -46,6 +46,10 @@ class BleCentral(private val context: Context, private val worker: Worker) : Cen
     private val peers = HashMap<String, Peer>()
     private var scan: Scan? = null
 
+    // The devices this visit's scans told the server of, the only ones it may
+    // reach: never the watch or headphones this phone already knows.
+    private val heard = HashSet<String>()
+
     override val ops = listOf(
         "scan", "stop_scan", "connect", "read", "write", "subscribe", "unsubscribe", "disconnect",
     )
@@ -81,6 +85,7 @@ class BleCentral(private val context: Context, private val worker: Worker) : Cen
     }
 
     private fun peerOf(address: String): Peer = peers.getOrPut(address) {
+        if (address !in heard) throw IllegalStateException("This phone has not heard that device")
         val bluetooth = adapter ?: throw IllegalStateException("This phone has no Bluetooth")
         Peer(address, bluetooth.getRemoteDevice(address.uppercase()))
     }
@@ -155,6 +160,7 @@ class BleCentral(private val context: Context, private val worker: Worker) : Cen
             val last = told[address]
             if (last != null && last.first == said && now - last.second < TELL_MS) return
             told[address] = said to now
+            heard.add(address)
             onEvent(
                 "advert",
                 JSONObject()

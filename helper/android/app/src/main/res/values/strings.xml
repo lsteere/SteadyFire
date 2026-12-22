@@ -7,8 +7,9 @@
     <string name="accept">I understand and accept</string>
     <string name="decline">Decline</string>
     <string name="approve_title">Help this server?</string>
-    <string name="approve_text">Use this phone\'s Bluetooth to pair devices for %1$s, at %2$s?\n\nWhile it helps, that server can use it to reach any Bluetooth device nearby. Only agree if this is a server you run or fully trust.</string>
-    <string name="approve_text_unnamed">Use this phone\'s Bluetooth to pair devices for the server at %1$s?\n\nWhile it helps, that server can use it to reach any Bluetooth device nearby. Only agree if this is a server you run or fully trust.</string>
+    <string name="approve_text">Use this phone\'s Bluetooth to pair devices for %1$s?\n\nIts address:\n%2$s\n\nWhile it helps, that server can use it to reach any Bluetooth device nearby. Only agree if this is a server you run or fully trust.</string>
+    <string name="approve_text_unnamed">Use this phone\'s Bluetooth to pair devices for this server?\n\nIts address:\n%1$s\n\nWhile it helps, that server can use it to reach any Bluetooth device nearby. Only agree if this is a server you run or fully trust.</string>
+    <string name="approve_each_time">Only agree on your own network. This address is not secure (http), so another network could have a different server at it, and the helper asks every time.</string>
     <string name="agree">Agree</string>
     <string name="refuse">No</string>
     <string name="link_broken_title">That link does not work</string>
