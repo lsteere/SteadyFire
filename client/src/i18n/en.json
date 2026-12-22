@@ -1898,6 +1898,7 @@
   "thread.selected_hint": "New devices join the selected network.",
   "thread.none_selected": "No network is selected yet. Select one so new Thread devices can be paired over Bluetooth.",
   "thread.elsewhere_hint": "Moving a device to a new Thread network often fails, because many devices don't handle the switch well. A device that fails goes back to its old network and keeps working. The sure way to move one is to reset it and pair it again on this server.",
+  "thread.elsewhere_help_title": "Moving devices",
   "thread.elsewhere_ok": "These still work, through their own network's border router.",
   "thread.elsewhere_no_router": "No border router for {network}, so it can't be reached.",
   "thread.br_title": "This server's border router",

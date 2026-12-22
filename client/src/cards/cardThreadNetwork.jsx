@@ -69,6 +69,7 @@ import { NAME as BRAND } from '../../../shared/Brand.js';
 import ModalConfirm from '../parts/modalConfirm.jsx';
 import Sheet from '../parts/sheet.jsx';
 import MoveNetworkButton from '../parts/buttonMoveNetwork.jsx';
+import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
 import { SectionError, CommandFixBox } from '../parts/configComponents.jsx';
 import { copyText } from '../utils/clipboard.js';
 import { useT } from '../context/I18nContext.jsx';
@@ -262,12 +263,15 @@ export default function ThreadNetworkCard({ send, connected, protocol, showToast
 
     return (
         <div ref={cardRef} className={className}>
-            <div className="drawer-section-title">{t('matter.thread_section')}</div>
+            <div className="drawer-section-title row gap-sm">
+                {t('matter.thread_section')}
+                <HelpButton title={t('matter.thread_section')}>
+                    <HelpBody lead={t('thread.intro')} />
+                </HelpButton>
+            </div>
 
             {loading && !state && <div className="drawer-item font-md dim">{t('common.loading')}</div>}
             {error && <div className="drawer-item"><SectionError msg={error} /></div>}
-
-            <div className="drawer-item font-md">{t('thread.intro')}</div>
 
             {/* ── 1. Which network new devices join ─────────────────────── */}
             {state && state.networks.length === 0 && (
@@ -333,8 +337,10 @@ export default function ThreadNetworkCard({ send, connected, protocol, showToast
                         <strong className="font-md grow">
                             {t('thread.elsewhere_title', { network: target, count: state.elsewhere.length })}
                         </strong>
+                        <HelpButton title={t('thread.elsewhere_help_title')}>
+                            <HelpBody lead={t('thread.elsewhere_hint')} />
+                        </HelpButton>
                     </div>
-                    <div className="drawer-item font-sm dim">{t('thread.elsewhere_hint')}</div>
                     {state.elsewhere.map(D => (
                         <div key={D.node_cid} className="drawer-item drawer-item--stack">
                             <div className="row items-center gap-md w-full">

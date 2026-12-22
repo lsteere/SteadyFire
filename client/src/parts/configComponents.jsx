@@ -57,13 +57,14 @@ export function FieldInfo({ labelKey, descKey, labelVars = undefined, className 
 // stay that way: a <label> forwards a click to its FIRST labelable descendant,
 // and FieldInfo's ⓘ is a <button> — labelable, and earlier in the row than the
 // checkbox. Implicit wrapping made every tap on the switch open the help sheet
-// instead of toggling it.
-export function ToggleRow({ labelKey, descKey, checked, onChange, disabled = false }) {
+// instead of toggling it. `checking` shows the switch busy while a protocol's
+// switch-off is asked about (useProtocolSwitchOff).
+export function ToggleRow({ labelKey, descKey, checked, onChange, disabled = false, checking = false }) {
     const id = useId();
     return (
         <label className="drawer-item drawer-item--spread" htmlFor={id}>
             <FieldInfo labelKey={labelKey} descKey={descKey} className="" />
-            <span className="toggle-switch">
+            <span className={`toggle-switch${checking ? ' checking' : ''}`}>
                 <input id={id} type="checkbox" checked={checked} onChange={onChange} disabled={disabled} />
                 <span className="toggle-slider" />
             </span>

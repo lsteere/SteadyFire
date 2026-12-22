@@ -25,7 +25,7 @@ import { useState, useEffect } from 'react';
 import { COMMANDS }            from '../../../shared/Shared.js';
 import { useFocusTarget }      from '../hooks/useFocusTarget.js';
 import Header                  from '../parts/header.jsx';
-import { RestartBadge } from '../parts/configComponents.jsx';
+import { RestartBadge, ToggleRow } from '../parts/configComponents.jsx';
 import ThreadNetworkCard       from '../cards/cardThreadNetwork.jsx';
 import SaveButton              from '../parts/buttonSave.jsx';
 import PasswordInput           from '../parts/inputPassword.jsx';
@@ -212,21 +212,9 @@ export default function MatterConfigPage({ open, send, connected, onClose, focus
                         {t('matter.enable_section')} {enabledDirty && patchRestarts(enabledPatch(), null) && <RestartBadge />}
                     </div>
 
-                    <label className="drawer-item drawer-item--spread">
-                        <span>{t('matter.enable_label')}</span>
-                        <span className={`toggle-switch${switchOff.checking ? ' checking' : ''}`}>
-                            <input
-                                type="checkbox"
-                                checked={enabledDraft}
-                                onChange={e => toggleEnabled(e.target.checked)}
-                            />
-                            <span className="toggle-slider" />
-                        </span>
-                    </label>
-
-                    <div className="drawer-item font-md dim">
-                        {t('matter.enable_hint')}
-                    </div>
+                    <ToggleRow labelKey="matter.enable_label" descKey="matter.enable_hint"
+                               checked={enabledDraft} checking={switchOff.checking}
+                               onChange={e => toggleEnabled(e.target.checked)} />
 
                 </div>
 

@@ -24,6 +24,7 @@ import SaveButton              from '../parts/buttonSave.jsx';
 import Sheet             from '../parts/sheet.jsx';
 import SwipeRow           from '../parts/rowSwipe.jsx';
 import CollapseCard            from '../parts/cardCollapse.jsx';
+import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
 import RemoteAccessCard        from '../cards/cardRemoteAccess.jsx';
 import SpecialDatesSection     from '../parts/sectionSpecialDates.jsx';
 import ModalConfirm            from '../parts/modalConfirm.jsx';
@@ -1028,7 +1029,12 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                     tab title and in the Home header (shared/Manifest.js). Its
                     own card since 2026-11-23 — it was a row on Home Location,
                     which it has nothing to do with. */}
-                <CollapseCard title={t('serverconfig.server_name')} persistKey="serverconfig.server_name">
+                <CollapseCard title={t('serverconfig.server_name')} persistKey="serverconfig.server_name"
+                    help={
+                        <HelpButton title={t('serverconfig.server_name')}>
+                            <HelpBody lead={t('serverconfig.server_name_hint')} />
+                        </HelpButton>
+                    }>
                     <div className="drawer-item drawer-item--stack">
                         <input
                             type="text"
@@ -1038,17 +1044,17 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                             aria-label={t('serverconfig.server_name')}
                             onChange={e => setNameDraft(e.target.value)}
                         />
-                        <span className="dim font-sm">{t('serverconfig.server_name_hint')}</span>
                     </div>
                 </CollapseCard>
 
                 {/* ── User Interface ──────────────────────────────────────── */}
                 {uiDraft && (
-                <CollapseCard title={t('serverconfig.ui')} persistKey="serverconfig.ui">
-
-                    <div className="drawer-item font-md dim">
-                        {t('serverconfig.ui_hint')}
-                    </div>
+                <CollapseCard title={t('serverconfig.ui')} persistKey="serverconfig.ui"
+                    help={
+                        <HelpButton title={t('serverconfig.ui')}>
+                            <HelpBody lead={t('serverconfig.ui_hint')} />
+                        </HelpButton>
+                    }>
 
                     <div className="drawer-item drawer-item--stack">
                         <FieldInfo labelKey="serverconfig.swipe_cancel" descKey="serverconfig.help_swipe_cancel" />
@@ -1077,10 +1083,12 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                     it. Its own draft and save section. */}
                 {featuresDraft && (
                 <CollapseCard title={t('serverconfig.features')} persistKey="serverconfig.features"
-                    focus={focusTokenFor('features')}>
-                    <div className="drawer-item font-md dim">
-                        {t('serverconfig.features_hint')}
-                    </div>
+                    focus={focusTokenFor('features')}
+                    help={
+                        <HelpButton title={t('serverconfig.features')}>
+                            <HelpBody lead={t('serverconfig.features_hint')} />
+                        </HelpButton>
+                    }>
                     {FEATURES.map(k => (
                         <ToggleRow key={k} labelKey={`serverconfig.feature_${k}`} descKey={`serverconfig.help_feature_${k}`}
                             checked={featuresDraft[k]}
@@ -1176,10 +1184,12 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                     title={<>Bluetooth {isAdapterChanged(btAdapter, btApplied) && <RestartBadge />}</>}
                     persistKey="serverconfig.bluetooth"
                     focus={focusTokenFor('bluetooth')}
+                    help={
+                        <HelpButton title="Bluetooth">
+                            <HelpBody lead={t('serverconfig.bt_hint')} />
+                        </HelpButton>
+                    }
                 >
-                    <div className="drawer-item font-md dim">
-                        {t('serverconfig.bt_hint')}
-                    </div>
 
                     {/* Standing problems, stated before the user tries anything.
                         A radio the server has no raw access to does not fail —
@@ -1762,11 +1772,12 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                     special dates answer "what does this household observe" —
                     which is not a question a latitude can answer. */}
                 <CollapseCard title={t('serverconfig.scheduling')} persistKey="serverconfig.scheduling"
-                    focus={focusTokenFor('scheduling')}>
-
-                    <div className="drawer-item font-md dim">
-                        {t('serverconfig.scheduling_hint')}
-                    </div>
+                    focus={focusTokenFor('scheduling')}
+                    help={
+                        <HelpButton title={t('serverconfig.scheduling')}>
+                            <HelpBody lead={t('serverconfig.scheduling_hint')} />
+                        </HelpButton>
+                    }>
 
                     {calendarRef && (
                         <SpecialDatesSection
@@ -1804,11 +1815,12 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                 </CollapseCard>
 
                 {/* ── Invites & Links ──────────────────────────────────────── */}
-                <CollapseCard title={t('serverconfig.invites')} persistKey="serverconfig.invites">
-
-                    <div className="drawer-item font-md dim">
-                        {t('serverconfig.invites_hint')}
-                    </div>
+                <CollapseCard title={t('serverconfig.invites')} persistKey="serverconfig.invites"
+                    help={
+                        <HelpButton title={t('serverconfig.invites')}>
+                            <HelpBody lead={t('serverconfig.invites_hint')} />
+                        </HelpButton>
+                    }>
 
                     <div className="drawer-item drawer-item--stack">
                         <span className="dim font-sm">{t('serverconfig.public_url')}</span>
@@ -1843,10 +1855,12 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                     what is older — one card, because the days mean nothing
                     without the sweep that applies them. */}
                 {retentionDraft && (
-                <CollapseCard title={t('serverconfig.retention')} persistKey="serverconfig.retention">
-                    <div className="drawer-item font-md dim">
-                        {t('serverconfig.retention_hint')}
-                    </div>
+                <CollapseCard title={t('serverconfig.retention')} persistKey="serverconfig.retention"
+                    help={
+                        <HelpButton title={t('serverconfig.retention')}>
+                            <HelpBody lead={t('serverconfig.retention_hint')} />
+                        </HelpButton>
+                    }>
                     {Object.keys(RETENTION_DAYS_DEFAULT).map(table => (
                         <div key={table} className="drawer-item drawer-item--stack">
                             <FieldInfo labelKey={`serverconfig.retention_${table}`} descKey={`serverconfig.help_retention_${table}`} />
@@ -1868,11 +1882,12 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
 
                 {/* ── Advanced ─────────────────────────────────────────────── */}
                 {advancedDraft && (
-                <CollapseCard title={t('serverconfig.advanced')} persistKey="serverconfig.advanced">
-
-                    <div className="drawer-item font-md dim">
-                        {t('serverconfig.advanced_hint')}
-                    </div>
+                <CollapseCard title={t('serverconfig.advanced')} persistKey="serverconfig.advanced"
+                    help={
+                        <HelpButton title={t('serverconfig.advanced')}>
+                            <HelpBody lead={t('serverconfig.advanced_hint')} />
+                        </HelpButton>
+                    }>
 
                     {/* Logging */}
                     <div className="drawer-divider" />

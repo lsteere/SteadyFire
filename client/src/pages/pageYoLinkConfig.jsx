@@ -25,7 +25,7 @@
 import { useState, useEffect } from 'react';
 import { COMMANDS }            from '../../../shared/Shared.js';
 import Header                  from '../parts/header.jsx';
-import { RestartBadge } from '../parts/configComponents.jsx';
+import { RestartBadge, ToggleRow } from '../parts/configComponents.jsx';
 import SaveButton              from '../parts/buttonSave.jsx';
 import PasswordInput           from '../parts/inputPassword.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
@@ -172,21 +172,9 @@ export default function YoLinkConfigPage({ open, send, onClose, navGuardRef, act
                         {t('yolink.enable_section')} {dirty && <RestartBadge />}
                     </div>
 
-                    <label className="drawer-item drawer-item--spread">
-                        <span>{t('yolink.enable_label')}</span>
-                        <span className={`toggle-switch${switchOff.checking ? ' checking' : ''}`}>
-                            <input
-                                type="checkbox"
-                                checked={draft.enabled}
-                                onChange={e => toggleEnabled(e.target.checked)}
-                            />
-                            <span className="toggle-slider" />
-                        </span>
-                    </label>
-
-                    <div className="drawer-item font-md dim">
-                        {t('yolink.enable_hint')}
-                    </div>
+                    <ToggleRow labelKey="yolink.enable_label" descKey="yolink.enable_hint"
+                               checked={draft.enabled} checking={switchOff.checking}
+                               onChange={e => toggleEnabled(e.target.checked)} />
                 </div>
 
                 {/* ── Account Credentials ──────────────────────────────────── */}

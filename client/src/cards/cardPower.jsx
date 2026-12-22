@@ -20,6 +20,7 @@ import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { useUser }  from '../context/UserContext.js';
 import { useT }     from '../context/I18nContext.jsx';
 import CollapseCard from '../parts/cardCollapse.jsx';
+import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
 import ModalConfirm from '../parts/modalConfirm.jsx';
 import Gate         from '../parts/gate.jsx';
 import { SectionError, CommandFixBox, sudoersSetupCmd } from '../parts/configComponents.jsx';
@@ -106,11 +107,12 @@ export default function PowerCard({ open, send }) {
 
     return (
         <>
-            <CollapseCard title={t('serverconfig.power')} persistKey="serverconfig.power">
-
-                <div className="drawer-item font-md dim">
-                    {t('serverconfig.power_hint')}
-                </div>
+            <CollapseCard title={t('serverconfig.power')} persistKey="serverconfig.power"
+                help={
+                    <HelpButton title={t('serverconfig.power')}>
+                        <HelpBody lead={t('serverconfig.power_hint')} />
+                    </HelpButton>
+                }>
 
                 {POWER_ACTIONS.map(spec => (
                     <Gate key={spec.action} run={spec.command}>
