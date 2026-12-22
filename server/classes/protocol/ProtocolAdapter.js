@@ -145,7 +145,9 @@ export class ProtocolAdapter {
      *     event, event_cid, value_category, raw_value,
      *     resolved_value, display_name, attr_def
      *   }
-     *   node_added/updated/removed: { event, node_id }
+     *   node_added/updated: { event, node_id }
+     *   node_removed: { event, node_id, left } — left: true when nobody here
+     *     asked for it (the device left by itself), which admins are told about
      *   node_rebooted: { event, node_cid }
      *   unknown: { event, raw }
      *
@@ -178,7 +180,8 @@ export class ProtocolAdapter {
                     this.app.Event?.onNodeChange(
                         Normalized.event,
                         this.protocol,
-                        Normalized.node_id
+                        Normalized.node_id,
+                        { left: Normalized.left === true }
                     ));
                 break;
 

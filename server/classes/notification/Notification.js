@@ -123,7 +123,7 @@ function _fillSubjects(clause, Subjects) {
             const value = _subjectValue(Subject_, key);
             if (value) said = true;
             return value;
-        });
+        }).replace(/\s*(\(\s*\)|\[\s*\])/g, '');   // "Lamp ({location})" with no location
         // A subject with none of these parts adds nothing — not a bare "()".
         if (said && !Fragments.includes(text)) Fragments.push(text);
     }

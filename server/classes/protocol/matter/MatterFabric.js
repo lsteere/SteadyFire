@@ -173,6 +173,7 @@ export class MatterFabric {
         this._Lib      = null;
         this._Node     = null;
         this._Fabric   = null;
+        this._REMOVING = new WeakSet();   // peers this server is unpairing itself
         // Peers whose changes are passed on. A peer's first report repeats every
         // attribute it has, which is a seed rather than news, so it starts here
         // only once that report is done. onPeerChange then has it re-read whole.
@@ -311,6 +312,7 @@ export class MatterFabric {
      * @returns {Promise<boolean>} whether the device itself was told
      */
     async removePeer(Peer) {
+        this._REMOVING.add(Peer);
         if (this.isAvailable(Peer)) {
             try {
                 await Peer.decommission();
@@ -551,7 +553,9 @@ export class MatterFabric {
         // device has really joined. Only a watched peer's removal is news.
         this._Node.peers.deleted.on(Peer => this._guard('peer removed', () => {
             if (!this._WATCHED.has(Peer)) return;
-            this._Handlers.onPeerRemoved?.(this._WATCHED.get(Peer));
+            // Not asked for here: the device said it left the fabric, because
+            // another app took it out or it was reset.
+            this._Handlers.onPeerRemoved?.(this._WATCHED.get(Peer), { left: !this._REMOVING.has(Peer) });
         }));
 
         await this._Node.start();

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, danglingIfDeleted, discardsIfDeleted, actingPerson } from './_shared.js';
+import { CommandError, requireParams, discardsIfDeleted, actingPerson } from './_shared.js';
+import { danglingIfDeleted } from '../../storage/CidReferences.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 import { buildCid } from '../../../../shared/Utils.js';
 import { ENTITY } from '../../../../shared/cid.js';

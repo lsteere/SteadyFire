@@ -46,7 +46,8 @@
 
 import { EVENTS, ORIGIN, LOG_EVENT } from '../../../shared/Shared.js';
 import { log, buildCid, cidName } from '../../../shared/Utils.js';
-import { parseId, ENTITY } from '../../../shared/cid.js';
+import { buildId, parseId, ENTITY } from '../../../shared/cid.js';
+import { cidExists, danglingIfDeleted } from '../storage/CidReferences.js';
 
 // How long an origin stamp waits for the echo it expects before expiring. A
 // command's success is the adapter ack (see DeviceService.processClusterCommand),
@@ -795,8 +796,10 @@ export class Event {
      * @param {string} event    - Event type ('node_added' | 'node_updated' | 'node_removed')
      * @param {string} protocol - Protocol name (e.g. 'matter')
      * @param {number} node_id  - Raw protocol node ID
+     * @param {object}  [Details_]
+     * @param {boolean} [Details_.left] - node_removed only: nobody here asked for it
      */
-    async onNodeChange(event, protocol, node_id) {
+    async onNodeChange(event, protocol, node_id, { left = false } = {}) {
         log(this.app, 'INFO', 'Event',
             `Node event: event=${event} protocol=${protocol} node=${node_id}`
         );
@@ -814,13 +817,44 @@ export class Event {
                 this.app.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, { event, node_id, protocol });
                 break;
 
-            case 'node_removed':
+            case 'node_removed': {
+                // Read first: the removal takes the names and the uses with it.
+                const Notice_ = left ? await this._leftNotice(adapter, node_id) : null;
                 await this.app.SyncService.removeNode(adapter, node_id);
                 this.app.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, { event, node_id, protocol });
+                if (Notice_) await this.app.Notification?.fireSystem('node.left', Notice_);
                 break;
+            }
 
             default:
                 log(this.app, 'WARN', 'Event', `Unhandled node event: ${event}`);
         }
     }
+
+    // What the node.left notice says: the device by name, and how many watches
+    // and routines aimed at it. Null for one with no record here (a re-pair has
+    // already moved it). Never throws: the removal must go ahead.
+    async _leftNotice(Adapter, node_id) {
+        try {
+            const node_cid = buildId(Adapter.protocol, Adapter.Fabric.fabric_id, node_id);
+            if (!await cidExists(this.app, node_cid)) return null;
+            const Subject_ = await this.app.Device.nameParts(node_cid);
+            Subject_.device_name ??= 'A device';
+            const { watches, routines } = await danglingIfDeleted(this.app, node_cid, true);
+            const uses = [_countOf(watches.length, 'watch', 'watches'), _countOf(routines.length, 'routine', 'routines')]
+                .filter(Boolean).join(' and ');
+            return {
+                subjects: [Subject_],
+                message:  uses ? `Check what used it: ${uses}.` : '',
+            };
+        } catch (error) {
+            // Still told, without the particulars: losing the notice is worse.
+            log(this.app, 'ERROR', 'Event', `Could not describe node ${node_id}, which left by itself`, error);
+            return { subjects: [{ device_name: 'A device', service_name: null, location: null }], message: '' };
+        }
+    }
+}
+
+function _countOf(count, one, many) {
+    return count === 0 ? null : `${count} ${count === 1 ? one : many}`;
 }

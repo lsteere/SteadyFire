@@ -763,54 +763,6 @@ export async function invokersOfRoutine(app, routine_cid) {
 }
 
 /**
- * WHAT A DELETE WOULD LEAVE DANGLING — the watches and routines that AIM at
- * this cid, by name, so a confirm dialog can name them back.
- *
- * ★ EXACT OR PREFIX, and the caller must say which. A group cid is globally
- * unique and names a target row exactly; a node cid names nothing directly —
- * everything aims at a cluster or endpoint BELOW it, so the probe has to match
- * the prefix or it reports a clean delete for a device three routines depend
- * on. Two handlers each wrote the pair of queries out, one `=` apart, and a
- * third writing them fresh has a coin-flip chance of picking the wrong one.
- *
- * ⚠ NOT CidReferences.referencesTo, which is the registry-driven USAGE LENS
- * behind the Behaviors card — every kind of thing that points at a record,
- * collapsed, with enabled state and no names. This is the narrow question a
- * DELETE asks, and it is narrow deliberately: the dialog distinguishes what
- * merely dangles (a watch, re-pointable) from what the following sweep
- * DESTROYS, which NODE_REMOVE counts separately by walking CID_REFERENCES for
- * the delete/null_out policies. Widening this to the full lens would merge two
- * outcomes the user needs told apart.
- *
- * @param {object}  app
- * @param {string}  cid
- * @param {boolean} [prefix]  match everything below the cid as well as the cid
- * @returns {Promise<{watches: object[], routines: object[]}>}
- */
-export async function danglingIfDeleted(app, cid, prefix = false) {
-    const match = prefix ? 'LIKE ?' : '= ?';
-    const value = prefix ? `${cid}.%` : cid;
-
-    const [watchRows, routineRows] = await Promise.all([
-        app.Database.all(
-            `SELECT DISTINCT t.watch_cid, t.name
-             FROM watch t
-             JOIN watch_source ts ON ts.watch_cid = t.watch_cid
-             WHERE ts.target_cid ${match}`, [value]),
-        app.Database.all(
-            `SELECT DISTINCT r.routine_cid, r.name
-             FROM routine r
-             JOIN routine_action ra ON ra.routine_cid = r.routine_cid
-             WHERE ra.target_cid ${match} OR ra.annunciator_cid ${match}`, [value, value]),
-    ]);
-
-    return {
-        watches:  watchRows.map(r   => ({ watch_cid:   r.watch_cid,   name: r.name })),
-        routines: routineRows.map(r => ({ routine_cid: r.routine_cid, name: r.name })),
-    };
-}
-
-/**
  * WHAT A DELETE WOULD DESTROY — the registry columns whose rows do not survive
  * this cid, counted, so the confirm dialog can name them.
  *

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, _buildArgList, _liveAttrBounds, nodeLastSeen, danglingIfDeleted, discardsIfDeleted, actingPerson } from './_shared.js';
+import { CommandError, requireParams, _buildArgList, _liveAttrBounds, nodeLastSeen, discardsIfDeleted, actingPerson } from './_shared.js';
+import { danglingIfDeleted } from '../../storage/CidReferences.js';
 import { COMMANDS, ERRORS, EVENTS, LOG_EVENT, ORIGIN } from '../../../../shared/Shared.js';
 import { GLOBAL_ATTRIBUTE } from '../../../../shared/GlobalAttributes.js';
 import { log, cidName } from '../../../../shared/Utils.js';

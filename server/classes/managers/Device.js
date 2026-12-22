@@ -531,7 +531,10 @@ export class Device {
         );
         if (!row) return null;
         return {
-            name:     customName(row.name) || hardwareName(this.hardwareIdentity(row.speaker_cid)) || null,
+            // The stored derived name last: a device that has just left can no
+            // longer say what it is, and that is when a notice has to name it.
+            name:     customName(row.name) || hardwareName(this.hardwareIdentity(row.speaker_cid))
+                      || stripAutoName(row.name) || null,
             location: await this.App.Location.pathOf(row.location_id),
         };
     }

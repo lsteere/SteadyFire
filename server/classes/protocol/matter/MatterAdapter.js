@@ -260,7 +260,7 @@ export class MatterAdapter extends ProtocolAdapter {
                     `every ${formatDurationWords(seconds)}, so it can be silent that long before it reads offline`);
             },
             onPeerAdded:    node_id => this._onNodeEvent('node_added', node_id),
-            onPeerRemoved:  node_id => this._onNodeEvent('node_removed', node_id),
+            onPeerRemoved:  (node_id, Details_) => this._onNodeEvent('node_removed', node_id, Details_),
         });
         this._Time = new MatterTime(app, this._Link);
         this._Firmware = new MatterFirmware(this._Link);
@@ -3352,12 +3352,12 @@ export class MatterAdapter extends ProtocolAdapter {
         this.dispatchEvent(this._clusterEvent(node_id, endpoint_id, cluster_id, event_id, data, event_number));
     }
 
-    _onNodeEvent(event, node_id) {
+    _onNodeEvent(event, node_id, Details_ = {}) {
         if (!this._synced) {
             this._CHANGED_DURING_SYNC.add(node_id);
             return;
         }
-        this.dispatchEvent({ event, node_id });
+        this.dispatchEvent({ event, node_id, ...Details_ });
     }
 
     // ========================================================================
