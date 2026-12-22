@@ -322,6 +322,10 @@ export class MatterAdapter extends ProtocolAdapter {
         // The network a device was found on at the end of a move. It outranks the
         // stored value, which a device can change without saying so. Memory only.
         this._MOVED_TO = new Map();
+        // When a move's fail-safe runs out, by node id: until then a device whose
+        // move failed may still be on the network it was moving to. A mesh walk
+        // taken before then is not evidence of where it is now. See _networkFound.
+        this._MOVE_RETURNS_AT = new Map();
         // The last time another machine's border router was heard, for the
         // network in use: { network_id, at, Routers_ }. See borderRouterHealth.
         this._Heard_Routers = null;
@@ -1398,6 +1402,10 @@ export class MatterAdapter extends ProtocolAdapter {
     // How often a move asks our own border router whether a device it cannot
     // reach has turned up on the network anyway (see _moveNode).
     static NETWORK_HEARD_CHECK_MS   = 60_000;
+    // How long after a failed move's fail-safe runs out the mesh is walked
+    // again: time for the device to rejoin its old network (about a minute,
+    // measured 2026-12-21). See _walkAfterReturn.
+    static NETWORK_RETURN_WALK_MS   = 90_000;
     static NETWORKING_SUCCESS       = 0;   // NetworkCommissioningStatusEnum Success
     // NetworkCommissioningStatusEnum and CommissioningErrorEnum, for refusals.
     static _NETWORKING_STATUS = {
@@ -1476,8 +1484,14 @@ export class MatterAdapter extends ProtocolAdapter {
         const Moved = this._MOVED_TO.get(id);
         if (Moved) return Moved;
 
+        // ★ A walk taken while a failed move's fail-safe still ran saw the device
+        // on the network it was moving to, which it then left (2026-12-21: the
+        // card read "on e7c0" for 15 minutes after a failed move, so Move was
+        // not offered). Its own report decides until a later walk.
         const Mesh = this.app.DeviceService.getLastMesh(this.protocol);
-        if (Mesh?.network_id && this.Fabric) {
+        const returns_at = this._MOVE_RETURNS_AT.get(id);
+        const mesh_current = !returns_at || Date.parse(Mesh?.captured_at ?? '') >= returns_at;
+        if (mesh_current && Mesh?.network_id && this.Fabric) {
             const node_cid = buildId(this.Fabric.fabric_cid, id);
             if (Mesh.devices?.some(D => D.node_cid === node_cid)) {
                 return { network_id: Mesh.network_id, network: Mesh.network ?? null };
@@ -1851,10 +1865,27 @@ export class MatterAdapter extends ProtocolAdapter {
         this._MOVING.add(id);
         try {
             return await this._moveNode(id, hex, Target, Own.Network?.network_id === Target.network_id);
+        } catch (err) {
+            this._walkAfterReturn(id);
+            throw err;
         } finally {
             this._MOVING.delete(id);
             this._MOVE_HEARD.delete(id);
         }
+    }
+
+    // After a failed move the device goes back to its old network by itself
+    // when the fail-safe runs out (at once, if the move ended it). A mesh walk
+    // then places it where it is, rather than at the next routine walk up to 15
+    // minutes later. Nothing to do if the move never armed a fail-safe.
+    _walkAfterReturn(id) {
+        const returns_at = this._MOVE_RETURNS_AT.get(id);
+        if (!returns_at) return;
+        const wait_ms = Math.max(0, returns_at - Date.now()) + MatterAdapter.NETWORK_RETURN_WALK_MS;
+        setTimeout(() => {
+            this.app.DeviceService.walkMesh(this.protocol).catch(err =>
+                log(this.app, 'WARN', 'Matter', `Mesh walk after node ${id}'s failed move failed: ${err.message}`));
+        }, wait_ms).unref?.();
     }
 
     async _moveNode(id, target_hex, Target, own_runs_target) {
@@ -1885,6 +1916,9 @@ export class MatterAdapter extends ProtocolAdapter {
 
             log(this.app, 'INFO', 'Matter', `Moving ${label} from Thread network ${from} to ${Target.network ?? Target.network_id}`);
             const armed_at = Date.now();
+            // Until then the device may still be on the new network even if the
+            // move fails — see _networkFound and moveNodeNetwork.
+            this._MOVE_RETURNS_AT.set(id, armed_at + expiry_s * 1000);
             refused(await invoke(MatterAdapter.CLUSTER.GENERAL_COMMISSIONING, 'ArmFailSafe',
                 { expiryLengthSeconds: expiry_s, breadcrumb: 1 }), 'to start the move');
             try {
@@ -2008,6 +2042,7 @@ export class MatterAdapter extends ProtocolAdapter {
                 log(this.app, 'WARN', 'Matter', `Could not renew reports from ${label} after its move: ${err.message}`));
         }
         this._MOVED_TO.set(id, { network_id: Target.network_id, network: Target.network });
+        this._MOVE_RETURNS_AT.delete(id);
 
         // Refresh the rest of what the device page shows now rather than at the
         // next sync.
