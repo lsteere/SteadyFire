@@ -934,8 +934,10 @@ class AutoServer {
         const override = (this.config.invite?.public_url ?? '').trim();
         if (override) return override.replace(/\/+$/, '');
 
-        // While remote access is registered, links open from anywhere (§4.3 item 8).
-        const remote = this.Remote?.publicUrl();
+        // While remote access is switched on, links open from anywhere (§4.3 item 8).
+        // Registered alone is not enough: a server kept registered while its relay
+        // is gone would mail links to an address nothing answers.
+        const remote = this.Remote?.servingUrl();
         if (remote) return remote;
 
         const ip = this._detectLanIp();
