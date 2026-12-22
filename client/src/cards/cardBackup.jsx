@@ -37,7 +37,8 @@ import { TimeSpecField, DayChips } from '../parts/timeSpec.jsx';
 import { maskToDays, daysToMask } from '../parts/scheduleDoRow.js';
 import { formatBytes, formatDateTime } from '../utils/display.js';
 
-const _POLL_MS = 3000;
+const _POLL_MS       = 3000;
+const _ERASE_WAIT_MS = 90_000;
 
 // What the root script calls the transport, in the words a person uses.
 function diskName(Disk, t) {
@@ -63,6 +64,7 @@ export default function BackupCard({ open, send, focus }) {
     const [error,    setError]    = useState('');
     const [permErr,  setPermErr]  = useState(false);
     const [adopting, setAdopting] = useState(null);    // the disk awaiting the typed word
+    const [erasing,  setErasing]  = useState(null);    // the dev being erased, or null
     const [forgetting, setForgetting] = useState(false);
     const [confirmSetUp, setConfirmSetUp] = useState(false);
     // The server may not start the setup itself (its own sudoers rule is gone or
@@ -157,11 +159,19 @@ export default function BackupCard({ open, send, focus }) {
         } catch (e) { fail(e); }
     }
 
+    // Erases the disk and makes it the backup disk. No backup starts: that is
+    // Back Up Now or the schedule. The server gives the erase a minute.
     async function adopt(Disk) {
         setAdopting(null);
-        await start(COMMANDS.SYSTEM_BACKUP_ADOPT, {
-            dev: Disk.dev, serial: Disk.serial, size: Disk.size, label: diskName(Disk, t),
-        });
+        setErasing(Disk.dev);
+        setError(''); setPermErr(false);
+        try {
+            await send(COMMANDS.SYSTEM_BACKUP_ADOPT, {
+                dev: Disk.dev, serial: Disk.serial, size: Disk.size, label: diskName(Disk, t),
+            }, { timeout_ms: _ERASE_WAIT_MS });
+        } catch (e) { fail(e); }
+        await loadStatus();
+        setErasing(null);
     }
 
     // Installs the tool, or puts back a permission that has gone; the disks are
@@ -341,9 +351,9 @@ export default function BackupCard({ open, send, focus }) {
                             {Disk.verdict === 'eligible' ? (
                                 <Gate run={COMMANDS.SYSTEM_BACKUP_ADOPT}>
                                     <button className="btn btn-secondary font-md py-xs px-lg"
-                                        disabled={!probe.host?.tools_ready}
+                                        disabled={!probe.host?.tools_ready || !!erasing}
                                         onClick={() => setAdopting(Disk)}>
-                                        {t('serverconfig.backup_use')}
+                                        {t(erasing === Disk.dev ? 'serverconfig.backup_erasing' : 'serverconfig.backup_use')}
                                     </button>
                                 </Gate>
                             ) : (
@@ -353,7 +363,7 @@ export default function BackupCard({ open, send, focus }) {
                     ))}
                     <div className="drawer-item">
                         <button className="btn btn-secondary font-md py-xs px-lg"
-                            disabled={probing} onClick={lookForDisks}>
+                            disabled={probing || !!erasing} onClick={lookForDisks}>
                             {probing ? t('serverconfig.backup_looking') : t('serverconfig.backup_look_again')}
                         </button>
                     </div>

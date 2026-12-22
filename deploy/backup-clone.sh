@@ -11,7 +11,8 @@
 # Design: design/Backup_Design.md.
 #
 #   probe  [adopted-ptuuid]                 list removable disks and say which can be used
-#   adopt  <dev> <serial|-> <size-bytes>    ERASE the disk and make the first full copy
+#   mark   <dev> <serial|-> <size-bytes>    ERASE the disk and give it an id of its own
+#   first  <ptuuid>                         the first full copy, onto a marked disk
 #   live   <ptuuid>                         incremental copy while everything runs
 #   settle <ptuuid> --db <snapshot> <db-path> [--path P]... [--exclude NAME]...
 #                                           overwrite what a live copy can get wrong
@@ -21,7 +22,7 @@
 #   STAGE <name>                          a step started
 #   DISK <tab-separated fields>           probe: one per removable disk
 #   HOST <tab-separated fields>           probe: facts about this machine
-#   ADOPTED <ptuuid>                      adopt: the identity to remember
+#   ADOPTED <ptuuid>                      mark, first: the identity to remember
 #   CHECK <name> ok|fail <detail>         verify: one per check
 #   RESULT ok|fail <code> <message>       ALWAYS the last line
 # Anything else is rpi-clone talking, and is log material only.
@@ -33,15 +34,15 @@
 # on a different string than the one that runs. A serial number is no better: a
 # USB card reader reports ITS serial, the same for every card put in it, so a
 # serial-pinned backup would erase whatever card was in the slot that night.
-# The PTUUID is written by rpi-clone at adoption (it refuses to leave the
-# source's), so only a disk WE initialized ever matches.
+# The PTUUID is written by `mark`, and again by rpi-clone at the first copy (it
+# refuses to leave the source's), so only a disk WE initialized ever matches.
 #
 # ★★ THE RUNNING SYSTEM'S DISKS ARE REFUSED HERE, whatever the caller says. A
 # destructive tool must hold that line on its own.
 #
 # ★ `live` passes rpi-clone -u, which ABORTS if the disk would need
-# re-partitioning. Only `adopt` (-U) may initialize. A scheduled run can
-# therefore never turn into an erase.
+# re-partitioning. Only `first` (-U) may initialize, and only a disk that `mark`
+# has already erased. A scheduled run can therefore never erase a person's files.
 #
 # ★ -F is passed to rpi-clone on purpose. rpi-clone compares the source's
 # df-used figure to the destination, which counts what we exclude (on the dev
@@ -311,7 +312,7 @@ phaseProbe() {
         [ "$(_field "$dev" TYPE)" = "disk" ] || continue
         # The disk this system runs from is not listed (user, 2026-12-20): nobody
         # plugged it in to back up to, and on a Pi run from its SD card it kept
-        # "no disk, plug one in" from ever being said. phaseAdopt still refuses it.
+        # "no disk, plug one in" from ever being said. phaseMark still refuses it.
         _isSystemDisk "$dev" && continue
         _isRemovable "$dev" || continue
         if _isMounted "$dev"; then
@@ -332,9 +333,28 @@ phaseProbe() {
     result ok probed
 }
 
-phaseAdopt() {
+# Erase a disk and give it one empty partition under the partition-table id
+# named. The partition is what lets the server see the disk is plugged in
+# (/dev/disk/by-partuuid) without asking root.
+_writeMark() {
+    local dev=$1 id=$2 part
+    for part in $(lsblk -lnpo NAME "$dev" | tail -n +2); do wipefs -aq "$part"; done
+    wipefs -aq "$dev" || return 1
+    printf 'label: dos\nlabel-id: 0x%s\ntype=83\n' "$id" \
+        | sfdisk -q --wipe always --wipe-partitions always "$dev" || return 1
+    sync
+    partprobe "$dev" 2>/dev/null; udevadm settle 2>/dev/null
+    [ "$(_field "$dev" PTUUID)" = "$id" ]
+}
+
+# Make a disk the backup disk: ERASE it and give it an id of its own, which is
+# what every later run finds it by. Nothing is copied (user decision,
+# 2026-12-21): the first backup does that. ★ Erased HERE, not then, so a
+# scheduled run never erases what a person put on the disk since, and only a
+# disk this tool initialized ever matches.
+phaseMark() {
     local dev=${1:-} serial=${2:-} size=${3:-} ptuuid
-    [ -n "$dev" ] && [ -n "$serial" ] && [ -n "$size" ] || die usage "adopt <dev> <serial|-> <size-bytes>"
+    [ -n "$dev" ] && [ -n "$serial" ] && [ -n "$size" ] || die usage "mark <dev> <serial|-> <size-bytes>"
     [ -b "$dev" ] && [ "$(_field "$dev" TYPE)" = "disk" ] || die not_found "$dev is not a disk."
     _requireTools
     # The disk the person chose, not whatever took its name since: serial AND
@@ -348,10 +368,49 @@ phaseAdopt() {
     _requireWritable "$dev"
     _requireFits "$dev"
 
+    ptuuid=$(od -A n -t x4 -N 4 /dev/urandom | tr -d ' \n')
+    _writeMark "$dev" "$ptuuid" || die mark_failed "Could not erase $dev."
+    _hideFromDesktop "$dev" "$ptuuid"
+    echo "ADOPTED $ptuuid"
+    result ok marked
+}
+
+# rpi-clone gives the new disk the running disk's id for a few seconds, and
+# systemd can unmount /boot/firmware over it. rpi-clone mounts it again before
+# copying it; one that failed first leaves it unmounted, and then every later
+# phase says this is not a Raspberry Pi.
+_remountBoot() {
+    mountpoint -q /boot/firmware || mount /boot/firmware
+}
+
+# A first copy that failed: release whatever rpi-clone left mounted on the disk
+# (nothing was, before it started) and mark the disk again under the id the
+# server knows, so the next run can try again.
+_restoreMark() {
+    local dev=$1 id=$2 m
+    while IFS= read -r m; do
+        [ -n "$m" ] && umount "$m"
+    done < <(lsblk -nro MOUNTPOINTS "$dev" 2>/dev/null | sort -r)
+    _writeMark "$dev" "$id"
+}
+
+# The first copy onto a marked disk. rpi-clone writes a partition table of its
+# own, so the disk comes out under a NEW id, which the caller must remember.
+phaseFirst() {
+    local marked=${1:-} dev ptuuid
+    _requireTools
+    _resolve "$marked"; dev=$DEV
+    _requireWritable "$dev"
+    _requireFits "$dev"
+
     stage copying
-    "$RPI_CLONE" "$(basename "$dev")" -f -U -F --exclude-from="$(_excludeFile)" \
-        || die clone_failed "rpi-clone could not initialize $dev."
+    if ! "$RPI_CLONE" "$(basename "$dev")" -f -U -F --exclude-from="$(_excludeFile)"; then
+        _restoreMark "$dev" "$marked"
+        _remountBoot
+        die clone_failed "rpi-clone could not make the first copy to $dev."
+    fi
     partprobe "$dev" 2>/dev/null; udevadm settle 2>/dev/null
+    _remountBoot
 
     ptuuid=$(_field "$dev" PTUUID)
     [ -n "$ptuuid" ] || die clone_failed "$dev has no partition-table id after the copy."
@@ -359,7 +418,7 @@ phaseAdopt() {
         || die clone_failed "$dev kept the running system's partition-table id."
     _hideFromDesktop "$dev" "$ptuuid"
     echo "ADOPTED $ptuuid"
-    result ok adopted
+    result ok copied
 }
 
 phaseLive() {
@@ -544,9 +603,10 @@ phase=${1:-}
 shift || true
 case "$phase" in
     probe)  phaseProbe  "$@" ;;
-    adopt)  phaseAdopt  "$@" ;;
+    mark)   phaseMark   "$@" ;;
+    first)  phaseFirst  "$@" ;;
     live)   phaseLive   "$@" ;;
     settle) phaseSettle "$@" ;;
     verify) phaseVerify "$@" ;;
-    *)      die usage "Usage: $SLUG-backup probe|adopt|live|settle|verify ..." ;;
+    *)      die usage "Usage: $SLUG-backup probe|mark|first|live|settle|verify ..." ;;
 esac

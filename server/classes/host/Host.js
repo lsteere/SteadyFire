@@ -85,11 +85,12 @@ const _BACKUP_SETUP_STATUS = `/var/lib/${SLUG}/backup-setup.json`;
 
 // How long each backup phase may run before it is called hung. A first copy of
 // a large system to a slow card is the long one; the rest are bounded by what
-// they do (measured on the dev Pi: adopt 6.5 min, live 43 s, settle 2 s,
+// they do (measured on the dev Pi: first copy 6.5 min, live 43 s, settle 2 s,
 // verify 7 s), with room for a slow disk.
 const _BACKUP_TIMEOUT_MS = {
     probe:  60_000,
-    adopt:  2 * 60 * 60_000,
+    mark:   60_000,
+    first:  2 * 60 * 60_000,
     live:   60 * 60_000,
     settle: 5 * 60_000,
     verify: 15 * 60_000,
@@ -293,7 +294,7 @@ export class Host {
      * disk label is ever interpreted. Lines that are not the script's protocol
      * are rpi-clone talking: they go to the debug log and nowhere else.
      *
-     * @param {string}   phase     probe | adopt | live | settle | verify
+     * @param {string}   phase     probe | mark | first | live | settle | verify
      * @param {string[]} args
      * @param {Function} [onStage] called with each STAGE name as it starts
      */
