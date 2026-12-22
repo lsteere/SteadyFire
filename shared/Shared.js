@@ -174,10 +174,12 @@ export const COMMANDS = {
     // Move a device onto the chosen network without a factory reset.
     NODE_MOVE_NETWORK:      'node.moveNetwork',
     // Share a device with another app (adapter can_share_node): which apps it
-    // is in, a one-time code for one more, and closing that code early.
+    // is in, a one-time code for one more, closing that code early, and taking
+    // it out of another app.
     NODE_GET_SHARING:       'node.getSharing',
     NODE_SHARE:             'node.share',
     NODE_STOP_SHARING:      'node.stopSharing',
+    NODE_REMOVE_FROM_APP:   'node.removeFromApp',
 
     // Endpoints
     //
@@ -539,6 +541,10 @@ export const COMMISSION_TIMEOUT_MS = 15 * 60_000;
 // the server is still finishing.
 export const NETWORK_MOVE_TIMEOUT_MS = 7 * 60_000;
 
+// How long a client waits on NODE_REMOVE_FROM_APP: up to six exchanges with a
+// device that can be asleep, each given up to a minute by the server.
+export const REMOVE_FROM_APP_TIMEOUT_MS = 7 * 60_000;
+
 // The firmware states (ProtocolAdapter.getFirmware) in which an update is under
 // way: the Firmware card's progress, the stall check, and Home's In progress.
 export const FIRMWARE_RUNNING_STATES = new Set(['checking', 'downloading', 'applying']);
@@ -857,8 +863,10 @@ export const LOG_EVENT = Object.freeze({
     // there is no node yet. Nothing reads it yet.
     PAIRING:          'pairing',
     // A device shared with another app (NODE_SHARE). target_cid is the node;
-    // new_value 'opened' | 'stopped'; metadata = { by, expires_at }. ★ Never
-    // the code: whoever holds it can add the device to an app of their own.
+    // new_value 'opened' | 'stopped' | 'removed'; metadata = { by, expires_at },
+    // or { by, app, maker } for 'removed' (NODE_REMOVE_FROM_APP: which app it was
+    // taken out of). ★ Never the code: whoever holds it can add the device to an
+    // app of their own.
     NODE_SHARE:       'node_share',
     // A reading moved between bands of its Range. target_cid is the reading
     // (an attribute cid or a calculated reading's cid); old_value / new_value

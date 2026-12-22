@@ -3490,6 +3490,10 @@ export class MatterAdapter extends ProtocolAdapter {
         return this._Sharing.stop(this._requirePeer(node_id));
     }
 
+    async removeNodeFromApp(node_id, app_id) {
+        return this._Sharing.removeApp(this._requirePeer(node_id), app_id, this._Link.vendorNames());
+    }
+
     // ========================================================================
     // READS
     // ========================================================================

@@ -54,6 +54,7 @@
 //   getSharing(node_id)                        which apps have it, how many it holds, a code still open
 //   shareNode(node_id)                         a one-time code another app adds it with
 //   stopSharing(node_id)                       close that code before it runs out
+//   removeNodeFromApp(node_id, app_id)         take the device out of another app
 //
 // Mesh interface -- the radio network's own map, IF this protocol has one:
 //   can_map_mesh                               can this protocol draw its mesh
@@ -697,8 +698,10 @@ export class ProtocolAdapter {
      * Mandatory-IF-you-declare-it (can_share_node).
      *
      * @param {number} node_id
-     * @returns {Promise<{apps: Array<{label: ?string, maker: ?string, this_server: boolean}>,
-     *                    max: ?number, open_until: ?string}>}
+     * @returns {Promise<{apps: Array<{app_id: string, short_id: string, label: ?string,
+     *                    maker: ?string, this_server: boolean}>, max: ?number, open_until: ?string}>}
+     *          app_id: names this entry to removeNodeFromApp, and means nothing
+     *          else; short_id: a few characters that tell two alike apart;
      *          label: what the app calls itself; maker: who made it; max: null
      *          when the device does not say; open_until: ISO, null when no code
      *          of ours is open
@@ -732,6 +735,23 @@ export class ProtocolAdapter {
      */
     async stopSharing(node_id) {
         throw new Error(`${this.constructor.name}.stopSharing() not implemented`);
+    }
+
+    /**
+     * Take the device out of another app, freeing the place it held. It must
+     * refuse this server's own entry (removing the device is that), and an
+     * app_id no longer in the device's list. Any code still open is closed.
+     *
+     * Mandatory-IF-you-declare-it (can_share_node).
+     *
+     * @param {number} node_id
+     * @param {string} app_id - from getSharing
+     * @returns {Promise<object>} getSharing's answer afterwards, plus
+     *          removed: { label, maker }
+     * @throws with words worth showing when it was not removed, or cannot be known
+     */
+    async removeNodeFromApp(node_id, app_id) {
+        throw new Error(`${this.constructor.name}.removeNodeFromApp() not implemented`);
     }
 
     // ========================================================================

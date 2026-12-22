@@ -42,7 +42,7 @@ export function nodeHandlers(app) {
     };
 
     // Resolve a node to the adapter that can share it with another app, or
-    // refuse with a reason a person can act on. Shared by the three sharing
+    // refuse with a reason a person can act on. Shared by the four sharing
     // handlers, as firmwareAdapter is by the firmware ones.
     const shareAdapter = (node_cid) => {
         const node = app.DeviceService.getNode(node_cid);
@@ -66,14 +66,14 @@ export function nodeHandlers(app) {
         }
     };
 
-    const recordShare = (node_cid, outcome, user, expires_at = null) => {
+    const recordShare = (node_cid, outcome, user, Details_ = {}) => {
         app.EventLog?.record({
             event_type:   LOG_EVENT.NODE_SHARE,
             source:       'client',
             initiated_by: ORIGIN.UI,
             target_cid:   node_cid,
             new_value:    outcome,
-            metadata:     { by: actingPerson(user), ...(expires_at ? { expires_at } : {}) },
+            metadata:     { by: actingPerson(user), ...Details_ },
         });
     };
 
@@ -571,7 +571,7 @@ export function nodeHandlers(app) {
             const Shared_ = await sharing(() => adapter.shareNode(node.node_id));
             log(app, 'INFO', 'NODE_SHARE',
                 `${params.node_cid} opened to another app until ${Shared_.expires_at} by ${user?.email || user?.user_id || 'unknown'}`);
-            recordShare(params.node_cid, 'opened', user, Shared_.expires_at);
+            recordShare(params.node_cid, 'opened', user, { expires_at: Shared_.expires_at });
             return { node_cid: params.node_cid, code: Shared_.code, expires_at: Shared_.expires_at };
         },
 
@@ -583,6 +583,16 @@ export function nodeHandlers(app) {
                 `${params.node_cid} closed to other apps by ${user?.email || user?.user_id || 'unknown'}`);
             recordShare(params.node_cid, 'stopped', user);
             return { node_cid: params.node_cid, stopped: true };
+        },
+
+        [COMMANDS.NODE_REMOVE_FROM_APP]: async (params, user) => {
+            requireParams(params, ['node_cid', 'app_id']);
+            const { node, adapter } = shareAdapter(params.node_cid);
+            const { removed, ...Sharing_ } = await sharing(() => adapter.removeNodeFromApp(node.node_id, params.app_id));
+            log(app, 'INFO', 'NODE_REMOVE_FROM_APP',
+                `${params.node_cid} removed from ${removed.label ?? removed.maker ?? 'an unnamed app'} by ${user?.email || user?.user_id || 'unknown'}`);
+            recordShare(params.node_cid, 'removed', user, { app: removed.label, maker: removed.maker });
+            return { node_cid: params.node_cid, ...Sharing_ };
         },
 
         // ====================================================================
