@@ -480,7 +480,9 @@ export class SocketHub {
         // redeemed the pass: it must never hear a broadcast.
         if (ws.pass) return;
         if (user && !ws.session) this._giveBackLines(ws);
-        this._holdSession(ws, user ? { user_id: user.user_id, token } : null);
+        this._holdSession(ws, user
+            ? { user_id: user.user_id, token, expires_at: Date.parse(user.session_expires_at) }
+            : null);
     }
 
     /** The one place a socket's session is set or cleared. */
@@ -505,6 +507,12 @@ export class SocketHub {
                 this._log(ws, 'INFO', `Terminating unresponsive client: ${ws.clientId}`);
                 ws.terminate();          // emits 'close' → removed from _clients
                 continue;
+            }
+            // Commands check the expiry themselves; one that only listens is
+            // caught here, or it would hear broadcasts for as long as it stayed.
+            if (ws.session?.expires_at <= Date.now()) {
+                this._log(ws, 'INFO', `${ws.clientId}: its session has expired`);
+                this._holdSession(ws, null);
             }
             if (this._isStranger(ws) && Date.now() - ws.unsigned_since > MAX_UNSIGNED_MS) {
                 this._log(ws, 'INFO', `Closing ${ws.clientId}: it never signed in`);

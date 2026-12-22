@@ -336,7 +336,7 @@ export class UserService {
     // three things that need it — login, set-password, change-password — read
     // it from their own row or the session row, never from this shape.
     parse(row) {
-        const { password_hash: _secret, ...fields } = row;
+        const { password_hash: _secret, session_expires_at: _expiry, ...fields } = row;
         const parsed = parseJsonObject(fields.settings);
         const out = { ...fields, settings: { ...defaultSettings(), ...parsed } };
         // Resolved capability list + allowed-command list for client-side UI

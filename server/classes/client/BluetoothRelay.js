@@ -42,6 +42,9 @@ const _STEP_TIMEOUT_MS    = 15000;
 // Events waiting on an earlier one. A pairing sends a few hundred in all, and a
 // gap this wide is a phone that lost one, not one that is slow.
 const _HELD_EVENTS_MAX    = 256;
+// And their size: a full Bluetooth value is under 1 KB as sent, but one message
+// may be 8 MB (SocketHub), so a count alone would hold gigabytes.
+const _HELD_CHARS_MAX     = 1024 * 1024;
 
 const _PASS_BYTES        = 16;
 const _PASS_LIFE_MS      = 2 * 60_000;
@@ -204,6 +207,7 @@ class _Relay {
         this._next_event = 1;
         // n -> event, waiting on an earlier one
         this._HELD       = new Map();
+        this._held_chars = 0;
         this._EVENT_LISTENERS = new Set();
         this._CLOSE_LISTENERS = new Set();
         this.startSearch();
@@ -266,14 +270,19 @@ class _Relay {
     event({ n, event, data } = {}) {
         const number = Number(n);
         if (this.closed || !Number.isInteger(number) || number < this._next_event) return;
-        this._HELD.set(number, { event, data });
-        if (this._HELD.size > _HELD_EVENTS_MAX) {
+        if (this._HELD.has(number)) return;   // sent twice
+        // One that is next in line is not held, so it need not be measured.
+        const chars = number === this._next_event ? 0 : JSON.stringify([event, data]).length;
+        this._HELD.set(number, { event, data, chars });
+        this._held_chars += chars;
+        if (this._HELD.size > _HELD_EVENTS_MAX || this._held_chars > _HELD_CHARS_MAX) {
             this.close(_relayError('The phone lost track of what the device sent'));
             return;
         }
         while (this._HELD.has(this._next_event)) {
             const Event_ = this._HELD.get(this._next_event);
             this._HELD.delete(this._next_event);
+            this._held_chars -= Event_.chars;
             this._next_event++;
             for (const listener of this._EVENT_LISTENERS) this._guard(() => listener(Event_));
         }

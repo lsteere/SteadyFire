@@ -108,6 +108,8 @@ export class Session {
         }
 
         delete row._token_expires_at;
+        // For the socket it signs in, which stops hearing broadcasts then (SocketHub).
+        row.session_expires_at = expires_at;
 
         // Resolved capability set for this request — used by the command gate
         // and row-level checks (and reflects the caller's CURRENT role, read
