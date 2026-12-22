@@ -119,6 +119,11 @@ export class MatterAdapter extends ProtocolAdapter {
     // health pass, so the first pass after a recovery reads it up. See
     // borderRouterHealth.
     static BORDER_ROUTER_SETTLE_MS = 15_000;
+    // How long a radio change follows the border router onto its new radio to
+    // carry its network over, and how often it looks. A network radio can be
+    // slow to answer. See _carryNetwork.
+    static CARRY_NETWORK_MS      = 10 * 60 * 1000;
+    static CARRY_NETWORK_POLL_MS = 3_000;
 
     // GeneralDiagnostics InterfaceTypeEnum: the network interface is Thread.
     static INTERFACE_TYPE_THREAD = 4;
@@ -335,6 +340,11 @@ export class MatterAdapter extends ProtocolAdapter {
         this._otbr_started   = null;
         this._renewing       = false;
         this._renew_again    = false;
+        // The network a radio change is carrying onto our border router's new
+        // radio now ({ network_id, network } or null), and the change it
+        // belongs to. Memory only. See _carryNetwork.
+        this._Carrying       = null;
+        this._carry_gen      = 0;
     }
 
     // ========================================================================
@@ -1578,7 +1588,11 @@ export class MatterAdapter extends ProtocolAdapter {
      *                   runs on, when that server has one (serverNames)
      *   elsewhere       [{ node_cid, network_id, network }] our devices not on the
      *                   selected network
-     *   can_start_network  our own border router answers and runs no network
+     *   can_start_network  our own border router answers and runs no network,
+     *                   and no radio change is carrying one onto it
+     *   carrying        { network_id, network } a radio change is putting onto
+     *                   our border router's new radio now, or null
+     *                   (_carryNetwork)
      *   setup_command   how to install a border router here, when none is
      *                   installed; else null
      *   radio           the radio our own border router drives
@@ -1646,7 +1660,8 @@ export class MatterAdapter extends ProtocolAdapter {
             networks:            [...By_Id.values()].sort((a, b) =>
                                      rank(a) - rank(b) || String(a.network).localeCompare(String(b.network))),
             elsewhere,
-            can_start_network:   !Own.error && !Own.Network,
+            can_start_network:   !Own.error && !Own.Network && !this._Carrying,
+            carrying:            this._Carrying,
             setup_command:       Service === null ? ThreadBorderRouter.SETUP_COMMAND : null,
             radio:               Service !== null && this._BorderRouter.is_local ? this._BorderRouter.radio() : null,
             install:             await this._installState(Service),
@@ -1690,13 +1705,96 @@ export class MatterAdapter extends ProtocolAdapter {
     // leaving its network: refused by the same check as Switch border router
     // (_borderRouterStillNeeded), as an answer naming the devices. A border
     // router running no network (its radio gone, say) is needed by nothing.
+    //
+    // ★★ A NEW RADIO KEEPS THE NETWORK (spec §3.2). otbr-agent keeps its network
+    // in a file named after the RADIO's own EUI-64 (/var/lib/thread/
+    // 0_<eui64>.data; OpenThread's posix settingsFileInit, and otbr-agent has no
+    // option to name it). The same radio on another link (USB, Wi-Fi, cable)
+    // finds its file and comes back on its network by itself; a DIFFERENT radio
+    // comes up running none, where Start would begin a new network while every
+    // device stayed on the old one. So a change made while our border router was
+    // in use carries the network it last ran onto the new radio (_carryNetwork).
+    // One switched off (none) carries nothing: Switch offers the selected network.
     async setRadio(choice) {
+        const Own     = await this._ownBorderRouter();
+        const was_off = this._BorderRouter.radio()?.kind === 'none';
         if (choice?.kind === 'none') {
-            const Own = await this._ownBorderRouter();
             const Busy = Own.Network ? await this._borderRouterStillNeeded(Own) : null;
             if (Busy) return { ok: false, ...Busy };
         }
-        return this._BorderRouter.setRadio(choice, this.app.Dictionaries.threadRadioServices());
+        const before_started = (await this._otbrService())?.started ?? null;
+        const Result = await this._BorderRouter.setRadio(choice, this.app.Dictionaries.threadRadioServices());
+        const hex = was_off ? null : Own.hex ?? this._BorderRouter.lastActiveDataset();
+        if (Result?.ok && Result.changed && choice?.kind !== 'none' && hex) {
+            this._carryNetwork(hex, before_started).catch(err =>
+                log(this.app, 'ERROR', 'Matter', 'Carrying the Thread network onto the new radio failed', err));
+        }
+        return Result;
+    }
+
+    /**
+     * Put `hex` onto our border router once it is back on its new radio, if it
+     * comes up running no network. Followed in the background after setRadio
+     * answers, since a network radio may take minutes to answer; Start and
+     * Switch are refused meanwhile (_carryingRefusal), and the card says what
+     * is happening. A newer radio change takes over from an older one.
+     *
+     * ★ ONLY A PROCESS STARTED AFTER THE CHANGE IS ASKED: the chooser does not
+     * wait for the restart, and the old process answers with the old network
+     * until it goes.
+     *
+     * ★ A new radio that comes up on a network of its own (one it once ran on
+     * this server) is LEFT ON IT, and the log says so: the card offers Switch,
+     * and moving it unasked could take it from devices that need it.
+     *
+     * @param {string} hex             the network our border router ran
+     * @param {number|null} before_started  its process start before the change
+     */
+    async _carryNetwork(hex, before_started) {
+        const Target = ThreadBorderRouter.summarizeDataset(hex);
+        const gen = ++this._carry_gen;
+        this._Carrying = Target ? { network_id: Target.network_id, network: Target.network } : null;
+        if (!Target) return;
+        const name    = Target.network ?? Target.network_id;
+        const current = () => gen === this._carry_gen;
+        const until   = Date.now() + MatterAdapter.CARRY_NETWORK_MS;
+        try {
+            while (current() && Date.now() < until) {
+                await new Promise(resolve => setTimeout(resolve, MatterAdapter.CARRY_NETWORK_POLL_MS));
+                const Service = await this._otbrService();
+                if (!Service?.active || !Service.started || Service.started === before_started) continue;
+                const Own = await this._ownBorderRouter();
+                if (Own.error || !current()) continue;
+                if (Own.Network?.network_id === Target.network_id) {
+                    log(this.app, 'INFO', 'Matter', `Border router is back on ${name} with its new radio`);
+                    return;
+                }
+                if (Own.Network) {
+                    log(this.app, 'WARN', 'Matter', `Border router's new radio came up on its own Thread network ` +
+                        `${Own.Network.network ?? Own.Network.network_id}, not ${name}; left on it`);
+                    return;
+                }
+                try {
+                    await this._BorderRouter.switchTo(hex);
+                    log(this.app, 'INFO', 'Matter', `Border router's new radio came up with no Thread network: ${name} put onto it`);
+                    return;
+                } catch (err) {
+                    log(this.app, 'DEBUG', 'Matter', `Putting ${name} onto the new Thread radio: ${err.message}; trying again`);
+                }
+            }
+            if (current()) {
+                log(this.app, 'WARN', 'Matter', `${name} was not put onto the new Thread radio: the border router did not ` +
+                    `answer on it within ${MatterAdapter.CARRY_NETWORK_MS / 60_000} minutes`);
+            }
+        } finally {
+            if (current()) this._Carrying = null;
+        }
+    }
+
+    // Why Start and Switch wait while a radio change carries a network over.
+    _carryingRefusal() {
+        const name = this._Carrying.network ?? this._Carrying.network_id;
+        return `This server's border router is putting ${name} onto its new radio. Wait for it to finish.`;
     }
 
     /**
@@ -1741,17 +1839,26 @@ export class MatterAdapter extends ProtocolAdapter {
      * while any of ours is on its network, unless another border router for that
      * network is heard. A walk that fails refuses too.
      *
+     * ★ ONE RUNNING NO NETWORK IS NEEDED BY NOTHING, so it takes the chosen
+     * network at once: how a new radio is put back on the network when no radio
+     * change could carry it over (a restart in between, one switched off
+     * before). Start is the other way out of that state.
+     *
      * @returns {Promise<{network_id: string, network: string|null}>}
      */
     async switchBorderRouter() {
         const hex    = this._Settings.thread_dataset;
         const Target = hex ? ThreadBorderRouter.summarizeDataset(hex) : null;
         if (!Target) throw new Error('Choose a Thread network for this server first');
+        if (this._Carrying) throw new Error(this._carryingRefusal());
 
         const Own = await this._ownBorderRouter();
-        if (!Own.Network) throw new Error(Own.error ?? 'This server\'s border router is not running a Thread network');
+        if (Own.error) throw new Error(Own.error);
 
-        if (Own.Network.network_id !== Target.network_id) {
+        if (!Own.Network) {
+            await this._BorderRouter.switchTo(hex);
+            log(this.app, 'INFO', 'Matter', `Border router, running no network, put onto ${Target.network ?? Target.network_id}`);
+        } else if (Own.Network.network_id !== Target.network_id) {
             const Busy = await this._borderRouterStillNeeded(Own);
             if (Busy?.reason === 'still_needed') {
                 throw new Error(`${Busy.needed.length} of this server's devices still need this border router. Move them to ${Target.network ?? Target.network_id} first.`);
@@ -1774,6 +1881,7 @@ export class MatterAdapter extends ProtocolAdapter {
      * @returns {Promise<{network_id: string, network: string|null}>}
      */
     async startNetwork(name = null) {
+        if (this._Carrying) throw new Error(this._carryingRefusal());
         const Started = await this._BorderRouter.startNetwork(name);
         log(this.app, 'INFO', 'Matter', `Border router started a new Thread network: ${Started.network ?? Started.network_id} (channel ${Started.channel ?? 'unknown'})`);
         return { network_id: Started.network_id, network: Started.network };
@@ -2022,7 +2130,7 @@ export class MatterAdapter extends ProtocolAdapter {
             const minutes = `${back_in} minute${back_in === 1 ? '' : 's'}`;
             if (now !== Target.network_id && heard_here) {
                 log(this.app, 'WARN', 'Matter', `Not moved: ${label} joined Thread network ${Target.network ?? Target.network_id} but could not be reached there`);
-                throw new Error(`The device joined ${Target.network ?? 'the new network'}, but this server could not reach it there: its old network still announces it at its old address. It returns to its old network by itself within ${minutes}. To move it, reset it and pair it again on this server.`);
+                throw new Error(`The device joined ${Target.network ?? 'the new network'}, but this server could not reach it there: its old network still announces it at its old address. It returns to its old network by itself within ${minutes}, and keeps working there.`);
             }
             if (now !== Target.network_id) {
                 if (now) await disarm();
@@ -2682,7 +2790,12 @@ export class MatterAdapter extends ProtocolAdapter {
     _borderRouterStarted(started) {
         const before = this._otbr_started;
         this._otbr_started = started;
-        if (before === null || !started || started === before) return;
+        if (!started || started === before) return;
+        // Its network, read while it can still be asked: a radio that dies
+        // takes the answer with it, and a new one needs it
+        // (ThreadBorderRouter.lastActiveDataset, _carryNetwork).
+        this._ownBorderRouter();
+        if (before === null) return;
         this._renewThreadReports().catch(err =>
             log(this.app, 'ERROR', 'MatterAdapter', 'Renewing reports after the border router restarted failed', err));
     }

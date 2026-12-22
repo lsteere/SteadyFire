@@ -242,6 +242,9 @@ export class ThreadBorderRouter {
         this._PEER_NAMES = new Map();
         // network id -> the name its border routers last announced (networkName).
         this._NETWORK_NAMES = new Map();
+        // The last network this border router was seen running, or was put on,
+        // as hex (it holds the key). Memory only. See lastActiveDataset.
+        this._last_hex = null;
     }
 
     /**
@@ -889,8 +892,21 @@ export class ThreadBorderRouter {
      * @returns {Promise<string|null>}
      */
     async readActiveDataset() {
-        const hex = await this._request('/node/dataset/active', { method: 'GET' }, { accept: _TEXT });
-        return hex ? hex.toUpperCase() : null;
+        const hex = (await this._request('/node/dataset/active', { method: 'GET' }, { accept: _TEXT })).toUpperCase() || null;
+        if (hex) this._last_hex = hex;
+        return hex;
+    }
+
+    /**
+     * The network this border router last ran, as far as this process has
+     * seen (read, switched to or started), kept after it stops answering:
+     * what a radio change carries onto the new radio when the old one is
+     * dead and cannot be asked. Null when none has been seen.
+     *
+     * @returns {string|null} hex
+     */
+    lastActiveDataset() {
+        return this._last_hex;
     }
 
     /**
@@ -906,6 +922,7 @@ export class ThreadBorderRouter {
         try {
             await this._request('/node/dataset/active', { method: 'PUT', body: target_hex },
                 { content: _TEXT, accept: _TEXT });
+            this._last_hex = target_hex.toUpperCase();
         } finally {
             await this._setState('enable');
         }

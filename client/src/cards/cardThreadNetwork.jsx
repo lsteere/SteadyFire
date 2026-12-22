@@ -32,7 +32,10 @@
 //                      one at a time, by a person, by decision (there is no
 //                      Move all: removed 2026-12-10, migration 5039).
 //   Switch             our border router, onto the chosen network, last. The
-//                      server refuses while devices still need it.
+//                      server refuses while devices still need it. Offered
+//                      too on one running NO network: a new radio comes up
+//                      that way (otbr-agent keeps the network in a file named
+//                      after the radio), and nothing needs it.
 //   Copy credentials   our own network's, for another server to join it.
 //   Start              our own border router, running no network (as
 //                      setup-otbr.sh leaves it), starts one with a new key.
@@ -49,7 +52,10 @@
 //                      first and restarts the border router (BorderRouterRow).
 //                      A network radio is "on your network", never "Wi-Fi":
 //                      it does not announce which link it uses, and the same
-//                      dongle may be cabled.
+//                      dongle may be cabled. A different radio is given the
+//                      network the old one ran (the server carries it over,
+//                      MatterAdapter._carryNetwork); the card says so, and
+//                      asks again until it is done.
 //
 // Every control here is an ACTION (Save rules, rule 6): it happens at once,
 // after a confirm, and is never part of the page's draft.
@@ -69,8 +75,9 @@ import { useT } from '../context/I18nContext.jsx';
 import { CancelIcon } from '../utils/Icons.jsx';
 import { installProgress } from '../utils/jobText.js';
 
-// How often the card asks how an install or update is going. One takes about
-// a minute, so ten seconds is fresh enough to read as live.
+// How often the card asks how an install or update, or a network being put
+// onto a new radio, is going. Each takes about a minute, so ten seconds is
+// fresh enough to read as live.
 const _POLL_MS = 10_000;
 
 export default function ThreadNetworkCard({ send, connected, protocol, showToast, cardRef, className = 'card' }) {
@@ -108,16 +115,19 @@ export default function ThreadNetworkCard({ send, connected, protocol, showToast
     useEffect(() => { if (connected) load(); }, [load, connected]);
 
     // ── Install and Update ───────────────────────────────────────────────
-    // The card asks again every _POLL_MS while one runs. How it ended is said
-    // once, here, to whoever watched it; a failure also stays on the card
-    // while there is still no border router, or still an update on offer.
+    // The card asks again every _POLL_MS while one runs, and while a new radio
+    // is being given its network. How an install ended is said once, here, to
+    // whoever watched it; a failure also stays on the card while there is
+    // still no border router, or still an update on offer.
     const Install = state?.install ?? null;
     const install_running = !!Install?.running;
+    const Carrying = state?.carrying ?? null;
+    const polling = install_running || !!Carrying;
     useEffect(() => {
-        if (!install_running) return undefined;
+        if (!polling) return undefined;
         const timer = setInterval(load, _POLL_MS);
         return () => clearInterval(timer);
-    }, [install_running, load]);
+    }, [polling, load]);
 
     const was_installing = useRef(false);
     useEffect(() => {
@@ -211,6 +221,9 @@ export default function ThreadNetworkCard({ send, connected, protocol, showToast
     const radio_behind = !!Radio && !!Selected && Radio.network_id !== Selected.network_id;
     const Needed_By_   = state?.needs_border_router ?? [];
     const switched_off = state?.radio?.kind === 'none';
+    // Ours answers but runs no network (a new radio, say), and one is chosen:
+    // Switch puts it there, beside Start.
+    const radio_empty  = !!state?.can_start_network && !switched_off && !!Selected;
     // A border router by the server it runs on: this one, another of ours by
     // its server name, else its address (its own announced name is generic).
     const routerLabel = BR => BR.here ? t('thread.this_server') : BR.server ?? BR.address;
@@ -234,6 +247,8 @@ export default function ThreadNetworkCard({ send, connected, protocol, showToast
     if (state && !state.setup_command) {
         lead = switched_off
                 ? (off_others.length > 0 ? t('thread.br_off', { routers: off_others.join(', ') }) : t('thread.br_off_alone'))
+             : Carrying
+                ? t('thread.br_carrying', { network: Carrying.network ?? Carrying.network_id })
              : radio_behind
                 ? t('thread.br_behind', { from: Radio.network ?? Radio.network_id, network: target })
              : Radio
@@ -408,6 +423,15 @@ export default function ThreadNetworkCard({ send, connected, protocol, showToast
                                     </button>
                                 </div>
                             </>)}
+                            {radio_empty && (<>
+                                <span className="font-md w-full">{t('thread.switch_empty_note', { network: target })}</span>
+                                <div className="col items-start">
+                                    <button className={button}
+                                            disabled={switching === 'busy'} onClick={() => setSwitching('asking')}>
+                                        {t('thread.switch_button', { network: target })}
+                                    </button>
+                                </div>
+                            </>)}
                             {state.can_start_network && !switched_off && (<>
                                 <input type="text" value={newName} maxLength={16}
                                        placeholder={t('thread.start_name_placeholder')}
@@ -473,8 +497,9 @@ export default function ThreadNetworkCard({ send, connected, protocol, showToast
             <ModalConfirm
                 open={switching === 'asking'}
                 title={t('thread.switch_title', { network: target })}
-                body={t('thread.switch_body', { from: Radio?.network ?? Radio?.network_id, network: target })}
-                confirmLabel={t('thread.switch_button')}
+                body={Radio ? t('thread.switch_body', { from: Radio.network ?? Radio.network_id, network: target })
+                            : t('thread.switch_body_empty', { network: target })}
+                confirmLabel={t('thread.switch_button', { network: target })}
                 danger={false}
                 onConfirm={switchBorderRouter}
                 onCancel={() => setSwitching(null)}
