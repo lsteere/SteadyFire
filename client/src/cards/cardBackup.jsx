@@ -29,6 +29,7 @@ import { useT }     from '../context/I18nContext.jsx';
 import { useCardStatus }  from '../hooks/useCardStatus.js';
 import { connectionLost } from '../hooks/useWebSocket.js';
 import CollapseCard   from '../parts/cardCollapse.jsx';
+import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
 import ModalConfirm   from '../parts/modalConfirm.jsx';
 import Gate           from '../parts/gate.jsx';
 import { SectionError, CommandFixBox } from '../parts/configComponents.jsx';
@@ -211,8 +212,12 @@ export default function BackupCard({ open, send, focus }) {
                         <span>{t('serverconfig.backup_next', { when: formatDateTime(status.next_at, settings) })}</span>
                     )}
                 </span>
-            )}>
-            <div className="drawer-item font-md dim">{t('serverconfig.backup_hint')}</div>
+            )}
+            help={
+                <HelpButton title={t('serverconfig.backup')}>
+                    <HelpBody lead={t('serverconfig.backup_hint')} />
+                </HelpButton>
+            }>
 
             {status && !usable && (
                 <div className="drawer-item font-md">

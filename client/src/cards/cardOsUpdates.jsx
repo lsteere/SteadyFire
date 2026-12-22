@@ -26,6 +26,7 @@ import { useFeature } from '../hooks/useFeature.js';
 import { useCardStatus }  from '../hooks/useCardStatus.js';
 import { connectionLost } from '../hooks/useWebSocket.js';
 import CollapseCard   from '../parts/cardCollapse.jsx';
+import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
 import ModalConfirm   from '../parts/modalConfirm.jsx';
 import Gate           from '../parts/gate.jsx';
 import { SectionError, SectionHeading } from '../parts/configComponents.jsx';
@@ -138,8 +139,12 @@ export default function OsUpdatesCard({ open, send, focus }) {
                             : t('serverconfig.os_updates_next', { when: formatDateTime(status.next_at, settings) })}</span>
                     )}
                 </span>
-            )}>
-            <div className="drawer-item font-md dim">{t('serverconfig.os_updates_hint')}</div>
+            )}
+            help={
+                <HelpButton title={t('serverconfig.os_updates')}>
+                    <HelpBody lead={t('serverconfig.os_updates_hint')} />
+                </HelpButton>
+            }>
 
             {status && !status.available && (
                 <div className="drawer-item font-md">{t('serverconfig.os_updates_unavailable')}</div>

@@ -36,6 +36,7 @@ import { useNav }   from '../context/NavContext.js';
 import { useCardStatus }  from '../hooks/useCardStatus.js';
 import { connectionLost } from '../hooks/useWebSocket.js';
 import CollapseCard from '../parts/cardCollapse.jsx';
+import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
 import ModalConfirm from '../parts/modalConfirm.jsx';
 import Gate         from '../parts/gate.jsx';
 import { SectionError } from '../parts/configComponents.jsx';
@@ -181,8 +182,12 @@ export default function ServerUpdateCard({ open, send, focus }) {
     return (
         <Gate run={COMMANDS.SYSTEM_SERVER_UPDATE_STATUS}>
         <CollapseCard title={t('serverupdate.title')} persistKey="serverupdate" focus={focus}
-            summaryBelow summary={summary}>
-            <div className="drawer-item font-md dim">{t('serverupdate.hint')}</div>
+            summaryBelow summary={summary}
+            help={
+                <HelpButton title={t('serverupdate.title')}>
+                    <HelpBody lead={t('serverupdate.hint')} />
+                </HelpButton>
+            }>
 
             {status && running && (
                 // ── In progress ─────────────────────────────────────────────
