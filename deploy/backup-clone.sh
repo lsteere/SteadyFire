@@ -58,6 +58,10 @@
 
 set -uo pipefail
 export LC_ALL=C
+# The server runs under umask 077 and sudo keeps it. A FAT file system takes its
+# permissions from the umask it is mounted under, so /boot/firmware, which
+# rpi-clone mounts again while setting up a disk, came back root's alone.
+umask 022
 
 readonly SLUG="@SLUG@"
 readonly RPI_CLONE="/usr/local/lib/$SLUG/rpi-clone"

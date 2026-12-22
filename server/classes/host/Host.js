@@ -376,12 +376,18 @@ export class Host {
     }
 
     /**
-     * Can this machine do bootable backups at all? Only a Raspberry Pi: the
-     * test deploy/backup-clone.sh and deploy/_lib.sh is_raspberry_pi make.
+     * Can this machine do bootable backups at all? Only a Raspberry Pi whose
+     * boot partition mounts at /boot/firmware.
+     *
+     * ★ The FOLDER, not the config.txt in it that the root scripts look for
+     * (deploy/backup-clone.sh, deploy/_lib.sh is_raspberry_pi). Setting up a
+     * backup disk unmounts the partition for minutes, and it can come back
+     * readable by root alone; either way a Pi read as "not a Raspberry Pi"
+     * (found on tst, 2026-12-21).
      */
     backupSupported() {
         try {
-            return fs.existsSync('/boot/firmware/config.txt')
+            return fs.existsSync('/boot/firmware')
                 && fs.readFileSync('/proc/device-tree/model', 'utf8').startsWith('Raspberry Pi');
         } catch {
             return false;

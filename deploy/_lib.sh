@@ -43,8 +43,8 @@ json_string() {
 }
 
 # is_raspberry_pi — can this machine do bootable backups at all? The same test
-# deploy/backup-clone.sh makes before it touches a disk, and Host.js before the
-# app offers them.
+# deploy/backup-clone.sh makes before it touches a disk. The app's own check is
+# looser on purpose (Host.js backupSupported).
 is_raspberry_pi() {
     [ -f /boot/firmware/config.txt ] && grep -qa '^Raspberry Pi' /proc/device-tree/model 2>/dev/null
 }
