@@ -350,16 +350,32 @@ fi
 # stay. Only once the programs that replace it are kept: put back, the old
 # build is what is running.
 # ----------------------------------------------------------------------------
+# ★ That build's list of what it installed is followed as root, and the server's
+# own account can create files beside it ($PREFIX is its group's to write in, the
+# sticky bit keeping root's entries root's). So the list counts only where root
+# alone could have written it: each path given is a real file or folder, root's,
+# and nobody else's to write.
+roots_own() {
+    local p mode
+    for p in "$@"; do
+        [ -e "$p" ] && [ ! -L "$p" ] && [ "$(stat -c %u "$p")" = 0 ] || return 1
+        mode=$(stat -c %a "$p")
+        (( (8#$mode & 8#022) == 0 )) || return 1
+    done
+}
+
 remove_source_build() {
     # A border router built by hand: whatever is at $SRC is its, not ours.
     [ "$BY_HAND" -eq 0 ] || return 0
     if [ -d "$SRC" ]; then
         say "Removing the border router source an earlier version built from ($SRC) ..."
         systemctl disable --now otbr-web >/dev/null 2>&1 || true
-        if [ -f "$SRC/build/otbr/install_manifest.txt" ]; then
+        if roots_own "$SRC" "$SRC/build" "$SRC/build/otbr" "$SRC/build/otbr/install_manifest.txt"; then
             while IFS= read -r f; do
-                case "$f" in ''|/usr/sbin/otbr-agent|/usr/sbin/ot-ctl|"$DEFAULTS") continue ;; esac
-                rm -f "$f"
+                case "$f" in
+                    /usr/sbin/otbr-agent|/usr/sbin/ot-ctl|"$DEFAULTS"|*/../*) continue ;;
+                    /usr/*|/etc/*|/lib/*) rm -f "$f" ;;
+                esac
             done < "$SRC/build/otbr/install_manifest.txt"
         fi
         rm -rf "$SRC"
