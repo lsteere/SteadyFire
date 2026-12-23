@@ -8,7 +8,7 @@ import { referencesTo } from '../../storage/CidReferences.js';
 import { COMMANDS, ERRORS, EVENTS, LOG_EVENT, formatPascalCase } from '../../../../shared/Shared.js';
 import { parseId, isGroupCid, isProtocolCid } from '../../../../shared/cid.js';
 import { CATALOG_NAME } from '../../storage/Dictionaries.js';
-import { log, parseJsonObject, isEnabled, enabledFlag, isLevelAttribute } from '../../../../shared/Utils.js';
+import { parseJsonObject, isEnabled, enabledFlag, isLevelAttribute } from '../../../../shared/Utils.js';
 import { RESPONSE } from '../../../../shared/Severity.js';
 
 // ============================================================================
@@ -786,7 +786,6 @@ export function deviceHandlers(app) {
         // values without re-fetching all seven data sets from scratch.
         [COMMANDS.DEVICE_SYNC_STATE]: async (_params, _user) => {
             const allEndpoints = app.DeviceService.getAllEndpoints();
-            const allClusters  = app.DeviceService.getAllClusters();
             const attrDict     = app.Dictionaries?.ATTRIBUTE_DICT;
             const states = [];
 

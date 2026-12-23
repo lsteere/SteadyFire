@@ -25,7 +25,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
     MIGRATIONS_DIR, LIVE_DB, CATALOG_TABLES,
-    nextVersion, migrationPath, header, sanitizeSlug, lit, pad,
+    nextVersion, migrationPath, header, sanitizeSlug, lit,
 } from './migrationLib.mjs';
 
 const argv = process.argv.slice(2);

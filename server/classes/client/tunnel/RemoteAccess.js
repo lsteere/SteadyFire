@@ -80,8 +80,6 @@ const _DISPLACED_AGAIN_MS = 60_000; // displaced twice inside this: the ordinary
 // counts. Half the relay's number, so there is always room behind it.
 const _MAX_UNSIGNED_VISITORS = 32;
 
-const _sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
-
 export class RemoteAccess {
     constructor(app) {
         this.App = app;

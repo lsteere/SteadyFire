@@ -170,7 +170,7 @@ export function groupHandlers(app) {
 
             const candidates = [];
 
-            for (const [cluster_cid, cluster] of Object.entries(allClusters)) {
+            for (const cluster_cid of Object.keys(allClusters)) {
                 const { protocol, cluster_id, endpoint_cid, node_cid, depth } = parseId(cluster_cid);
                 if (depth < 5) continue;
 

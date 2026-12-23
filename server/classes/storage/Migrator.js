@@ -334,7 +334,6 @@ export class Migrator {
         // The same rule deploy/SchemaCheck.js asks before update.sh stops anything.
         const refusal = upgradeRefusal(files, [...applied.keys()]);
         if (refusal) throw new Error(refusal.message);
-        const maxApplied = applied.size ? Math.max(...applied.keys()) : 0;
 
         const pending = files.filter(m => !applied.has(m.version));
         if (pending.length === 0) {
@@ -342,7 +341,7 @@ export class Migrator {
             return;
         }
 
-        const plan = this._planPending(pending, applied, maxApplied);
+        const plan = this._planPending(pending, applied);
 
         // ★ Back up even when every step is only ADOPTED. Adopting a consolidation
         // changes no data, but it writes the new epoch into the ledger, and the
@@ -389,7 +388,7 @@ export class Migrator {
      * silently accepts whatever schema happens to be there. Requiring the ledger
      * to prove it reached v N is the whole difference.
      */
-    _planPending(pending, applied, maxApplied) {
+    _planPending(pending, applied) {
         // The REFUSE case never reaches here — upgradeRefusal() threw first.
         return pending.map((m) => {
             if (m.supersedes === null || applied.size === 0) return { m, run: true };

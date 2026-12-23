@@ -626,7 +626,7 @@ export class Event {
         const resolved_values = await this.app.ValueResolver.resolve(event_cid);
         if (!resolved_values) return;
 
-        const { new_value, display_name } = resolved_values;
+        const { new_value } = resolved_values;
 
         // Capture old_value before processAttributeChange overwrites state.
         const old_value = this.app.DeviceService.getCluster(cluster_cid)?.getAttribute(attribute_id) ?? null;

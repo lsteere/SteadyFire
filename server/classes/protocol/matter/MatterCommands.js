@@ -416,7 +416,7 @@ export class MatterCommands {
 
         Object.entries(Bits)
             .sort((a, b) => a[1] - b[1])
-            .forEach(([bit_name, bit_value], index) => {
+            .forEach(([bit_name], index) => {
                 const Text = MatterCommands.OPTION_BIT_TEXT[bit_name] ?? {};
                 revised.push({
                     argument_id:  spare_ids[index] ?? (spare_ids[spare_ids.length - 1] + index),

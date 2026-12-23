@@ -96,18 +96,6 @@ export function findAdapter(choice, adapters) {
 }
 
 /**
- * Is the chosen controller on this host?
- *
- * Returns true | false | null, and null means "could not look" — an empty list
- * from a host with no hciconfig is not evidence of a missing radio. Only a
- * definite false accuses, which is the rule the whole readiness model runs on.
- */
-export function adapterPresent(choice, adapters) {
-    if (adapters === null || choice === null || choice === undefined) return null;
-    return findAdapter(choice, adapters) !== null;
-}
-
-/**
  * The controller to use when nobody has chosen one, or null when the answer is
  * not obvious enough to make without asking.
  *

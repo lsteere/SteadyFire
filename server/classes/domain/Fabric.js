@@ -22,8 +22,6 @@
 //   - Sync traversal (that's SyncService)
 // ============================================================================
 
-import { parseId } from '../../../shared/cid.js';
-
 export class Fabric {
     constructor(Data = {}) {
         // Identity

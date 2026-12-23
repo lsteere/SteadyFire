@@ -26,7 +26,7 @@
 //   - WebSocket transport
 // ============================================================================
 
-import { log, buildCid, customName, hardwareName, qualifyLabel, isEnabled, stripAutoName, endpointIdentity } from '../../../shared/Utils.js';
+import { log, buildCid, customName, hardwareName, qualifyLabel, stripAutoName, endpointIdentity } from '../../../shared/Utils.js';
 import { parseId, ENTITY, baseCid, isProtocolCid } from '../../../shared/cid.js';
 import { EVENTS } from '../../../shared/Shared.js';
 import { AutoName, ENDPOINT_ENTITY } from './AutoName.js';

@@ -1585,7 +1585,7 @@ export class Routine {
                 return await this._executeWriteAttribute(action, context);
 
             case STEP.DELAY:
-                await this._executeDelay(action, context);
+                await this._executeDelay(action);
                 break;
 
             case STEP.RUN_ROUTINE:
@@ -1909,7 +1909,7 @@ export class Routine {
     /**
      * Pause execution for the specified number of milliseconds.
      */
-    async _executeDelay(action, context) {
+    async _executeDelay(action) {
         const ms = action.delay_ms ?? 0;
 
         log(this.app, 'INFO', 'Routine', `Delay ${ms}ms`);

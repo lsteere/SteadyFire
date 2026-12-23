@@ -12,7 +12,6 @@ import { loadSteps, deleteSteps, insertNotifyRows, insertArgRows } from '../../r
 import { newRunReport, replyLost } from '../../routine/RunReport.js';
 import { BLOCK, STEP, STOP_WITH_ERROR, isBlockMarker, opensBlock, steersFlow, invalidBlocksReason, repeatLimits, repeatsOverLimit } from '../../../../shared/RoutineBlocks.js';
 import { AutoName } from '../../managers/AutoName.js';
-import path from 'path';
 import { REMOVED_HOW } from '../../managers/RemovedNames.js';
 import { remoteAccessOffered } from '../../Config.js';
 

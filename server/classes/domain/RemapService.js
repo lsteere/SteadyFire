@@ -56,7 +56,7 @@
 // binds here. That is why a re-pair demands `can_remove_node` up front.
 
 import { log, isAutoName } from '../../../shared/Utils.js';
-import { parseId, isProtocolCid, nodeCidOf } from '../../../shared/cid.js';
+import { isProtocolCid, nodeCidOf } from '../../../shared/cid.js';
 import { BLOCK } from '../../../shared/RoutineBlocks.js';
 import {
     CID_REFERENCES,

@@ -5,10 +5,8 @@ import { CommandError, requireParams, requireSelfOrAdmin, requireOutranks, isBoo
 import { siteSettings } from '../../Config.js';
 import { LoginThrottle } from '../LoginThrottle.js';
 import { COMMANDS, ERRORS, EVENTS, CAP, DISCLAIMER_VERSION } from '../../../../shared/Shared.js';
-import { log } from '../../../../shared/Utils.js';
 import { NAME as BRAND } from '../../../../shared/Brand.js';
 import bcrypt from 'bcrypt';
-import path from 'path';
 
 // A deliberately vague failure for a bad email OR a bad password, so the login
 // response can't be used to tell a registered email from an unregistered one

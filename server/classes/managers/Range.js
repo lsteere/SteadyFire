@@ -61,7 +61,7 @@ import { EVENTS, LOG_EVENT, ORIGIN } from '../../../shared/Shared.js';
 import { CALC_KINDS } from '../../../shared/Calc.js';
 import { REMOVED_HOW } from './RemovedNames.js';
 import {
-    bandForValue, bandById, sortedBands, toRangeUnit, attachProblem, rangeProblem, settleAt,
+    bandById, sortedBands, toRangeUnit, attachProblem, rangeProblem, settleAt,
 } from '../../../shared/Ranges.js';
 
 const _countdownKey = value_cid => `range:${value_cid}`;

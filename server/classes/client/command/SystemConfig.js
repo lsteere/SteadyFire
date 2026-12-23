@@ -15,7 +15,6 @@ import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { log } from '../../../../shared/Utils.js';
 import { NAME as BRAND, USER_AGENT } from '../../../../shared/Brand.js';
 import os from 'os';
-import { exec } from 'child_process';
 import { promises as fsp } from 'fs';
 import path from 'path';
 
