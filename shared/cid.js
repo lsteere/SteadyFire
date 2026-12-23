@@ -91,11 +91,6 @@ export const TARGET = Object.freeze({
     WATCH:   '@watch',
 });
 
-/** Does this target name a device, or does it stand for one? */
-export function isTargetSentinel(cid) {
-    return cid === TARGET.SPEAKER || cid === TARGET.WATCH;
-}
-
 const _ENTITY_PREFIXES = new Set(Object.values(ENTITY));
 
 /** True when `prefix` is a currently mintable entity prefix. */
@@ -215,11 +210,6 @@ export function withAttrSuffix(cid, attribute_id) {
  */
 export function eventTargetCid(cluster_cid, cluster_event_id) {
     return withAttrSuffix(cluster_cid, cluster_event_id);
-}
-
-/** True when `cid` is the suffixed or bare form of `base`. */
-export function isAttrSuffixOf(cid, base) {
-    return baseCid(cid) === base;
 }
 
 /**

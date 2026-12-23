@@ -132,15 +132,6 @@ export function bandById(Range_, band_id) {
     return (Range_?.bands || []).find(b => b.band_id === band_id) ?? null;
 }
 
-/** The highest level among these bands; null when there are none. */
-export function worstLevel(Bands_) {
-    let worst = null;
-    for (const B_ of Bands_ || []) {
-        if (B_ && Number.isFinite(B_.level) && (worst == null || B_.level > worst)) worst = B_.level;
-    }
-    return worst;
-}
-
 // ── What a reading measures, in what unit ──────────────────────────────────
 // A reading is described by { measures, unit, type }: '1029.0' / '%' / null
 // for a humidity, 'calc.dew_gap' / '°C' / 'temperature_delta' for a gap. Every

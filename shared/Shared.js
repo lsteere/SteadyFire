@@ -1224,11 +1224,6 @@ export const TEMPLATE_TOKENS = [
 // ========================================================================
 // Use these everywhere to guarantee consistent structure.
 
-/** Build a REQUEST message (Client → Server) */
-export function buildRequest(id, command, params = {}) {
-    return { id, command, params };
-}
-
 /** Build a success RESPONSE (Server → requesting Client) */
 export function buildSuccess(id, data = {}) {
     return { id, success: true, data };

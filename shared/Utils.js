@@ -971,37 +971,5 @@ export function uuidv7() {
     ].join('-');
 }
 
-/**
- * Extract the timestamp embedded in a UUIDv7.
- * @param {string} uuid - UUIDv7 string
- * @returns {Date}
- */
-export function extractTimestamp(uuid) {
-    const hex = uuid.replace(/-/g, '').slice(0, 12);
-    return new Date(parseInt(hex, 16));
-}
-
-/**
- * Validate if a string is a valid UUID (any version).
- * @param {string} uuid
- * @returns {boolean}
- */
-export function isValidUuid(uuid) {
-    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    return uuidRegex.test(uuid);
-}
-
-/**
- * Validate if a string is specifically a UUIDv7.
- * @param {string} uuid
- * @returns {boolean}
- */
-export function isValidUuidv7(uuid) {
-    if (!isValidUuid(uuid)) return false;
-    if (uuid.charAt(14) !== '7') return false;
-    if (!['8', '9', 'a', 'b'].includes(uuid.charAt(19).toLowerCase())) return false;
-    return true;
-}
-
 // Default export for convenience
 export default uuidv7;

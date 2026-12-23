@@ -354,56 +354,6 @@ export function situationsForNode(node) {
     return situations;
 }
 
-/**
- * Situations true of a user-authored record (a watch or a routine), from the two
- * causes that can impair one. They are computed from DIFFERENT INPUTS on purpose
- * — that separation is the whole point, and it is why they can no longer erase
- * each other (see migration 0015).
- *
- *   RECORD_DANGLING     from the STORED is_dangling flag. Deciding it needs
- *                       authority-table lookups, and it changes only when a
- *                       record is written or a target is removed, so it is
- *                       derived once at write time and persisted.
- *   TARGET_UNAVAILABLE  from the record's LIVE targets. It is an O(1) node-status
- *                       lookup, so it is recomputed on every read and never
- *                       stored. There is no flag for it to leave stale, and no
- *                       clear path for an unrelated node's recovery to trip over.
- *
- * A record can be in both at once and now reports both, which the single column
- * could not express.
- *
- * `nodesOf` is supplied by the caller because the two sides reach nodes
- * differently — the server through DeviceService's in-memory index, the client
- * through its devices list — while the CLASSIFICATION lives here so they cannot
- * disagree about what the same facts mean. It must expand a group cid to its
- * members' nodes and return [] for anything it cannot resolve.
- *
- * @param {object}   record  - { is_dangling?, dangling_cid? }
- * @param {string[]} targets - the record's live target cids (sources / actions)
- * @param {(cid: string) => {status?: number, importance?: string}[]} nodesOf
- * @returns {{situations: string[], response: string}}
- */
-export function situationsForRecord(record, targets, nodesOf) {
-    const situations = new Set();
-    const responses  = [];
-
-    if (record?.is_dangling === 1) situations.add(SITUATIONS.RECORD_DANGLING);
-
-    for (const cid of targets || []) {
-        for (const node of nodesOf?.(cid) || []) {
-            if (node?.status === 1) continue;
-            situations.add(SITUATIONS.TARGET_UNAVAILABLE);
-            responses.push(node?.importance);
-        }
-    }
-
-    // Both situations a record can carry are display-only, so severityOf never
-    // reads this response. It is still returned because callers surface the
-    // inherited value in the reason line ("cannot reach Water Main Valve"), and
-    // because a future configurable record situation would need it.
-    return { situations: [...situations], response: inheritResponse(responses) };
-}
-
 // ── Value comparison ────────────────────────────────────────────────────────
 // Retained after migration 0020 removed condition detection: this vocabulary is
 // what WATCH SOURCES compare with (Watch._checkCondition delegates here), and it
