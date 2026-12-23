@@ -55,7 +55,7 @@ export default function RemoteBanner({ send }) {
             <SectionHeader title={t('home.remote_title')} />
             <div className="drawer-item drawer-item--stack">
                 <span className="font-md">{t('home.remote_body')}</span>
-                <span className="dim font-sm text-wrap">{remote_url}</span>
+                <span className="dim font-sm" style={{ overflowWrap: 'anywhere' }}>{remote_url}</span>
                 <div className="row gap-md wrap">
                     <button className="btn btn-primary font-md py-xs px-lg" disabled={busy} onClick={open}>
                         {busy ? '…' : t('remote.open')}

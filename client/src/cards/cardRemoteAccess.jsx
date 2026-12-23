@@ -151,7 +151,7 @@ export default function RemoteAccessCard({ open, send, focus }) {
                     {address && (
                         <div className="drawer-item drawer-item--stack">
                             <span className="dim font-sm">{t('remote.address')}</span>
-                            <span className="text-wrap">{address}</span>
+                            <span style={{ overflowWrap: 'anywhere' }}>{address}</span>
                             {!isRemoteOrigin(address) && (
                                 <Gate run={COMMANDS.SESSION_HANDOFF}>
                                     <button className="btn btn-secondary font-md py-xs px-md"
@@ -184,7 +184,7 @@ export default function RemoteAccessCard({ open, send, focus }) {
                                 : needs_caa ? t('remote.cert_waiting_caa') : t('remote.cert_none')}
                         </span>
                         {status.certificate?.staging && <span className="dim font-sm">{t('remote.cert_staging')}</span>}
-                        {status.certificate_error && <span className="dim font-sm text-wrap">{`⚠ ${status.certificate_error}`}</span>}
+                        {status.certificate_error && <span className="dim font-sm" style={{ overflowWrap: 'anywhere' }}>{`⚠ ${status.certificate_error}`}</span>}
                     </div>
 
                     {needs_caa && (
@@ -192,7 +192,7 @@ export default function RemoteAccessCard({ open, send, focus }) {
                             <span>{t(caa.state === 'wrong' ? 'remote.caa_wrong' : 'remote.caa_missing')}</span>
                             <span className="dim font-sm">{t('remote.caa_name', { name: caa.name })}</span>
                             <span className="dim font-sm">{t('remote.caa_type')}</span>
-                            <code className="text-wrap">{caa.record}</code>
+                            <code style={{ overflowWrap: 'anywhere' }}>{caa.record}</code>
                         </div>
                     )}
 
