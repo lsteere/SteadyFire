@@ -42,12 +42,12 @@ import fs                  from 'fs';
 import path                from 'path';
 import crypto              from 'crypto';
 import { log, personName } from '../../../shared/Utils.js';
-import { LOG_EVENT, ORIGIN } from '../../../shared/Shared.js';
+import { LOG_EVENT } from '../../../shared/Shared.js';
 import { installRoot }     from '../Config.js';
 import { followUnitRun }   from './Systemd.js';
+import { RunHistory, codedError, whenSettled } from './RunHistory.js';
 
 // How many past runs the card lists.
-const _HISTORY_LIMIT = 10;
 
 // Read by the runner as the server's account; the name is its contract.
 const _REQUEST_FILE = 'update-request.json';
@@ -77,7 +77,8 @@ export class ServerUpdate {
         this._running = null;
         this._Run_    = null;
 
-        // Finished runs, newest first, as _history() returns them.
+        this._History = new RunHistory(app, LOG_EVENT.SERVER_UPDATE);
+        // Finished runs, newest first.
         this._Recent_ = [];
 
         // The last sudo probe: { ok, at }.
@@ -87,9 +88,9 @@ export class ServerUpdate {
     /** Read past runs, and pick up the run this server's restart was part of. Once, at boot. */
     async start() {
         try {
-            this._Recent_ = await this._history();
-            const Open_ = await this._unfinished();
-            if (Open_) {
+            this._Recent_ = await this._History.recent();
+            const Open_ = await this._History.unfinished();
+            if (Open_?.id) {
                 log(this.App, 'INFO', 'ServerUpdate', 'An update was in progress when the server started — following it');
                 this._follow(Open_, { resumed: true });
             }
@@ -114,12 +115,12 @@ export class ServerUpdate {
      * of theirs would cut the update short.
      */
     refuseWhileBusy() {
-        if (this.busy) throw this._error('server_updating', 'The server is being updated. Try again when it finishes.');
+        if (this.busy) throw codedError('server_updating', 'The server is being updated. Try again when it finishes.');
     }
 
     /** Resolves when no run is in progress. A run that restarts this server never resolves here. */
     whenIdle() {
-        return this._running ? this._running.then(() => {}, () => {}) : Promise.resolve();
+        return whenSettled(this._running);
     }
 
     /** Home's In progress (monitor/Jobs.js): the run in progress, or null. */
@@ -148,18 +149,18 @@ export class ServerUpdate {
     /** Install the latest release now. Answers once the unit is started; the run takes minutes. */
     async runNow(actor) {
         const reason = await this.unavailableReason();
-        if (reason) throw this._error(reason, _UNAVAILABLE[reason]);
-        if (this.busy) throw this._error('busy', 'The server is already being updated.');
+        if (reason) throw codedError(reason, _UNAVAILABLE[reason]);
+        if (this.busy) throw codedError('busy', 'The server is already being updated.');
 
         const Check = this.App.UpdateCheck;
         if (!Check?.enabled) {
-            throw this._error('check_off', 'Checking for new versions is switched off in System Settings → Features.');
+            throw codedError('check_off', 'Checking for new versions is switched off in System Settings → Features.');
         }
         if (!Check.update_available) {
-            throw this._error('up_to_date', `No version newer than ${this.App.version} is known.`);
+            throw codedError('up_to_date', `No version newer than ${this.App.version} is known.`);
         }
         const Blocker_ = this._blocker();
-        if (Blocker_) throw this._error(Blocker_.code, Blocker_.message);
+        if (Blocker_) throw codedError(Blocker_.code, Blocker_.message);
 
         await this._begin(actor);
         return { started: true };
@@ -276,14 +277,7 @@ export class ServerUpdate {
         // Written before anything is recorded or started: a request that could
         // not be written is a refusal, not a run.
         await this._writeRequest(Run_);
-        this.App.EventLog?.record({
-            event_type:   LOG_EVENT.SERVER_UPDATE,
-            source:       'system',
-            target_cid:   null,
-            new_value:    'started',
-            initiated_by: ORIGIN.UI,
-            metadata:     Run_,
-        });
+        this._History.started(Run_, true);   // only a person starts one
         log(this.App, 'INFO', 'ServerUpdate',
             `Update from ${Run_.from_version} to ${Run_.latest_seen ?? 'the latest release'} requested by ${Run_.by ?? 'unknown'}`);
         this._follow(Run_, { resumed: false });
@@ -301,7 +295,7 @@ export class ServerUpdate {
             await fs.promises.rename(tmp, file);
         } catch (err) {
             await fs.promises.rm(tmp, { force: true }).catch(() => {});
-            throw this._error('request_failed', `Could not write the update request: ${err.message}`);
+            throw codedError('request_failed', `Could not write the update request: ${err.message}`);
         }
     }
 
@@ -353,7 +347,7 @@ export class ServerUpdate {
                 if (err.code !== 'PERMISSION_DENIED') throw err;
                 // sudo said no after the probe said yes: ask again next time.
                 this._Permitted_ = null;
-                throw this._error('not_permitted', _UNAVAILABLE.not_permitted);
+                throw codedError('not_permitted', _UNAVAILABLE.not_permitted);
             }
         }
 
@@ -392,7 +386,7 @@ export class ServerUpdate {
             protocols_missing: Array.isArray(Res_.protocols_missing) ? Res_.protocols_missing : [],
             failure_log:       Res_.failure_log === true,
         };
-        this._record(ok, Meta_);
+        this._Recent_ = this._History.add(this._History.ended(ok, Meta_, true), this._Recent_);
         this._removeRequest(Run_.id);
         log(this.App, ok ? 'INFO' : 'WARN', 'ServerUpdate', ok
             ? `Update finished (${Meta_.code}): ${Meta_.message}`
@@ -421,63 +415,5 @@ export class ServerUpdate {
         if (!this._Run_) return null;
         const Res_ = await this.App.Host?.readServerUpdateStatus();
         return Res_?.id === this._Run_.id ? Res_ : null;
-    }
-
-    // ========================================================================
-    // RECORD — event_log is the only memory of past runs
-    // ========================================================================
-
-    _record(ok, Meta_) {
-        // The cache the card reads, updated now: EventLog.record defers the row.
-        const Row = ServerUpdate._row({
-            timestamp: new Date().toISOString(),
-            new_value: ok ? 'ok' : 'failed',
-            metadata:  JSON.stringify(Meta_),
-        });
-        this._Recent_ = [Row, ...this._Recent_].slice(0, _HISTORY_LIMIT);
-
-        this.App.EventLog?.record({
-            event_type:   LOG_EVENT.SERVER_UPDATE,
-            source:       'system',
-            target_cid:   null,
-            new_value:    ok ? 'ok' : 'failed',
-            initiated_by: ORIGIN.UI,
-            metadata:     Meta_,
-        });
-    }
-
-    async _history() {
-        const Rows_ = await this.App.Database.all(
-            `SELECT timestamp, new_value, metadata FROM event_log
-              WHERE event_type = ? AND new_value IN ('ok', 'failed')
-              ORDER BY timestamp DESC LIMIT ?`,
-            [LOG_EVENT.SERVER_UPDATE, _HISTORY_LIMIT]);
-        return Rows_.map(ServerUpdate._row);
-    }
-
-    // The newest row, when it is a 'started' one: the run this server's own
-    // restart was part of, not yet recorded as ended.
-    async _unfinished() {
-        const Row = await this.App.Database.get(
-            `SELECT new_value, metadata FROM event_log
-              WHERE event_type = ? ORDER BY timestamp DESC LIMIT 1`,
-            [LOG_EVENT.SERVER_UPDATE]);
-        if (Row?.new_value !== 'started') return null;
-        const Meta_ = ServerUpdate._meta(Row.metadata);
-        return Meta_.id && Meta_.requested_at ? Meta_ : null;
-    }
-
-    static _meta(text) {
-        try { return JSON.parse(text ?? '{}') ?? {}; } catch { return {}; }
-    }
-
-    static _row(Row) {
-        return { at: Row.timestamp, ok: Row.new_value === 'ok', ...ServerUpdate._meta(Row.metadata) };
-    }
-
-    _error(code, message) {
-        const err = new Error(message);
-        err.code  = code;
-        return err;
     }
 }

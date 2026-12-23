@@ -89,7 +89,7 @@ import os                  from 'os';
 import path                from 'path';
 import fs, { promises as fsp } from 'fs';
 import { log, personName } from '../../../shared/Utils.js';
-import { LOG_EVENT, ORIGIN, BACKUP_TIME_SPEC_DEFAULT,
+import { LOG_EVENT, BACKUP_TIME_SPEC_DEFAULT,
          formatDurationWords } from '../../../shared/Shared.js';
 import { isMissedEdge }    from '../../../shared/Day.js';
 import { parseSpec }       from '../../../shared/TimeSpec.js';
@@ -97,6 +97,7 @@ import { SLUG }            from '../../../shared/Brand.js';
 import { CONFIG_PATH }     from '../Config.js';
 import { setupCommand }    from './_setupCommand.js';
 import { followUnitRun }   from './Systemd.js';
+import { RunHistory, codedError, whenSettled } from './RunHistory.js';
 
 /**
  * A moment as a sentence the server writes says it: "3:00 AM on Thursday,
@@ -111,7 +112,6 @@ function _spokenTime(date) {
 }
 
 // How many past runs the Backup card lists, and health() reads.
-const _HISTORY_LIMIT = 10;
 
 // The Timer countdown key for the next scheduled run.
 const _TIMER_KEY = 'backup.schedule';
@@ -156,6 +156,7 @@ export class Backup {
         this._setting_up  = false;
         this._setup_error = null;
 
+        this._History  = new RunHistory(app, LOG_EVENT.BACKUP);
         // Newest first, as _history() returns them. Kept current by _record so
         // health() never has to read the database.
         this._Recent_  = [];
@@ -466,7 +467,7 @@ export class Backup {
 
     /** Resolves when no backup is running. */
     whenIdle() {
-        return this._running ? this._running.then(() => {}, () => {}) : Promise.resolve();
+        return whenSettled(this._running);
     }
 
     /**
@@ -515,11 +516,11 @@ export class Backup {
      * copied or erased: that waits for a disk to be chosen.
      */
     async setUp(actor) {
-        if (this._setting_up) throw this._error('busy', 'Backups are already being set up.');
+        if (this._setting_up) throw codedError('busy', 'Backups are already being set up.');
         this._requireStartable();
         const Host = this.App.Host;
-        if (!Host.backupSupported())      throw this._error('not_pi', 'Bootable backups need a Raspberry Pi.');
-        if (!Host.backupSetupAvailable()) throw this._error('unavailable', 'This server cannot set up backups from the app. Run the command shown on the card instead.');
+        if (!Host.backupSupported())      throw codedError('not_pi', 'Bootable backups need a Raspberry Pi.');
+        if (!Host.backupSetupAvailable()) throw codedError('unavailable', 'This server cannot set up backups from the app. Run the command shown on the card instead.');
 
         this._setting_up  = true;
         this._setup_error = null;
@@ -542,7 +543,7 @@ export class Backup {
     async listDisks() {
         this._requireIdle();
         const Report_ = await this.App.Host.backup('probe', this.target ? [this.target.ptuuid] : []);
-        if (!Report_.ok) throw this._error(Report_.code, Report_.message);
+        if (!Report_.ok) throw codedError(Report_.code, Report_.message);
         this._setup_error = null;   // the tool answered, so it is set up now
         return { host: Report_.host, disks: Report_.disks };
     }
@@ -557,7 +558,7 @@ export class Backup {
     async adopt({ dev, serial, size, label }, actor) {
         this._requireStartable();
         const Report_ = await this.App.Host.backup('mark', [dev, serial || '-', String(size)]);
-        if (!Report_.ok) throw this._error(Report_.code, Report_.message);
+        if (!Report_.ok) throw codedError(Report_.code, Report_.message);
 
         await this.App.Config.write({ backup: { target: {
             ptuuid:           Report_.adopted,
@@ -577,8 +578,8 @@ export class Backup {
     /** Copy to the adopted disk now. */
     runNow(actor) {
         this._requireStartable();
-        if (!this.target) throw this._error('no_target', 'No backup disk has been chosen.');
-        if (this.restored) throw this._error('restored', 'This system is running from the backup disk. Make it the main system, then choose a new backup disk.');
+        if (!this.target) throw codedError('no_target', 'No backup disk has been chosen.');
+        if (this.restored) throw codedError('restored', 'This system is running from the backup disk. Make it the main system, then choose a new backup disk.');
         return this._start(actor);
     }
 
@@ -726,7 +727,7 @@ export class Backup {
                 }
             }
             if (resume_error) {
-                throw this._error('resume_failed', `A protocol could not be restarted after the copy: ${resume_error.message}`);
+                throw codedError('resume_failed', `A protocol could not be restarted after the copy: ${resume_error.message}`);
             }
             if (!Report_.ok) return this._failed(Report_);
         } finally {
@@ -763,9 +764,6 @@ export class Backup {
     }
 
     _record(Outcome_, actor) {
-        // ONE metadata object for the row and for the cache: the cache used to
-        // carry a smaller copy, so a failure's message was missing from the card
-        // until the next restart read the row back.
         const Meta_ = {
             kind:        Outcome_.kind,
             stage:       Outcome_.ok ? null : Outcome_.stage,
@@ -776,36 +774,14 @@ export class Backup {
             checks:      Outcome_.checks ?? [],
             target:      this.target?.label ?? null,
         };
-
-        // The cache health() reads, updated now: the row itself is written
-        // later (EventLog.record defers), and the next health check must not
-        // see the run as not having happened.
-        const Row = Backup._row({
-            timestamp:    new Date().toISOString(),
-            new_value:    Outcome_.ok ? 'ok' : 'failed',
-            initiated_by: actor ? ORIGIN.UI : ORIGIN.TIMER,
-            metadata:     JSON.stringify(Meta_),
-        });
-        this._Recent_ = [Row, ...this._Recent_].slice(0, _HISTORY_LIMIT);
-        if (Row.ok) this._last_good_at = Row.at;
-
-        this.App.EventLog?.record({
-            event_type:   LOG_EVENT.BACKUP,
-            source:       'system',
-            target_cid:   null,
-            new_value:    Outcome_.ok ? 'ok' : 'failed',
-            initiated_by: actor ? ORIGIN.UI : ORIGIN.TIMER,
-            metadata:     Meta_,
-        });
+        const Run = this._History.ended(!!Outcome_.ok, Meta_, !!actor);
+        this._Recent_ = this._History.add(Run, this._Recent_);
+        if (Run.ok) this._last_good_at = Run.at;
     }
 
     // The recent runs made to the disk in use now: those since it was chosen.
     async _history() {
-        const Rows_ = await this.App.Database.all(
-            `SELECT timestamp, new_value, initiated_by, metadata FROM event_log
-              WHERE event_type = ? ORDER BY timestamp DESC LIMIT ?`,
-            [LOG_EVENT.BACKUP, _HISTORY_LIMIT]);
-        return Rows_.map(Backup._row).filter(Row => this._toThisDisk(Row));
+        return (await this._History.recent()).filter(Row => this._toThisDisk(Row));
     }
 
     _toThisDisk(Row) {
@@ -818,18 +794,8 @@ export class Backup {
     async _lastGood(History_) {
         const Recent_ = History_.find(Row => Row.ok);
         if (Recent_) return Recent_;
-        const Row = await this.App.Database.get(
-            `SELECT timestamp, new_value, initiated_by, metadata FROM event_log
-              WHERE event_type = ? AND new_value = 'ok' ORDER BY timestamp DESC LIMIT 1`,
-            [LOG_EVENT.BACKUP]);
-        const Good_ = Row ? Backup._row(Row) : null;
+        const Good_ = await this._History.lastGood();
         return Good_ && this._toThisDisk(Good_) ? Good_ : null;
-    }
-
-    static _row(Row) {
-        let Meta_ = {};
-        try { Meta_ = JSON.parse(Row.metadata ?? '{}') ?? {}; } catch { /* unreadable: show the verdict alone */ }
-        return { at: Row.timestamp, ok: Row.new_value === 'ok', by_hand: Row.initiated_by === ORIGIN.UI, ...Meta_ };
     }
 
     // ========================================================================
@@ -837,26 +803,20 @@ export class Backup {
     // ========================================================================
 
     _requireIdle() {
-        if (this._running) throw this._error('busy', 'A backup is already running.');
+        if (this._running) throw codedError('busy', 'A backup is already running.');
     }
 
     _requireStartable() {
         this._requireIdle();
         this.App.ServerUpdate?.refuseWhileBusy();
         if (this.App.OsUpdates?.busy) {
-            throw this._error('os_updating', 'The system is installing updates. Try again when they finish.');
+            throw codedError('os_updating', 'The system is installing updates. Try again when they finish.');
         }
         if (this.App.BorderRouterInstall?.running) {
-            throw this._error('border_router_installing', 'The border router is being installed. Try again when it finishes.');
+            throw codedError('border_router_installing', 'The border router is being installed. Try again when it finishes.');
         }
         if (!this.App.Database?.can_snapshot) {
-            throw this._error('unsupported', 'This database cannot be included in a bootable backup.');
+            throw codedError('unsupported', 'This database cannot be included in a bootable backup.');
         }
-    }
-
-    _error(code, message) {
-        const err = new Error(message);
-        err.code  = code;
-        return err;
     }
 }

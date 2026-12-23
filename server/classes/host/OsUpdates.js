@@ -58,13 +58,12 @@
 
 import os                  from 'os';
 import { log, personName } from '../../../shared/Utils.js';
-import { LOG_EVENT, ORIGIN, UPKEEP_TIME_SPEC_DEFAULT, featureOn } from '../../../shared/Shared.js';
+import { LOG_EVENT, UPKEEP_TIME_SPEC_DEFAULT, featureOn } from '../../../shared/Shared.js';
 import { parseSpec }       from '../../../shared/TimeSpec.js';
 import { followUnitRun }   from './Systemd.js';
+import { RunHistory, codedError, whenSettled } from './RunHistory.js';
 
 // How many past runs the card lists, and health() reads.
-const _HISTORY_LIMIT = 10;
-
 
 // Between recording a run that needs a restart and restarting: long enough for
 // the row to be written and a failure's notice to go out.
@@ -89,18 +88,19 @@ export class OsUpdates {
         // set: the process is about to stop, and nothing may start meanwhile.
         this._restarting = false;
 
-        // Finished runs, newest first, as _history() returns them.
+        this._History = new RunHistory(app, LOG_EVENT.OS_UPDATE);
+        // Finished runs, newest first.
         this._Recent_ = [];
     }
 
     /** Read past runs, and pick up a run a restart interrupted. Once, at boot. */
     async start() {
         try {
-            this._Recent_ = await this._history();
-            const Open_ = await this._unfinished();
+            this._Recent_ = await this._History.recent();
+            const Open_ = await this._History.unfinished();
             if (Open_) {
                 log(this.App, 'INFO', 'OsUpdates', 'An update run was in progress when the server stopped — following it');
-                this._follow(Open_.trigger, Open_.requested_at, { resumed: true });
+                this._follow(Open_.trigger ?? TRIGGER.SCHEDULE, Open_.requested_at, { resumed: true });
             }
         } catch (err) {
             log(this.App, 'ERROR', 'OsUpdates', 'Could not read past update runs', err);
@@ -142,7 +142,7 @@ export class OsUpdates {
 
     /** Resolves when no run is in progress (busy may still be true: restarting). */
     whenIdle() {
-        return this._running ? this._running.then(() => {}, () => {}) : Promise.resolve();
+        return whenSettled(this._running);
     }
 
     /** The next scheduled backup, which the updates follow, or null when none is scheduled. */
@@ -162,13 +162,13 @@ export class OsUpdates {
 
     /** Install updates now. */
     runNow(actor) {
-        if (!this.enabled)   throw this._error('disabled', 'Operating system updates are switched off in System Settings → Features.');
-        if (!this.available) throw this._error('unavailable', 'This system cannot install its updates from here.');
-        if (this.busy)       throw this._error('busy', 'Updates are already being installed.');
+        if (!this.enabled)   throw codedError('disabled', 'Operating system updates are switched off in System Settings → Features.');
+        if (!this.available) throw codedError('unavailable', 'This system cannot install its updates from here.');
+        if (this.busy)       throw codedError('busy', 'Updates are already being installed.');
         this.App.ServerUpdate?.refuseWhileBusy();
-        if (this.App.Backup?.running) throw this._error('backup_running', 'A backup is running. Try again when it finishes.');
+        if (this.App.Backup?.running) throw codedError('backup_running', 'A backup is running. Try again when it finishes.');
         if (this.App.BorderRouterInstall?.running) {
-            throw this._error('border_router_installing', 'The border router is being installed. Try again when it finishes.');
+            throw codedError('border_router_installing', 'The border router is being installed. Try again when it finishes.');
         }
         this._begin(TRIGGER.HAND, actor);
         return { started: true };
@@ -244,14 +244,7 @@ export class OsUpdates {
             return;
         }
         const requested_at = new Date().toISOString();
-        this.App.EventLog?.record({
-            event_type:   LOG_EVENT.OS_UPDATE,
-            source:       'system',
-            target_cid:   null,
-            new_value:    'started',
-            initiated_by: actor ? ORIGIN.UI : ORIGIN.TIMER,
-            metadata:     { trigger, requested_at },
-        });
+        this._History.started({ trigger, requested_at }, !!actor);
         log(this.App, 'INFO', 'OsUpdates',
             `Update run requested (${actor?.email || actor?.user_id || trigger})`);
         this._follow(trigger, requested_at, { actor });
@@ -327,7 +320,7 @@ export class OsUpdates {
         const reboot = Meta_.reboot_required
             && Date.now() - os.uptime() * 1000 < Date.parse(Meta_.finished_at);
 
-        this._record(Res_.ok, Meta_, by_hand);
+        this._Recent_ = this._History.add(this._History.ended(!!Res_.ok, Meta_, by_hand), this._Recent_);
         log(this.App, Res_.ok ? 'INFO' : 'WARN', 'OsUpdates', Res_.ok
             ? `Updates installed: ${Meta_.packages.length} package(s)${reboot ? ', restart needed' : ''}`
             : `Update run failed (${Meta_.code}): ${Meta_.message}`);
@@ -357,67 +350,5 @@ export class OsUpdates {
             log(this.App, 'ERROR', 'OsUpdates', 'Could not restart the machine after updates', err);
             this._Recent_[0] = { ...this._Recent_[0], reboot_error: err.message };
         }
-    }
-
-    // ========================================================================
-    // RECORD — event_log is the only memory of past runs
-    // ========================================================================
-
-    _record(ok, Meta_, by_hand) {
-        const initiated_by = by_hand ? ORIGIN.UI : ORIGIN.TIMER;
-        // The cache health() and the card read, updated now: EventLog.record
-        // defers the row itself.
-        const Row = OsUpdates._row({
-            timestamp: new Date().toISOString(),
-            new_value: ok ? 'ok' : 'failed',
-            initiated_by,
-            metadata:  JSON.stringify(Meta_),
-        });
-        this._Recent_ = [Row, ...this._Recent_].slice(0, _HISTORY_LIMIT);
-
-        this.App.EventLog?.record({
-            event_type:   LOG_EVENT.OS_UPDATE,
-            source:       'system',
-            target_cid:   null,
-            new_value:    ok ? 'ok' : 'failed',
-            initiated_by,
-            metadata:     Meta_,
-        });
-    }
-
-    async _history() {
-        const Rows_ = await this.App.Database.all(
-            `SELECT timestamp, new_value, initiated_by, metadata FROM event_log
-              WHERE event_type = ? AND new_value IN ('ok', 'failed')
-              ORDER BY timestamp DESC LIMIT ?`,
-            [LOG_EVENT.OS_UPDATE, _HISTORY_LIMIT]);
-        return Rows_.map(OsUpdates._row);
-    }
-
-    // The newest row, when it is a 'started' one: a run asked for and never
-    // recorded as ended, because the server stopped in the middle of it.
-    async _unfinished() {
-        const Row = await this.App.Database.get(
-            `SELECT new_value, metadata FROM event_log
-              WHERE event_type = ? ORDER BY timestamp DESC LIMIT 1`,
-            [LOG_EVENT.OS_UPDATE]);
-        if (Row?.new_value !== 'started') return null;
-        const Meta_ = OsUpdates._meta(Row.metadata);
-        return Meta_.requested_at ? { trigger: Meta_.trigger ?? TRIGGER.SCHEDULE, requested_at: Meta_.requested_at } : null;
-    }
-
-    static _meta(text) {
-        try { return JSON.parse(text ?? '{}') ?? {}; } catch { return {}; }
-    }
-
-    static _row(Row) {
-        return { at: Row.timestamp, ok: Row.new_value === 'ok', by_hand: Row.initiated_by === ORIGIN.UI,
-                 ...OsUpdates._meta(Row.metadata) };
-    }
-
-    _error(code, message) {
-        const err = new Error(message);
-        err.code  = code;
-        return err;
     }
 }

@@ -56,11 +56,10 @@
 // ============================================================================
 
 import { log, personName }    from '../../../shared/Utils.js';
-import { LOG_EVENT, ORIGIN }  from '../../../shared/Shared.js';
+import { LOG_EVENT }          from '../../../shared/Shared.js';
 import { isNewerVersion }     from '../../../shared/Version.js';
 import { followUnitRun }      from './Systemd.js';
-
-
+import { RunHistory, codedError, whenSettled } from './RunHistory.js';
 
 export class BorderRouterInstall {
     constructor(app) {
@@ -70,15 +69,16 @@ export class BorderRouterInstall {
         // a restart.
         this._running = null;
         this._Run_    = null;   // { requested_at, by, mode, automatic, from_version, to_version }
-        // The last run that ended, as _last() reads it.
+        this._History = new RunHistory(app, LOG_EVENT.BORDER_ROUTER_INSTALL, 1);
+        // The last run that ended.
         this._Last = null;
     }
 
     /** Read the last run, and pick up a run a restart interrupted. Once, at boot. */
     async start() {
         try {
-            this._Last = await this._last();
-            const Open_ = await this._unfinished();
+            this._Last = BorderRouterInstall._withMode((await this._History.recent())[0] ?? null);
+            const Open_ = BorderRouterInstall._withMode(await this._History.unfinished());
             if (Open_) {
                 log(this.App, 'INFO', 'BorderRouterInstall', `A border router ${Open_.mode} was in progress when the server stopped — following it`);
                 this._follow(Open_, { resumed: true });
@@ -109,7 +109,7 @@ export class BorderRouterInstall {
 
     /** Resolves when no run is in progress. */
     whenIdle() {
-        return this._running ? this._running.then(() => {}, () => {}) : Promise.resolve();
+        return whenSettled(this._running);
     }
 
     /**
@@ -143,19 +143,19 @@ export class BorderRouterInstall {
     async begin(actor, { mode = 'install' } = {}) {
         const updating = mode === 'update';
         if (!(updating ? this.updateAvailable : this.available)) {
-            throw this._error('unavailable', updating
+            throw codedError('unavailable', updating
                 ? 'This server cannot update its border router from the app. Run the command shown on the card instead.'
                 : 'This server cannot install a border router from the app. Run the command shown on the card instead.');
         }
-        if (this.running)             throw this._error('busy', 'The border router is already being installed.');
-        if (this.App.Backup?.running) throw this._error('backup_running', 'A backup is running. Try again when it finishes.');
-        if (this.App.OsUpdates?.busy) throw this._error('os_updating', 'The system is installing updates. Try again when they finish.');
+        if (this.running)             throw codedError('busy', 'The border router is already being installed.');
+        if (this.App.Backup?.running) throw codedError('backup_running', 'A backup is running. Try again when it finishes.');
+        if (this.App.OsUpdates?.busy) throw codedError('os_updating', 'The system is installing updates. Try again when they finish.');
         this.App.ServerUpdate?.refuseWhileBusy();
 
         const Offer_ = updating ? await this.updateOffer() : null;
-        if (updating && !Offer_) throw this._error('no_update', 'There is no border router to update to on this server.');
+        if (updating && !Offer_) throw codedError('no_update', 'There is no border router to update to on this server.');
         // The await above let another press in.
-        if (this.running) throw this._error('busy', 'The border router is already being installed.');
+        if (this.running) throw codedError('busy', 'The border router is already being installed.');
 
         const Run_ = {
             requested_at: new Date().toISOString(),
@@ -165,14 +165,7 @@ export class BorderRouterInstall {
             from_version: Offer_?.from ?? null,
             to_version:   Offer_?.to ?? null,
         };
-        this.App.EventLog?.record({
-            event_type:   LOG_EVENT.BORDER_ROUTER_INSTALL,
-            source:       'system',
-            target_cid:   null,
-            new_value:    'started',
-            initiated_by: actor ? ORIGIN.UI : ORIGIN.TIMER,
-            metadata:     Run_,
-        });
+        this._History.started(Run_, !!actor);
         log(this.App, 'INFO', 'BorderRouterInstall', actor
             ? `Border router ${mode} requested by ${actor.email || actor.user_id || 'unknown'}`
             : `Border router update to ${Run_.to_version} after the server update`);
@@ -299,18 +292,10 @@ export class BorderRouterInstall {
             stage:        Res_.stage ?? null,
             message:      Res_.message ?? null,
         };
-        this._Last = { ok, ...Meta_ };
+        this._Last = this._History.ended(ok, Meta_, !Run_.automatic);
         log(this.App, ok ? 'INFO' : 'WARN', 'BorderRouterInstall', ok
             ? `Border router ${Run_.mode} done: ${Meta_.message ?? ''}`
             : `Border router ${Run_.mode} failed at ${Meta_.stage ?? 'the start'}: ${Meta_.message ?? ''}`);
-        this.App.EventLog?.record({
-            event_type:   LOG_EVENT.BORDER_ROUTER_INSTALL,
-            source:       'system',
-            target_cid:   null,
-            new_value:    ok ? 'ok' : 'failed',
-            initiated_by: Run_.automatic ? ORIGIN.TIMER : ORIGIN.UI,
-            metadata:     Meta_,
-        });
 
         if (!ok && Run_.automatic) {
             this.App.Notification?.fireSystem('border_router.update_failed', {
@@ -320,45 +305,9 @@ export class BorderRouterInstall {
         }
     }
 
-    async _last() {
-        const Row = await this.App.Database.get(
-            `SELECT new_value, metadata FROM event_log
-              WHERE event_type = ? AND new_value IN ('ok', 'failed')
-              ORDER BY timestamp DESC LIMIT 1`,
-            [LOG_EVENT.BORDER_ROUTER_INSTALL]);
-        if (!Row) return null;
-        const Meta_ = BorderRouterInstall._meta(Row.metadata);
-        return { ok: Row.new_value === 'ok', ...Meta_, mode: Meta_.mode === 'update' ? 'update' : 'install' };
-    }
-
-    // The newest row, when it is a 'started' one: a run asked for and never
-    // recorded as ended, because the server stopped in the middle of it. A row
-    // from before updates existed is an install.
-    async _unfinished() {
-        const Row = await this.App.Database.get(
-            `SELECT new_value, metadata FROM event_log
-              WHERE event_type = ? ORDER BY timestamp DESC LIMIT 1`,
-            [LOG_EVENT.BORDER_ROUTER_INSTALL]);
-        if (Row?.new_value !== 'started') return null;
-        const Meta_ = BorderRouterInstall._meta(Row.metadata);
-        if (!Meta_.requested_at) return null;
-        return {
-            requested_at: Meta_.requested_at,
-            by:           Meta_.by ?? null,
-            mode:         Meta_.mode === 'update' ? 'update' : 'install',
-            automatic:    Meta_.automatic === true,
-            from_version: Meta_.from_version ?? null,
-            to_version:   Meta_.to_version ?? null,
-        };
-    }
-
-    static _meta(text) {
-        try { return JSON.parse(text ?? '{}') ?? {}; } catch { return {}; }
-    }
-
-    _error(code, message) {
-        const err = new Error(message);
-        err.code  = code;
-        return err;
+    // A run as recorded, with its kind filled in: a row from before updates
+    // existed is an install.
+    static _withMode(Meta_) {
+        return Meta_ && { ...Meta_, mode: Meta_.mode === 'update' ? 'update' : 'install' };
     }
 }
