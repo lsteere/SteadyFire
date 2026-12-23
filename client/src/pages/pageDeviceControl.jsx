@@ -18,7 +18,7 @@ import { useState, useEffect, useRef }      from 'react';
 import { COMMANDS, formatPascalCase }       from '../../../shared/Shared.js';
 import { parseId }                          from '../../../shared/cid.js';
 import { useUser }                          from '../context/UserContext.js';
-import { useSubscribeClusterState }         from '../context/ClusterStateContext.js';
+import { useSubscribeClusterState }         from '../context/EventChannels.js';
 import { parseAttributeValue, formatAttributeValue, toDisplayTemp } from '../utils/display.js';
 import { serviceLabel } from '../utils/labels.js';
 import Header                              from '../parts/header.jsx';

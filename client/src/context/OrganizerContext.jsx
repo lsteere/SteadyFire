@@ -28,7 +28,7 @@ import { createContext, useContext, useState, useEffect, useRef, useMemo } from 
 import { COMMANDS } from '../../../shared/Shared.js';
 import { useUser } from './UserContext.js';
 import { useFeature } from '../hooks/useFeature.js';
-import { useSubscribeOrganizerEvents } from './OrganizerEventsContext.js';
+import { useSubscribeOrganizerEvents } from './EventChannels.js';
 import {
     loadEntries, saveEntries, syncEntries, visibleEntries, visibleDates, highPriorityItems,
     makeEntry, makeItem, now, archiveEntry, unarchiveEntry, hydrateEntries,

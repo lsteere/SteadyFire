@@ -14,7 +14,7 @@ import { formatDate, formatValue, formatAttributeValue } from '../utils/display.
 import { applyClusterStateToNodes } from '../utils/clusterState.js';
 import { STATUS_LABELS } from '../utils/helpers.js';
 import { useUser } from '../context/UserContext.js';
-import { useSubscribeClusterState } from '../context/ClusterStateContext.js';
+import { useSubscribeClusterState } from '../context/EventChannels.js';
 import Header from '../parts/header.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import CollapseCard from '../parts/cardCollapse.jsx';

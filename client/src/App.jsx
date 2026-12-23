@@ -25,11 +25,10 @@ import { LOST_AS, labelled } from './utils/remapLabels.js';
 import { parseId, ENTITY }  from '../../shared/cid.js';
 import { NavContext }  from './context/NavContext.js';
 import { UserContext } from './context/UserContext.js';
-import { TimerEventsContext } from './context/TimerEventsContext.js';
-import { ClusterStateContext } from './context/ClusterStateContext.js';
-import { OrganizerEventsContext } from './context/OrganizerEventsContext.js';
+import {
+    ClusterStateContext, TimerEventsContext, OrganizerEventsContext, NotificationEventsContext, useEmitter,
+} from './context/EventChannels.js';
 import { OrganizerProvider, useOrganizer } from './context/OrganizerContext.jsx';
-import { NotificationEventsContext } from './context/NotificationEventsContext.js';
 import { LabelProvider } from './context/LabelContext.jsx';
 import { SeverityProvider } from './context/SeverityContext.jsx';
 import { useT } from './context/I18nContext.jsx';
@@ -469,36 +468,11 @@ export default function App() {
     // and pollute browser history).
     const restoredOnceRef = useRef(false);
 
-    // Pub/sub channel for CLUSTER_STATE_CHANGE. Every page that holds its own
-    // copy of a device registers via useSubscribeClusterState(); we fan each
-    // change to the whole Set. ⚠ Not one ref per page — every nav pane stays
-    // mounted, so a single slot is stolen by whichever of them re-rendered last
-    // (see ClusterStateContext.js).
-    const clusterStateListenersRef = useRef(new Set());
-    const subscribeClusterState = useCallback(fn => {
-        clusterStateListenersRef.current.add(fn);
-        return () => clusterStateListenersRef.current.delete(fn);
-    }, []);
-    // Pub/sub channel for TIMER_UPDATED / TIMER_FIRED / TIMER_CANCELLED. Any
-    // component that needs to react to timer activity registers via
-    // useSubscribeTimerEvents(); we fan every timer event to the whole Set.
-    const timerListenersRef = useRef(new Set());
-    const subscribeTimerEvents = useCallback(fn => {
-        timerListenersRef.current.add(fn);
-        return () => timerListenersRef.current.delete(fn);
-    }, []);
-    // Pub/sub channel for ORGANIZER_CHANGED (a card changed server-side).
-    const notesListenersRef = useRef(new Set());
-    const subscribeOrganizerEvents = useCallback(fn => {
-        notesListenersRef.current.add(fn);
-        return () => notesListenersRef.current.delete(fn);
-    }, []);
-    // Pub/sub channel for NOTIFICATION_POSTED / NOTIFICATION_ACKED (inbox card).
-    const notificationListenersRef = useRef(new Set());
-    const subscribeNotificationEvents = useCallback(fn => {
-        notificationListenersRef.current.add(fn);
-        return () => notificationListenersRef.current.delete(fn);
-    }, []);
+    // Events fanned to every page and card that follows them (EventChannels.js).
+    const ClusterState       = useEmitter();
+    const TimerEvents        = useEmitter();
+    const OrganizerEvents    = useEmitter();
+    const NotificationEvents = useEmitter();
 
     // ---- Authoritative single-device refresh -------------------------------
 
@@ -859,21 +833,15 @@ export default function App() {
                 event === EVENTS.SCHEDULE_DO_ARMED) {
                 refetchWatches();
             }
-            timerListenersRef.current.forEach(fn => {
-                try { fn(); } catch { /* listener errors must not abort fan-out */ }
-            });
+            TimerEvents.emit();
         } else if (event === EVENTS.ORGANIZER_CHANGED) {
             // A card changed server-side (e.g. the AI created one). Fan to
             // OrganizerContext so it re-syncs live.
-            notesListenersRef.current.forEach(fn => {
-                try { fn(data); } catch { /* listener errors must not abort fan-out */ }
-            });
+            OrganizerEvents.emit(data);
         } else if (event === EVENTS.NOTIFICATION_POSTED || event === EVENTS.NOTIFICATION_ACKED) {
             // A new in-app notification or an ack (possibly from another device)
             // — refresh the home inbox card.
-            notificationListenersRef.current.forEach(fn => {
-                try { fn(); } catch { /* listener errors must not abort fan-out */ }
-            });
+            NotificationEvents.emit();
         } else if (event === EVENTS.SITE_SETTINGS_CHANGED) {
             // An admin saved one of them; the payload is the whole object.
             setSite(data ?? null);
@@ -918,9 +886,7 @@ export default function App() {
             if (parsed.depth >= 6) {
                 const stamped = { ...data, last_changed: new Date().toISOString() };
                 setDevices(prev => applyClusterStateToDevices(prev, stamped, parsed));
-                clusterStateListenersRef.current.forEach(fn => {
-                    try { fn(stamped, parsed); } catch { /* listener errors must not abort fan-out */ }
-                });
+                ClusterState.emit(stamped, parsed);
             }
         }
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -2257,12 +2223,12 @@ export default function App() {
     return (
         <UserContext.Provider value={userValue}>
         <NavContext.Provider value={navValue}>
-        <TimerEventsContext.Provider value={subscribeTimerEvents}>
-        <ClusterStateContext.Provider value={subscribeClusterState}>
-        <OrganizerEventsContext.Provider value={subscribeOrganizerEvents}>
+        <TimerEventsContext.Provider value={TimerEvents.subscribe}>
+        <ClusterStateContext.Provider value={ClusterState.subscribe}>
+        <OrganizerEventsContext.Provider value={OrganizerEvents.subscribe}>
         <OrganizerProvider send={send} connected={connected}>
         <OrganizerNavScope>
-        <NotificationEventsContext.Provider value={subscribeNotificationEvents}>
+        <NotificationEventsContext.Provider value={NotificationEvents.subscribe}>
         <LabelProvider devices={devices} locations={locations} removed={removed}>
         <SeverityProvider>
         <ConnectionContext.Provider value={Connection_}>
