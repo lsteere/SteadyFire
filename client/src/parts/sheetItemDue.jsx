@@ -21,6 +21,7 @@ import { useT } from '../context/I18nContext.jsx';
 import { parseYmd, isClock, defaultNoticeDays } from '../../../shared/DateRules.js';
 import Sheet from './sheet.jsx';
 import NoticePicker from './pickerNotice.jsx';
+import SnoozedRow from './rowSnoozed.jsx';
 import { CancelIcon, SaveIcon } from '../utils/Icons.jsx';
 
 function _draftOf(item, today, defaultNotice) {
@@ -37,11 +38,13 @@ function _draftOf(item, today, defaultNotice) {
  * @param {object}   [props.item]         the item whose due date this is
  * @param {number}   props.defaultNotice  a new due date's notice (config, as a reminder's)
  * @param {string}   props.today          'YYYY-MM-DD', house clock
+ * @param {string}   [props.snoozedUntil] when it is back on Coming Up, while snoozed
+ * @param {Function} [props.onShowNow]    end the snooze now
  * @param {Function} props.onSave({ due_date, due_time, notice_days })
  * @param {Function} props.onRemove       clear the due date
  * @param {Function} props.onClose
  */
-export default function ItemDueSheet({ open, item, defaultNotice, today, onSave, onRemove, onClose }) {
+export default function ItemDueSheet({ open, item, defaultNotice, today, snoozedUntil, onShowNow, onSave, onRemove, onClose }) {
     const { t } = useT();
     const [D_, setD]        = useState(() => _draftOf(item, today, defaultNotice));
     const [start, setStart] = useState(null);
@@ -99,6 +102,7 @@ export default function ItemDueSheet({ open, item, defaultNotice, today, onSave,
 
                 <NoticePicker label={t('dates.notice')} value={D_.notice_days}
                               onChange={n => set({ notice_days: n })} />
+                <SnoozedRow until={snoozedUntil} today={today} onShowNow={onShowNow} />
 
                 {item?.due_date && (
                     <button type="button" className="btn" onClick={() => { onRemove(); onClose(); }}>

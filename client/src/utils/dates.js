@@ -25,6 +25,7 @@ import {
     entryOccurrence, houseOccurrence, entryOccurrencesBetween, houseOccurrencesBetween,
     isComingUp, daysBetween, addDays, addMinutesToClock, weekdayOf, NOTICE_DAYS, houseNoticeDays,
 } from '../../../shared/DateRules.js';
+import { CATEGORY_KIND } from '../../../shared/Categories.js';
 import { formatClock, formatClockShort, formatWallDate } from './display.js';
 
 /**
@@ -32,7 +33,7 @@ import { formatClock, formatClockShort, formatWallDate } from './display.js';
  *
  * @param {object}   args
  * @param {object[]} args.dates    visible date entries (OrganizerContext.dates)
- * @param {{notices:object[], house:object[]}} args.dateNotices
+ * @param {{notices:object[], house:object[], snoozes:object[], categories:object[]}} args.dateNotices
  * @param {object[]} [args.todos]  visible to-do lists, whose items with a due
  *                   date are rows of kind 'todo'
  * @param {string}   args.user_id
@@ -41,9 +42,11 @@ import { formatClock, formatClockShort, formatWallDate } from './display.js';
  *                   not chosen one (settings.house_notice_days)
  * @returns {object[]} rows: { key, kind: 'own'|'shared'|'house'|'todo', subject_cid,
  *          name, entry?, rule?, item?, list?, done?, occ, observed?, notice, hidden,
- *          start_time, end_time }
+ *          start_time, end_time, snooze: { until_at, starts_at }|null,
+ *          category: { category_cid, name, color, kind }|null }
  */
 export function dateRows({ dates, dateNotices, user_id, today, houseNotice, todos }) {
+    const snoozes = new Map((dateNotices?.snoozes ?? []).map(S_ => [S_.subject_cid, S_]));
     const mine = new Map((dateNotices?.notices ?? []).map(N_ => [N_.subject_cid, N_]));
     const house = new Set((dateNotices?.house ?? []).map(H_ => H_.special_date_cid));
     const rows = [];
@@ -109,6 +112,17 @@ export function dateRows({ dates, dateNotices, user_id, today, houseNotice, todo
                 end_time:    null,
             });
         }
+    }
+    // What colours it on the Calendar: a reminder's own category, or the one its
+    // kind always wears (user, 2026-12-22). A category deleted since is none.
+    const categories = dateNotices?.categories ?? [];
+    const byCid  = new Map(categories.map(C_ => [C_.category_cid, C_]));
+    const byKind = new Map(categories.filter(C_ => C_.kind).map(C_ => [C_.kind, C_]));
+    for (const R_ of rows) {
+        R_.snooze   = snoozes.get(R_.subject_cid) ?? null;
+        R_.category = (R_.kind === 'todo'  ? byKind.get(CATEGORY_KIND.TODO)
+                    :  R_.kind === 'house' ? byKind.get(R_.rule.set_code ? CATEGORY_KIND.HOLIDAY : CATEGORY_KIND.SPECIAL)
+                    :  byCid.get(R_.entry.category_cid)) ?? null;
     }
     return rows;
 }
@@ -212,11 +226,13 @@ export function byOccurrence(a, b) {
 }
 
 /**
- * The rows on Coming Up today (D5, D21), soonest first. A hidden one never is;
- * a due to-do is from its notice day until it is DONE, however overdue.
+ * The rows on Coming Up at `now` ('YYYY-MM-DD HH:MM'; D5, D21), soonest first.
+ * A hidden one never is, nor a snoozed one until its time; a due to-do is from
+ * its notice day until it is DONE, however overdue.
  */
-export function comingUpRows(rows, today) {
-    return rows.filter(R_ => !R_.hidden && (R_.kind === 'todo'
+export function comingUpRows(rows, now) {
+    const today = now.slice(0, 10);
+    return rows.filter(R_ => !R_.hidden && !snoozedUntil(R_, now) && (R_.kind === 'todo'
         ? !R_.done && today >= addDays(R_.occ.start, -Number(R_.notice || 0))
         : isComingUp(R_.occ, R_.notice, today))).sort(byOccurrence);
 }
@@ -304,6 +320,74 @@ export function reminderPhase(R_, now) {
     return null;
 }
 
+// ── Snooze ──────────────────────────────────────────────────────────────────
+// Putting a line on Coming Up away until later (user, 2026-12-22): one
+// person's, on this card only — the date, its notice and the Calendar are as
+// they were. A snooze is of one time at one start (migration 5048), so moving
+// the reminder brings it back.
+const SNOOZE_HOURS   = [1, 3];
+const SNOOZE_DAYS    = [3, 7];
+const SNOOZE_EVENING = '18:00';
+const SNOOZE_MORNING = '08:00';
+
+/** The start a row is snoozed at: its day, and its time when it has one. */
+export function snoozeStart(R_) {
+    const start = _startDay(R_);
+    return start && R_.start_time != null ? _at(start, R_.start_time) : start;
+}
+
+/** When a snoozed row comes back, or null when it is not snoozed at `now`. */
+export function snoozedUntil(R_, now) {
+    const S_ = R_?.snooze;
+    return S_ && S_.until_at > now && S_.starts_at === snoozeStart(R_) ? S_.until_at : null;
+}
+
+// The latest moment a row may come back: a snooze must never carry it past the
+// thing it is for. Before a timed reminder starts that is its start; once under
+// way, or all day, its end. An overdue to-do is waiting on you, not on a time,
+// so nothing is too late (null).
+function _snoozeLimit(R_, now) {
+    const E_ = _edges(R_);
+    if (R_.kind === 'todo' && now >= _overdueAt(E_)) return null;
+    if (E_.startAt && now < E_.startAt)              return E_.startAt;
+    return E_.endAt ?? E_.endedAt;
+}
+
+/**
+ * The times a row can be snoozed until, as a pick list's rows (`value` a
+ * moment). Only those before the reminder is due — so none at all for one that
+ * starts within the hour.
+ */
+export function snoozeOptions(R_, now, t, settings) {
+    if (!_edges(R_)) return [];
+    const [today, time] = now.split(' ');
+    const limit    = _snoozeLimit(R_, now);
+    const clock    = at => formatClock(at.slice(11), settings);
+    const options  = SNOOZE_HOURS.map(h => {
+        const at = _shift(today, time, h * 60);
+        return { value: at, label: lengthText(h * 60, t), detail: clock(at) };
+    });
+    if (time < SNOOZE_EVENING) {
+        const at = _at(today, SNOOZE_EVENING);
+        options.push({ value: at, label: t('dates.snooze_evening'), detail: clock(at) });
+    }
+    const morning = _at(addDays(today, 1), SNOOZE_MORNING);
+    options.push({ value: morning, label: t('dates.snooze_morning'), detail: clock(morning) });
+    for (const n of SNOOZE_DAYS) {
+        const at = _at(addDays(today, n), SNOOZE_MORNING);
+        options.push({ value: at, label: n === 7 ? t('dates.snooze_week') : t('dates.snooze_days', { n }),
+                       detail: momentText(at, today, settings) });
+    }
+    return options.filter(O_ => limit == null || O_.value < limit);
+}
+
+/** A moment in words: "Fri, Dec 25 · 8:00 AM", or the time alone when it is today. */
+export function momentText(at, today, settings) {
+    const [day, time] = at.split(' ');
+    const clock = formatClock(time, settings);
+    return day === today ? clock : `${formatWallDate(day, today)} · ${clock}`;
+}
+
 // ── Overlaps ────────────────────────────────────────────────────────────────
 // Two reminders overlap when both are TIMED and their times cross (user,
 // 2026-11-16). An all-day reminder — a birthday, a holiday — is about the day,
@@ -378,8 +462,8 @@ export function overlapNotes(pairs, listed) {
 }
 
 /**
- * The next moment after `now` at which any of `rows` changes tint or words,
- * or null. A page wakes for it rather than ticking every minute.
+ * The next moment after `now` at which any of `rows` changes tint or words, or
+ * comes back from a snooze; or null. A page wakes for it rather than ticking every minute.
  */
 export function nextReminderEdge(rows, now) {
     let next = null;
@@ -390,7 +474,7 @@ export function nextReminderEdge(rows, now) {
         // the next change is the next minute.
         const counting = E_.startAt && now >= E_.dueAt && now < E_.startAt;
         const nextMin  = counting ? _shift(now.slice(0, 10), now.slice(11), 1) : null;
-        for (const at of [E_.soonAt, E_.dueAt, E_.startAt, E_.endAt, E_.endedAt, nextMin]) {
+        for (const at of [E_.soonAt, E_.dueAt, E_.startAt, E_.endAt, E_.endedAt, nextMin, snoozedUntil(R_, now)]) {
             if (at && at > now && (next == null || at < next)) next = at;
         }
     }
@@ -585,6 +669,23 @@ export function lengthText(minutes, t) {
     if (h) parts.push(h === 1 ? t('dates.len_hour') : t('dates.len_hours', { n: h }));
     if (m || !h) parts.push(m === 1 ? t('dates.len_minute') : t('dates.len_minutes', { n: m }));
     return parts.join(' ');
+}
+
+// ── Categories ──────────────────────────────────────────────────────────────
+
+/** A category's name: its own, or — one that is always there — its kind's. */
+export function categoryName(C_, t) {
+    return C_.kind ? t(`dates.cat_kind_${C_.kind}`) : C_.name;
+}
+
+/** Categories by name, as every list of them reads. */
+export function sortCategories(categories, t) {
+    return [...categories].sort((a, b) => categoryName(a, t).localeCompare(categoryName(b, t)));
+}
+
+/** The categories among `rows`, each once, by name: the key to a month's bars. */
+export function categoriesOf(rows, t) {
+    return sortCategories([...new Set(rows.map(R_ => R_.category).filter(Boolean))], t);
 }
 
 // ── Show on Coming Up ───────────────────────────────────────────────────────

@@ -44,18 +44,18 @@ export const ORGANIZER_COLLAPSED_KEY = 'auto_organizer_collapsed';
 export const ORGANIZER_FILTERS_KEY   = 'auto_organizer_filters';
 const _DATE_NOTICES_KEY              = 'auto_organizer_date_notices';
 
-// A person's date notices and every house date (organizer.getDateNotices),
+// A person's date notices and snoozes, the categories, and every house date (organizer.getDateNotices),
 // kept on the phone so Coming Up still shows them offline. Stamped with whose
 // they are, so the next person to sign in on this phone never sees them.
 export function loadDateNotices(user_id) {
     try {
         const V_ = JSON.parse(loadString(_DATE_NOTICES_KEY, 'null'));
-        if (V_ && V_.user_id === user_id) return { notices: V_.notices ?? [], house: V_.house ?? [] };
+        if (V_ && V_.user_id === user_id) return { notices: V_.notices ?? [], house: V_.house ?? [], snoozes: V_.snoozes ?? [], categories: V_.categories ?? [] };
     } catch { /* fall through */ }
-    return { notices: [], house: [] };
+    return { notices: [], house: [], snoozes: [], categories: [] };
 }
 export function saveDateNotices(user_id, V_) {
-    saveString(_DATE_NOTICES_KEY, JSON.stringify({ user_id, notices: V_.notices, house: V_.house }));
+    saveString(_DATE_NOTICES_KEY, JSON.stringify({ user_id, ...V_ }));
 }
 
 // ── IndexedDB-backed store (hydrate-once cache) ───────────────────────────────
@@ -280,6 +280,7 @@ export function makeEntry(type, owner_user_id, sort) {
             start_date: null, start_time: null, end_date: null, end_time: null,
             notice_days: null, repeats_yearly: 0,
             special_date_cid: null,             // set: a note on that holiday or special date, that year
+            category_cid: null,                 // what colours it on the Calendar
         } : {}),
         body:          '',
         items:         [],

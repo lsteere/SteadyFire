@@ -11,7 +11,8 @@
 // cannot disagree about a choice or a default.
 //
 //   wrap      the whole name, on as many lines as it needs
-//   truncate  one line, ending in "…"
+//   truncate  one line, cut short: ending in "…" on a tile, at the bar's edge on
+//             the calendar, whose bars have no room for the dots (2026-12-22)
 //   hide      no name — tiles only, where the icon says which one it is. A
 //             calendar bar has no icon, so the calendar never offers it
 //             (user, 2026-12-17).
@@ -28,7 +29,7 @@ export const NAME_FIT_SETTINGS = Object.freeze([
     { key: 'routine_names',  label: 'settings.routine_names',
       choices: [NAME_FIT.WRAP, NAME_FIT.TRUNCATE, NAME_FIT.HIDE], fallback: NAME_FIT.WRAP },
     // Truncate by default: the closest to how the Month view always drew a
-    // name, cut at the bar's end — now with the "…" that says it was cut.
+    // name, cut at the bar's end.
     { key: 'calendar_names', label: 'settings.calendar_names',
       choices: [NAME_FIT.WRAP, NAME_FIT.TRUNCATE],                fallback: NAME_FIT.TRUNCATE },
 ]);

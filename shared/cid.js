@@ -30,6 +30,7 @@
 export const ENTITY = Object.freeze({
     ACTION:       'Action',    // a link row: what a watch / mode / source runs
     CALC:         'Calc',      // a calculated reading (calc_reading)
+    CATEGORY:     'Cat',       // an organizer category, which colours the Calendar
     CURVE:        'Curve',
     DEVICE:       'Device',
     ENTRY:        'Entry',     // an organizer entry: a text note, to-do list or date

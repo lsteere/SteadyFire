@@ -14,7 +14,10 @@
 // holidays and special dates), each with one toolbar line under the tabs:
 // "Archived ›" on the left (pageOrganizerArchived.jsx, for that tab's kind),
 // the tab's own controls on the right — the filter, or the three views.
-// ＋ adds the tab's own kind; there is no "which kind?" chooser.
+// ＋ adds the tab's own kind; there is no "which kind?" chooser. The tag after
+// the title opens the categories (parts/sheetCategories.jsx), on every tab; it
+// has the Quick Note button's place, which ＋ makes unneeded here (user,
+// 2026-12-22).
 //
 // ★ The Organizer switch (features.organizer, user 2026-11-23) covers notes and
 //   reminders alike. Off, nothing can be ADDED; what this person already has
@@ -41,12 +44,13 @@ import { useUser }   from '../context/UserContext.js';
 import NoteCard      from '../cards/cardNote.jsx';
 import SheetNoteShare from '../parts/sheetNoteShare.jsx';
 import HighPriorityCard, { HP_COLLAPSE_KEY } from '../cards/cardHighPriority.jsx';
-import { AddIcon, TodoListIcon, NotesIcon, CalendarGridIcon } from '../utils/Icons.jsx';
+import { AddIcon, TodoListIcon, NotesIcon, CalendarGridIcon, CategoryIcon } from '../utils/Icons.jsx';
 import ArchivedButton    from '../parts/buttonArchived.jsx';
 import RemindersSection  from '../parts/sectionReminders.jsx';
 import DateSheet         from '../parts/sheetDate.jsx';
 import ItemDueSheet      from '../parts/sheetItemDue.jsx';
-import { dateRows, nextReminderEdge, noticeOptions, rowNoticeValue, houseNotes, rowDetails,
+import CategoriesSheet   from '../parts/sheetCategories.jsx';
+import { dateRows, nextReminderEdge, snoozedUntil, noticeOptions, rowNoticeValue, houseNotes, rowDetails,
          NOTICE_HIDDEN } from '../utils/dates.js';
 import { houseNow }      from '../utils/display.js';
 import { useWakeAt }     from '../hooks/useWakeAt.js';
@@ -94,6 +98,7 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
     const filterFlashing = useFilterFlash(open, tabFilters.length > 0);
 
     const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+    const [categoriesOpen,  setCategoriesOpen]  = useState(false);
     // The card whose sharing is being chosen (SheetNoteShare), or null.
     const [shareCardId,    setShareCardId]    = useState(null);
     // The to-do item awaiting a move: { entry_id, item }. Opens the target picker.
@@ -128,7 +133,7 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
         : null;
     const sheetEntry = houseSheet ? notesHere.mine : (dateSheet?.entry ?? null);
 
-    // A row's Details as the Month view draws them: whose they are only when
+    // A row's Details as the Calendar tab draws them: whose they are only when
     // they are someone else's on a holiday (a shared reminder's are its own).
     const detailsOf = R_ => rowDetails(R_, organizer.dates, user_id).map(E_ => ({
         key:  E_.entry_id,
@@ -136,6 +141,22 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
         who:  R_.kind === 'house' && E_.owner_user_id !== user_id
             ? (userName(users, E_.owner_user_id) || t('dates.someone')) : null,
     }));
+
+    // The row an open sheet is about, when it is snoozed on Coming Up — with the
+    // way to bring it back, since nothing on Home shows it. A holiday's sheet is
+    // about the day it was opened at, and only that year's can be snoozed.
+    function snoozeOf(subject_cid, R_ = null) {
+        const live = dateList.find(r => r.subject_cid === subject_cid);
+        const row  = live && R_ ? { ...R_, snooze: live.snooze } : live;
+        return {
+            snoozedUntil: snoozedUntil(row, now),
+            onShowNow:    async () => {
+                if (!connected) { showToast?.(t('dates.notice_offline')); return; }
+                try { await organizer.setSnooze(row, null); }
+                catch (err) { showToast?.(tError(err)); }
+            },
+        };
+    }
 
     // The date whose Coming Up choice is being made, or null — opened from the
     // "Show on Coming Up" line every row in List view carries (user, 2026-11-24).
@@ -288,6 +309,12 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
             onAdd={!canAdd ? undefined
                  : type ? () => addEntry(type)
                  : () => setDateSheet({ entry: null })}
+            titleAction={
+                <button type="button" className="btn btn-icon" title={t('dates.categories')}
+                        aria-label={t('dates.categories')} onClick={() => setCategoriesOpen(true)}>
+                    <CategoryIcon />
+                </button>
+            }
             actions={
                 // Notes are plain text in the database and its backups — say
                 // so where people write them, and where to keep secrets instead.
@@ -390,6 +417,8 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
             </main>
             </>)}
 
+            <CategoriesSheet open={categoriesOpen} showToast={showToast} onClose={() => setCategoriesOpen(false)} />
+
             {/* Add or change one date */}
             <DateSheet
                 open={dateSheet != null}
@@ -403,6 +432,7 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
                     : undefined}
                 defaultNotice={settings?.default_notice_days}
                 today={today}
+                {...snoozeOf(houseSheet?.subject_cid ?? sheetEntry?.entry_id, houseSheet)}
                 onCreate={fields => organizer.addEntry('date', fields)}
                 onChange={fields => patchEntry(sheetEntry.entry_id, fields)}
                 onDelete={() => organizer.deleteEntry(sheetEntry.entry_id)}
@@ -423,6 +453,7 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
                 item={dueItem}
                 defaultNotice={settings?.default_notice_days}
                 today={today}
+                {...snoozeOf(dueItem?.item_id)}
                 onSave={fields => patchItem(dueFor.entry_id, dueFor.item_id, fields)}
                 onRemove={() => patchItem(dueFor.entry_id, dueFor.item_id, { due_date: null, due_time: null, notice_days: null })}
                 onClose={() => setDueFor(null)}

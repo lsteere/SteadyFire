@@ -193,6 +193,12 @@ export function isClock(hhmm) {
     return _HHMM.test(hhmm ?? '');
 }
 
+/** Is this one moment on the server clock, 'YYYY-MM-DD HH:MM'? */
+export function isMoment(at) {
+    const [day, time, ...rest] = String(at ?? '').split(' ');
+    return !!parseYmd(day) && isClock(time) && rest.length === 0;
+}
+
 // ── An organizer date ───────────────────────────────────────────────────────
 
 // The notices a person may pick (D17), and the longest span (D20).

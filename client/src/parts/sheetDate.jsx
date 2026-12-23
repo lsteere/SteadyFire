@@ -33,6 +33,8 @@ import {
 } from '../../../shared/DateRules.js';
 import { lengthText, whenParts, rowNoticeValue } from '../utils/dates.js';
 import NoticePicker from './pickerNotice.jsx';
+import SnoozedRow from './rowSnoozed.jsx';
+import CategoryPicker from './pickerCategory.jsx';
 import { formatWallDate } from '../utils/display.js';
 import { useUser } from '../context/UserContext.js';
 import { shareValuesOf, toggleShareValue, sharedWithOf, shareText, userName } from '../utils/organizer.js';
@@ -68,6 +70,7 @@ function _draftOf(entry, day, defaultNotice) {
         repeats_yearly: entry?.repeats_yearly ? 1 : 0,
         body:           entry?.body ?? '',
         shared_with:    entry?.shared_with ?? null,
+        category_cid:   entry?.category_cid ?? null,
     };
 }
 
@@ -79,6 +82,7 @@ function _fields(D_) {
             start_date: D_.start_date, start_time: null, end_time: null,
             end_date: D_.last_day && D_.last_day !== D_.start_date ? D_.last_day : null,
             notice_days: Number(D_.notice_days), repeats_yearly: D_.repeats_yearly,
+            category_cid: D_.category_cid,
         };
     }
     const end_time = D_.end_time || null;
@@ -87,6 +91,7 @@ function _fields(D_) {
         start_date: D_.start_date, start_time: D_.start_time || null, end_time,
         end_date: endDateForTime(D_.start_date, D_.start_time, end_time),
         notice_days: Number(D_.notice_days), repeats_yearly: D_.repeats_yearly,
+        category_cid: D_.category_cid,
     };
 }
 
@@ -121,11 +126,13 @@ function _houseFields(D_, house) {
  *                                          note on it, if any; `myNotice` unused)
  * @param {object[]} [props.others]         notes on that day shared with you
  * @param {Function} [props.onDelete]       remove your note (Details emptied)
+ * @param {string}   [props.snoozedUntil]   when it is back on Coming Up, while snoozed
+ * @param {Function} [props.onShowNow]      end the snooze now
  * @param {Function} props.onClose
  */
 export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotice, today, startDate,
                                     onCreate, onChange, onMyNotice, shareOptions, users, onClose,
-                                    house, others, onDelete }) {
+                                    house, others, onDelete, snoozedUntil, onShowNow }) {
     const { t } = useT();
     const { settings } = useUser();
     // Your Show on Coming Up as the sheet opens: a recipient's own notice, or a
@@ -295,6 +302,8 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
                 <NoticePicker label={ownNotice ? t('dates.my_notice') : t('dates.notice')}
                               value={noticeShown} canHide={!!house}
                               onChange={n => { if (ownNotice) setMine(n); else set({ notice_days: n }); }} />
+                {!house && <CategoryPicker value={D_.category_cid} onChange={v => set({ category_cid: v })} />}
+                <SnoozedRow until={snoozedUntil} today={today} onShowNow={onShowNow} />
 
                 {!house && (
                 <label className="row pointer">

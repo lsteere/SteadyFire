@@ -202,6 +202,10 @@ const _FILE_MAP = {
     List:                'list',
     // A to-do item's due date (user, 2026-12-09).
     CalendarCheck:       'calendar-check',
+    // The Calendar's categories.
+    Tag:                 'tag',
+    // Snooze a line on Coming Up (user, 2026-12-22).
+    AlarmClock:          'alarm-clock',
     Curve:               'spline',
     Wand:                'wand',
     Handshake:           'handshake',
@@ -450,6 +454,13 @@ export const EveryDayIcon         = (props) => <Glyph d={_d('List')} {...props} 
 // A to-do item's due date: a day on the calendar with a check, never the
 // Month view's grid of days.
 export const DueIcon              = (props) => <Glyph d={_d('CalendarCheck')} {...props} />;
+
+// The Calendar's categories: a word tied to a thing, in a colour.
+export const CategoryIcon         = (props) => <Glyph d={_d('Tag')} {...props} />;
+
+// Snooze: put a line on Coming Up away until later. An alarm clock, not the
+// timer's stopwatch, which counts down to something a device does.
+export const SnoozeIcon           = (props) => <Glyph d={_d('AlarmClock')} {...props} />;
 export const ModeIcon             = (props) => <Glyph d={_d('shieldCheck')} {...props} />;
 
 // FavoriteButton — single source of truth for the favorite toggle button.

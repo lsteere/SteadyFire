@@ -38,9 +38,13 @@
 // date line says. An ended reminder says nothing, here or on Coming Up: the
 // fade says it (user, 2026-11-24).
 //
+// What it is counted under on the Calendar — "Holiday", "To-do", or its own
+// category — ends the time frame, with the dot of the colour its bar wears
+// (user, 2026-12-22). The word is what says it; the dot ties it to the bar.
+//
 // `details` ([{ key, body, who }]) are drawn under the name, written out in
-// full — only where the caller asks: the Month view's day list (user,
-// 2026-12-09). Everywhere else Details are read in the sheet. `who` names
+// full — where the caller gives them: every view of the Calendar tab (user,
+// 2026-12-22). On Coming Up they are read in the sheet. `who` names
 // someone else's Details on a holiday ("Details from Larry"). The Details are
 // italic, a dash in front of their first line (user, same day).
 //
@@ -48,6 +52,10 @@
 // reminder's, said in words ("All day · To-do", "3:00 PM · To-do"), with the
 // item's own check circle in front (`onToggleDone`), so it can be checked off
 // from the Calendar or Coming Up. Not done past its time, it says "Overdue".
+//
+// `onSnooze` draws the alarm clock at the row's right edge, which puts the line
+// away until later — Coming Up's alone (user, 2026-12-22): a button rather than
+// a slide, because sliding a reminder right already means archive.
 //
 // A reminder whose time crosses another's says so with the warning glyph AND
 // the other's name. Which of the two carries it, and on which day, is the
@@ -58,11 +66,12 @@
 
 import { useT }      from '../context/I18nContext.jsx';
 import { useUser }   from '../context/UserContext.js';
-import { ShareIcon, IssueIcon, CircleIcon, CircleCheckIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
-import { whenParts, awayText, reminderPhase, rowNoticeText } from '../utils/dates.js';
+import { CategoryDot } from './markCategory.jsx';
+import { ShareIcon, IssueIcon, CircleIcon, CircleCheckIcon, SnoozeIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { whenParts, awayText, reminderPhase, rowNoticeText, categoryName } from '../utils/dates.js';
 import { formatWallDate } from '../utils/display.js';
 
-export default function DateRow({ row, now, day, overlaps, details, onNotice, onToggleDone, onClick }) {
+export default function DateRow({ row, now, day, overlaps, details, onNotice, onToggleDone, onSnooze, onClick }) {
     const { t } = useT();
     const { settings } = useUser();
     const today = now.slice(0, 10);
@@ -74,8 +83,8 @@ export default function DateRow({ row, now, day, overlaps, details, onNotice, on
     const W_    = whenParts(row, today, settings, t, day);
     const kindWord = row.kind === 'house' ? t(row.rule?.set_code ? 'dates.kind_holiday' : 'dates.kind_special')
                    : row.kind === 'todo'  ? t('dates.kind_todo')
+                   : row.category ? categoryName(row.category, t)
                    : null;
-    const frame = kindWord ? `${W_.frame} · ${kindWord}` : W_.frame;
     return (
         <div className="list-row" data-phase={phase ?? undefined} data-static={!onClick || undefined}
              onClick={onClick}>
@@ -97,7 +106,10 @@ export default function DateRow({ row, now, day, overlaps, details, onNotice, on
                     {row.kind === 'shared' && <ShareIcon title={t('dates.shared_with_you')} />}
                     <span className="flex-1 min-w-0">{row.name || t('dates.untitled')}</span>
                     <span className="col gap-xs shrink-0 text-right dim font-sm">
-                        <span>{frame}</span>
+                        <span>
+                            {W_.frame}
+                            {kindWord && <> · {row.category && <CategoryDot color={row.category.color} />} {kindWord}</>}
+                        </span>
                         {row.observed && <span>{t('dates.observed', { when: formatWallDate(row.observed, today) })}</span>}
                     </span>
                 </span>
@@ -124,6 +136,13 @@ export default function DateRow({ row, now, day, overlaps, details, onNotice, on
                 )}
                 {overlaps?.length > 0 && <OverlapNote others={overlaps} />}
             </span>
+            {onSnooze && (
+                <button type="button" className="btn btn-icon btn-icon--small shrink-0"
+                        title={t('dates.snooze')} aria-label={t('dates.snooze')}
+                        onClick={e => { e.stopPropagation(); onSnooze(); }}>
+                    <SnoozeIcon />
+                </button>
+            )}
         </div>
     );
 }

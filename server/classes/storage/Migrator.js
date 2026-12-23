@@ -70,6 +70,7 @@ const ENTITY_ID_COLUMNS = [
     ['kit',            'kit_cid',           ENTITY.KIT],
     ['location',       'location_id',       ENTITY.LOCATION],
     ['mode',           'mode_cid',          ENTITY.MODE],
+    ['organizer_category', 'category_cid', ENTITY.CATEGORY],
     ['organizer_entry', 'entry_id',        ENTITY.ENTRY],
     ['organizer_item', 'item_id',          ENTITY.ITEM],
     ['routine',        'routine_cid',       ENTITY.ROUTINE],

@@ -179,7 +179,7 @@ export default function NoteEditPage({ open, entry_id, focus = false, onClose, s
     );
 
     return (
-        <Page open={open} title={title} titleIcon={<NotesIcon size={ICON_SIZE_SM} />} onClose={onClose} actions={actions} menu={false} quickNote={false}>
+        <Page open={open} title={title} titleIcon={<NotesIcon size={ICON_SIZE_SM} />} onClose={onClose} actions={actions} menu={false} titleAction={null}>
             <main className="card-grid">
                 <div className="editor-content">
                     <AutoTextarea

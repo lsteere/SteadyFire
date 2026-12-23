@@ -416,6 +416,9 @@ export const COMMANDS = {
     ORGANIZER_ADD_ITEMS:    'organizer.addItems',    // AI-callable: append items to a to-do list
     ORGANIZER_GET_DATE_NOTICES: 'organizer.getDateNotices', // a person's notices + every house date's rule
     ORGANIZER_SET_DATE_NOTICE:  'organizer.setDateNotice',  // set, clear, or hide one notice
+    ORGANIZER_SET_SNOOZE:       'organizer.setSnooze',      // put one date off Coming Up until later, or back
+    ORGANIZER_SAVE_CATEGORY:    'organizer.saveCategory',   // add one, or change its name or colour
+    ORGANIZER_DELETE_CATEGORY:  'organizer.deleteCategory',
 
     // MCP / AI interface
     MCP_GET_TOOLS:          'mcp.getTools',

@@ -34,6 +34,7 @@ import {
     makeEntry, makeItem, now, archiveEntry, unarchiveEntry, hydrateEntries,
     ORGANIZER_COLLAPSED_KEY, loadDateNotices, saveDateNotices,
 } from '../utils/organizer.js';
+import { snoozeStart } from '../utils/dates.js';
 import { loadCollapsed, saveCollapsed } from '../utils/localPrefs.js';
 
 const OrganizerContext = createContext(null);
@@ -74,7 +75,8 @@ export function OrganizerProvider({ send, connected, children }) {
         if (!connected || !user_id) return;
         try {
             const r = await send(COMMANDS.ORGANIZER_GET_DATE_NOTICES, {});
-            const V_ = { notices: r?.notices ?? [], house: r?.house ?? [] };
+            const V_ = { notices: r?.notices ?? [], house: r?.house ?? [], snoozes: r?.snoozes ?? [],
+                         categories: r?.categories ?? [] };
             saveDateNotices(user_id, V_);
             setDateNotices(V_);
         } catch { /* keep the cached copy */ }
@@ -87,6 +89,27 @@ export function OrganizerProvider({ send, connected, children }) {
     async function setDateNotice(subject_cid, choice) {
         await send(COMMANDS.ORGANIZER_SET_DATE_NOTICE, { subject_cid, ...choice });
         await refreshDateNotices();
+    }
+
+    // Put a Coming Up line away until `until_at` ('YYYY-MM-DD HH:MM'), or bring
+    // it back (null). Kept on the server, so every device of this person's
+    // agrees; needs a connection, and throws so the caller can say so. The sync
+    // first: a reminder made a moment ago is not on the server yet, and one
+    // that is not there cannot be snoozed.
+    async function setSnooze(R_, until_at) {
+        if (until_at) await sync();
+        await send(COMMANDS.ORGANIZER_SET_SNOOZE, {
+            subject_cid: R_.subject_cid, until_at, starts_at: snoozeStart(R_),
+        });
+        await refreshDateNotices();
+    }
+
+    // Add a category, or change one's name or colour. The server's one list, so
+    // this needs a connection and throws. Answers with its cid.
+    async function saveCategory(fields) {
+        const { category_cid } = await send(COMMANDS.ORGANIZER_SAVE_CATEGORY, fields);
+        await refreshDateNotices();
+        return category_cid;
     }
 
     // A sync sends every pending change, so it supersedes one already scheduled.
@@ -128,6 +151,9 @@ export function OrganizerProvider({ send, connected, children }) {
     // Live re-sync when the server reports an entry changed.
     useSubscribeOrganizerEvents((data) => {
         if (data?.owner_user_id && user_id && data.owner_user_id !== user_id) return;
+        // This person's own notices and snoozes, chosen on another device, or
+        // the server's categories, changed by anyone.
+        if (data?.choices) { refreshDateNotices(); return; }
         sync();
     });
 
@@ -306,7 +332,8 @@ export function OrganizerProvider({ send, connected, children }) {
 
     const value = {
         entries, hydrated, visible, highPriority, user_id, create, shown, users,
-        dates, todos, dateNotices: notices, setDateNotice, refreshDateNotices,
+        dates, todos, dateNotices: notices, setDateNotice, setSnooze, refreshDateNotices,
+        send, categories: dateNotices.categories, saveCategory,
         sync,
         patchEntry, patchItems, patchItem, toggleItemField,
         addEntry, addItem, reorderEntries, reorderItems, moveItem,

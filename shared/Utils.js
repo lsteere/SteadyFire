@@ -467,6 +467,7 @@ const _ENTITY_SOURCES = {
  */
 export const NAMELESS_ENTITIES = Object.freeze({
     [ENTITY.ACTION]:    'a link row, named by the routine it points at',
+    [ENTITY.CATEGORY]:  'an organizer category, shown only by the Organizer, which has its name',
     [ENTITY.ENTRY]:     'an organizer entry, reached through its own UI, which already has the title',
     [ENTITY.EVENT]:     'an event-log row — a correlation handle, never prose',
     [ENTITY.INTERLOCK]: 'a rule on a service, named by what it guards and what it reads',

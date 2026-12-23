@@ -6,9 +6,16 @@
 // ============================================================================
 // The Organizer's Reminders tab (design/Dates_Design.md §5, §12–§16). Its
 // toolbar line has "Archived ›" on the left and the three views on the right;
-// under it, a card for every month from the earlier of your first
-// reminder and this month, through the later of your last reminder and eleven
-// months from now — a year ahead always, further when a reminder is. Each card
+// under it, a card for every month from this one through the later of your last
+// reminder and eleven months from now — a year ahead always, further when a
+// reminder is.
+// ★ PAST MONTHS ARE HIDDEN UNTIL ASKED FOR (user, 2026-12-22): "Earlier months"
+//   above this month's card opens those back to your oldest reminder not
+//   archived, under the line, and closes them again. While they are open the
+//   line is PINNED below the page header, wherever you scroll (user,
+//   2026-12-22). Never remembered: they are hidden each time the tab opens. The
+//   line is there only when there are any, and counts the to-dos in them still
+//   overdue. Each card
 // lists its days as date lines with that day's reminders under them; a reminder
 // of several days is under each of them (rowDate.jsx says "Day 2 of 3").
 // The date line says the date and how far off it is; the rows under it never
@@ -19,8 +26,9 @@
 // passed one faded (user, 2026-12-09): it never leaves its month for next
 // year's. Only a one-time reminder can keep an earlier month on the page.
 // ★ A reminder NEVER moves off its month card (user, 2026-11-16): how near it
-//   is borders its row instead (rowDate.jsx). There is no Now or Past card, so
-//   a month that is over stays above this one until its reminders are archived.
+//   is borders its row instead (rowDate.jsx). There is no Now or Past card: a
+//   month that is over is among the earlier months until its reminders are
+//   archived.
 // ★ THREE VIEWS (VIEWS), chosen once for every card on a toolbar under
 //   the tab line and remembered on this device (user, 2026-11-17): only the
 //   days with reminders, every day as a list, or the month as a calendar. The
@@ -28,17 +36,21 @@
 //   is FILLED, as the nav bar marks its page — never a colour change alone.
 //   The tab is "Calendar" and its grid view "Month" (user, 2026-12-09); in
 //   code the grid view keeps its key, 'calendar'.
-// ★ The Month view is a grid from Sunday, as wide as the page. Every reminder is
+// ★ The Month view is a grid from Sunday, its cards edge to edge. Every reminder is
 //   a bar — start time, end time where there is room, then the name — one
 //   unbroken bar across the days it spans, and a week grows to fit its bars
-//   (utils/dates.js calendarWeeks). The name wraps or ends in "…" by the
+//   (utils/dates.js calendarWeeks). The name wraps or is cut off by the
 //   person's choice, My Settings › Calendar Names (utils/nameFit.js; user,
 //   2026-12-17); never hidden, since a bar has no icon to say what it is. Tapping a day shows that day
-//   under the grid, the way the lists draw it — with each row's Details
-//   written out under it, the one view that shows them (user, 2026-12-09).
+//   under the grid, the way the lists draw it. In all three views each row's
+//   Details are written out under it (user, 2026-12-22).
 //   A bar whose reminder or holiday has Details starts with a small dot, in
 //   the bar's own colour like today's dot under its number: where it sits,
 //   not its colour, tells the two apart.
+//   A bar is FILLED with its category's colour — a reminder's own, or the one
+//   holidays, special dates and to-dos each wear — and how near it is outlines
+//   it, as it borders a list row (user, 2026-12-22). A key under the grid names
+//   the colours that month uses. The tag in the page's header opens them.
 // ★ The ＋ beside a day's date adds a reminder on that day, while the
 //   Organizer switch is on (D15: the switch removes adding). The ＋ is the tap
 //   target, not the whole date line (user, 2026-11-24).
@@ -67,7 +79,7 @@
 // Coming Up picker, which only the List view opens.
 // ============================================================================
 
-import { useState } from 'react';
+import { useState, useRef, useLayoutEffect } from 'react';
 import { useT }     from '../context/I18nContext.jsx';
 import { useUser }  from '../context/UserContext.js';
 import { loadString, saveString } from '../utils/localPrefs.js';
@@ -76,8 +88,9 @@ import SwipeRow     from './rowSwipe.jsx';
 import DateRow      from './rowDate.jsx';
 import DateRowList, { OverlapMark } from './listDateRows.jsx';
 import ArchivedButton from './buttonArchived.jsx';
+import CategoryMark from './markCategory.jsx';
 import { byOccurrence, daysOf, overlapPairs, overlapNotes, cellTimes, reminderPhase, calendarWeeks,
-         dayAwayText, repeats, rowsBetween } from '../utils/dates.js';
+         dayAwayText, repeats, rowsBetween, categoriesOf } from '../utils/dates.js';
 import { addDays, weekdayOf } from '../../../shared/DateRules.js';
 import { formatWallMonth, formatWallDate, formatWallWeekday } from '../utils/display.js';
 import { AddIcon, ArchiveIcon, IssueIcon, ReminderIcon, CalendarGridIcon, EveryDayIcon, CheckIcon,
@@ -130,6 +143,21 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
     }
     // The day picked on each calendar card ({ [month]: day }), for this visit.
     const [picked, setPicked] = useState({});
+    // The months before this one, hidden until asked for (see above). They open
+    // ABOVE this month, so the page is scrolled by as much as this month's card
+    // moved: it stays where it was.
+    const [earlierOpen, setEarlierOpen] = useState(false);
+    const thisMonthRef = useRef(null);
+    const thisMonthTop = useRef(null);
+    function toggleEarlier() {
+        thisMonthTop.current = thisMonthRef.current?.getBoundingClientRect().top ?? null;
+        setEarlierOpen(o => !o);
+    }
+    useLayoutEffect(() => {
+        if (thisMonthTop.current == null || !thisMonthRef.current) return;
+        window.scrollBy({ top: thisMonthRef.current.getBoundingClientRect().top - thisMonthTop.current, behavior: 'instant' });
+        thisMonthTop.current = null;
+    }, [earlierOpen]);
     const today = now.slice(0, 10);
 
     // The toolbar line: the archive on the left, the three views on the right.
@@ -157,11 +185,13 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
     // showing a calendar.
     if (rows.length === 0 && mode === 'reminders') {
         return (
-            <main className="card-grid">
-                {toolbar}
-                <div className="empty-state">
-                    <h2>{t('dates.none')}</h2>
-                    {onAdd && <p>{t('notes.empty_hint_1')}<AddIcon />{t('dates.empty_hint_2')}</p>}
+            <main className={styles.section}>
+                <div className="card-grid">
+                    {toolbar}
+                    <div className="empty-state">
+                        <h2>{t('dates.none')}</h2>
+                        {onAdd && <p>{t('notes.empty_hint_1')}<AddIcon />{t('dates.empty_hint_2')}</p>}
+                    </div>
                 </div>
             </main>
         );
@@ -170,15 +200,16 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
     // A hidden house date is in List view only (see above).
     const shownRows = rows.filter(R_ => !R_.hidden || mode === 'list');
     // The months: this one through MONTHS_AHEAD, widened only by a date that
-    // happens once — an earlier month stays while a reminder in it is not
-    // archived yet. A date that comes round again never widens it (it has a
+    // happens once — there are earlier months while a reminder in one is not
+    // archived yet, drawn only when asked for. A date that comes round again never widens it (it has a
     // time in any window, and a holiday cannot be archived).
     const onceDays   = shownRows.filter(R_ => !repeats(R_)).flatMap(daysOf).sort();
     const thisMonth  = today.slice(0, 7);
     const ahead      = _addMonths(thisMonth, MONTHS_AHEAD);
     const firstOnce  = onceDays.length ? onceDays[0].slice(0, 7) : thisMonth;
     const lastOnce   = onceDays.length ? onceDays[onceDays.length - 1].slice(0, 7) : thisMonth;
-    const first = firstOnce < thisMonth ? firstOnce : thisMonth;
+    const hasEarlier = firstOnce < thisMonth;
+    const first = hasEarlier && earlierOpen ? firstOnce : thisMonth;
     const last  = lastOnce > ahead ? lastOnce : ahead;
     const months = [];
     for (let m = first; m <= last; m = _addMonths(m, 1)) months.push(m);
@@ -199,9 +230,20 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
     // One reminder under one day (DateRowList keys and wraps it). Its Coming Up
     // line is the List view's (see above).
     const inList = mode === 'list';
-    const line = (R_, day, overlaps, withDetails) => {
+    const overdue = rows.filter(R_ => R_.kind === 'todo' && !R_.done && R_.occ.end.slice(0, 7) < thisMonth).length;
+    const earlierLine = hasEarlier && (
+        <div className={styles.earlierBar} data-open={earlierOpen || undefined}>
+            <button type="button" className="drawer-toggle" aria-expanded={earlierOpen} onClick={toggleEarlier}>
+                {earlierOpen ? t('dates.earlier_hide') : <>
+                    {t('dates.earlier')}
+                    {overdue > 0 && ` · ${overdue === 1 ? t('dates.earlier_overdue_one') : t('dates.earlier_overdue', { n: overdue })}`} ›
+                </>}
+            </button>
+        </div>
+    );
+    const line = (R_, day, overlaps) => {
         const row = <DateRow row={R_} now={now} day={day} overlaps={overlaps}
-                             details={withDetails ? detailsOf(R_) : undefined}
+                             details={detailsOf(R_)}
                              onToggleDone={() => onToggleDone(R_)}
                              onNotice={inList ? () => onNotice(R_) : undefined}
                              onClick={() => onOpen(R_)} />;
@@ -215,8 +257,8 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
     };
 
     // A day's date line, dim only once the day is past, with its ＋ beside the
-    // date (see above); its rows with their Details under the Month grid.
-    const dayBlock = (day, withDetails = false) => (
+    // date (see above); its rows with their Details.
+    const dayBlock = day => (
         <div key={day}>
             <div className={`row items-center gap-sm py-xs font-md${day < today ? ' dim' : ''}`}>
                 <span className="row items-center gap-sm flex-1 min-w-0">
@@ -233,7 +275,7 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
             </div>
             {byDay.has(day)
                 ? <DateRowList rows={byDay.get(day)} notes={notes} day={day} className="pl-lg"
-                               renderRow={(R_, overlaps) => line(R_, day, overlaps, withDetails)} />
+                               renderRow={(R_, overlaps) => line(R_, day, overlaps)} />
                 : <div className="pl-lg dim font-sm">{t('dates.day_none')}</div>}
         </div>
     );
@@ -244,6 +286,7 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
         const lead  = weekdayOf(days[0]);
         const sel   = picked[month] ?? (today.startsWith(month) ? today : null);
         const weeks = calendarWeeks(listed, month, pairs);
+        const key   = categoriesOf(weeks.flatMap(W_ => W_.bars.map(B_ => B_.R_)), t);
         // A week is one grid: each day's button fills its column under every
         // line (it is what a tap lands on); the day numbers, the bars and the
         // overlap warnings are laid over it and let taps through.
@@ -284,6 +327,7 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
                             return (
                                 <span key={B_.R_.key} className={styles.dayEntry} aria-hidden="true"
                                       style={{ gridColumn: `${B_.c1 + 1} / ${B_.c2 + 2}`, gridRow: B_.lane + 2 }}
+                                      data-category={B_.R_.category?.color}
                                       data-phase={reminderPhase(B_.R_, now) ?? undefined}
                                       data-details={detailsOf(B_.R_).length > 0 || undefined}
                                       data-cont-start={B_.contStart || undefined}
@@ -308,7 +352,12 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
                     </div>
                 ))}
             </div>
-            {sel && dayBlock(sel, true)}
+            {key.length > 0 && (
+                <div className="row wrap gap-md dim font-sm pb-sm">
+                    {key.map(C_ => <CategoryMark key={C_.category_cid} category={C_} />)}
+                </div>
+            )}
+            {sel && dayBlock(sel)}
         </>);
     };
 
@@ -319,7 +368,8 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
         // Each overlapping pair once, in the month their times cross.
         const count = pairs.filter(P_ => P_.days.some(d => d.startsWith(month))).length;
         return (
-            <div key={month} className={`card${mode === 'calendar' ? ` ${styles.wideCard}` : ''}`}>
+            <div key={month} ref={month === thisMonth ? thisMonthRef : undefined}
+                 className={`card${mode === 'calendar' ? ` ${styles.wideCard}` : ''}`}>
                 <div className="section-header">
                     <div className="drawer-section-title font-lg fw-bold dim">
                         {formatWallMonth(`${month}-01`)}
@@ -333,10 +383,16 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
         );
     };
 
+    // The line is outside the grids: nothing can be pinned inside .card-grid's
+    // columns. The earlier months are a grid of their own, so opening them
+    // never moves this month's card to another column.
+    const earlier = months.filter(m => m < thisMonth);
     return (
-        <main className="card-grid">
-            {toolbar}
-            {months.map(monthCard)}
+        <main className={styles.section} data-view={mode}>
+            <div className="card-grid">{toolbar}</div>
+            {earlierLine}
+            {earlier.length > 0 && <div key="earlier" className="card-grid">{earlier.map(monthCard)}</div>}
+            <div key="months" className="card-grid">{months.filter(m => m >= thisMonth).map(monthCard)}</div>
         </main>
     );
 }

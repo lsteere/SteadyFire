@@ -5,8 +5,9 @@ import { CommandError, requireParams, actingUserId } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 import { buildCid, log } from '../../../../shared/Utils.js';
 import { ENTITY } from '../../../../shared/cid.js';
+import { CATEGORY_COLORS, MAX_CATEGORY_NAME } from '../../../../shared/Categories.js';
 import { canSeeEntry } from '../../../../shared/EntryAccess.js';
-import { dateProblem, ymdOf, parseYmd, isClock, NOTICE_DAYS, DEFAULT_HOUSE_NOTICE_DAYS } from '../../../../shared/DateRules.js';
+import { dateProblem, ymdOf, parseYmd, isClock, isMoment, NOTICE_DAYS, DEFAULT_HOUSE_NOTICE_DAYS } from '../../../../shared/DateRules.js';
 
 // ============================================================================
 // ORGANIZER HANDLERS — local-first organizer entries (text notes, to-do lists);
@@ -49,6 +50,7 @@ export function organizerHandlers(app) {
             repeats_yearly: src.repeats_yearly ? 1 : 0,
             // A note on one year of a holiday or special date (migration 5035).
             special_date_cid: text(src.special_date_cid),
+            category_cid:     text(src.category_cid),
         };
     }
 
@@ -102,6 +104,38 @@ export function organizerHandlers(app) {
         if (!entry || !canSeeEntry(_deserialize(entry), user_id)) {
             throw new CommandError(ERRORS.NOT_FOUND, 'Item not found');
         }
+    }
+
+    // The date a person's own choice (a notice, a snooze) is about, or a refusal:
+    // a special date the server offers, or a reminder this person can see. The
+    // reminder's row comes back; a special date has none.
+    async function _requireDate(subject_cid, user_id) {
+        if (subject_cid.startsWith(`${ENTITY.SPECIAL_DATE}.`)) {
+            if (!app.Calendar.ruleOf(subject_cid)) {
+                throw new CommandError(ERRORS.NOT_FOUND, 'That date is no longer on the calendar');
+            }
+            return null;
+        }
+        if (!subject_cid.startsWith(`${ENTITY.ENTRY}.`)) {
+            throw new CommandError(ERRORS.INVALID_REQUEST, 'Not a date');
+        }
+        const row = await app.Database.get(
+            `SELECT * FROM organizer_entry WHERE entry_id = ? AND type = 'date' AND deleted = 0`, [subject_cid]);
+        if (!row || !canSeeEntry(_deserialize(row), user_id)) {
+            throw new CommandError(ERRORS.NOT_FOUND, 'Reminder not found');
+        }
+        return row;
+    }
+
+    // One person's own choices about their dates changed: their other devices
+    // read them again.
+    function _tellChoicesChanged(user_id) {
+        app.broadcastEvent(EVENTS.ORGANIZER_CHANGED, { owner_user_id: user_id, choices: true }, { user_id });
+    }
+
+    async function _category(category_cid) {
+        return await app.Database.get(
+            `SELECT category_cid, name, color, kind FROM organizer_category WHERE category_cid = ?`, [category_cid]);
     }
 
     // canSeeEntry as a WHERE clause over organizer_entry `alias`, for a paged read:
@@ -379,6 +413,8 @@ export function organizerHandlers(app) {
                  ...(D_ => [D_.due_date, D_.due_time, D_.notice_days])(_dueFields(it))]
             );
         }
+        // removed-names: (both deletes) only a person's own snooze names an item,
+        // and it goes with it — nothing ever has to say what the item was called.
         const ids = items.map(it => it.item_id).filter(Boolean);
         if (ids.length) {
             const ph = ids.map(() => '?').join(', ');
@@ -525,6 +561,12 @@ export function organizerHandlers(app) {
                 return null;
             }
         }
+        // A category deleted since the phone last heard is none. A client from
+        // before categories does not send the field, which must not clear it.
+        if (c.type === 'date') {
+            if (c.category_cid === undefined) c = { ...c, category_cid: existing?.category_cid ?? null };
+            else if (c.category_cid && !await _category(c.category_cid)) c = { ...c, category_cid: null };
+        }
         // A date the editor would refuse never syncs in (the editor asks the same
         // dateProblem). Skipped like the refusals above; the client keeps it.
         if (c.type === 'date' && !c.deleted) {
@@ -539,8 +581,8 @@ export function organizerHandlers(app) {
         await app.Database.run(
             `INSERT INTO organizer_entry (entry_id, owner_user_id, type, title, body, shared_with, sort, updated_at, deleted, archived, archived_at, archived_by, edited_by, conflict,
                                           start_date, start_time, end_date, end_time, notice_days, repeats_yearly,
-                                          special_date_cid)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                          special_date_cid, category_cid)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT (entry_id) DO UPDATE SET
                  type        = EXCLUDED.type,
                  title       = EXCLUDED.title,
@@ -560,14 +602,15 @@ export function organizerHandlers(app) {
                  end_time       = EXCLUDED.end_time,
                  notice_days    = EXCLUDED.notice_days,
                  repeats_yearly = EXCLUDED.repeats_yearly,
-                 special_date_cid = EXCLUDED.special_date_cid`,
+                 special_date_cid = EXCLUDED.special_date_cid,
+                 category_cid   = EXCLUDED.category_cid`,
             [
                 c.entry_id, user_id, m.type, m.title,
                 m.body, m.shared_with_ser, m.sort,
                 m.updated_at, m.deleted,
                 m.archived, m.archived_at, m.archived_by, m.edited_by, m.conflict,
                 m.start_date, m.start_time, m.end_date, m.end_time, m.notice_days, m.repeats_yearly,
-                m.special_date_cid,
+                m.special_date_cid, m.category_cid,
             ]
         );
 
@@ -581,6 +624,7 @@ export function organizerHandlers(app) {
             }
             await _writeItems(c.entry_id, m.items, m.updated_at, user_id);
         } else {
+            // removed-names: only a person's own snooze names an item (_writeItems).
             await app.Database.run(`DELETE FROM organizer_item WHERE entry_id = ? AND archived = 0`, [c.entry_id]);
         }
         return m;
@@ -809,6 +853,7 @@ export function organizerHandlers(app) {
             }
             await app.Database.run(`UPDATE organizer_entry SET deleted = 1, updated_at = ? WHERE entry_id = ?`,
                 [Date.now(), params.entry_id]);
+            // removed-names: only a person's own snooze names an item (_writeItems).
             await app.Database.run(`DELETE FROM organizer_item WHERE entry_id = ? AND archived = 0`, [params.entry_id]);
             return { ok: true };
         },
@@ -818,6 +863,7 @@ export function organizerHandlers(app) {
         [COMMANDS.ORGANIZER_DELETE_ARCHIVED_ITEM]: async (params, user) => {
             requireParams(params, ['item_id']);
             await _requireItemVisible(params.item_id, actingUserId(params, user), 'AND i.archived = 1');
+            // removed-names: only a person's own snooze names an item (_writeItems).
             await app.Database.run(`DELETE FROM organizer_item WHERE item_id = ? AND archived = 1`, [params.item_id]);
             return { ok: true };
         },
@@ -872,6 +918,11 @@ export function organizerHandlers(app) {
                     notice_days: Number(N_.notice_days),
                     hidden:      N_.hidden ? 1 : 0,
                 })),
+                snoozes: await app.Database.all(
+                    `SELECT subject_cid, until_at, starts_at FROM organizer_snooze WHERE user_id = ?`, [user_id]),
+                // The server's one list, which every phone draws its dates with.
+                categories: await app.Database.all(
+                    `SELECT category_cid, name, color, kind FROM organizer_category`),
                 house: _houseDates(app),
             };
         },
@@ -888,29 +939,20 @@ export function organizerHandlers(app) {
             const hiding      = params.hidden === true;
             const clearing    = !hiding && params.notice_days == null;
 
-            if (subject_cid.startsWith(`${ENTITY.SPECIAL_DATE}.`)) {
-                if (!clearing && !app.Calendar.ruleOf(subject_cid)) {
-                    throw new CommandError(ERRORS.NOT_FOUND, 'That date is no longer on the calendar');
-                }
-            } else if (subject_cid.startsWith(`${ENTITY.ENTRY}.`)) {
-                const row = await app.Database.get(
-                    `SELECT * FROM organizer_entry WHERE entry_id = ? AND type = 'date' AND deleted = 0`, [subject_cid]);
-                if (!row || !canSeeEntry(_deserialize(row), user_id)) {
-                    throw new CommandError(ERRORS.NOT_FOUND, 'Reminder not found');
-                }
-                if (row.owner_user_id === user_id) {
-                    throw new CommandError(ERRORS.INVALID_REQUEST, 'Your own reminder keeps its notice on the reminder');
-                }
-                if (hiding) {
-                    throw new CommandError(ERRORS.INVALID_REQUEST, 'Only a holiday or special date can be hidden');
-                }
-            } else {
-                throw new CommandError(ERRORS.INVALID_REQUEST, 'Not a date');
+            // Clearing the choice for a special date no longer offered is allowed.
+            const gone = clearing && subject_cid.startsWith(`${ENTITY.SPECIAL_DATE}.`);
+            const row  = gone ? null : await _requireDate(subject_cid, user_id);
+            if (row?.owner_user_id === user_id) {
+                throw new CommandError(ERRORS.INVALID_REQUEST, 'Your own reminder keeps its notice on the reminder');
+            }
+            if (row && hiding) {
+                throw new CommandError(ERRORS.INVALID_REQUEST, 'Only a holiday or special date can be hidden');
             }
 
             if (clearing) {
                 await app.Database.run(
                     `DELETE FROM organizer_date_notice WHERE user_id = ? AND subject_cid = ?`, [user_id, subject_cid]);
+                _tellChoicesChanged(user_id);
                 return { ok: true };
             }
             if (hiding) {
@@ -919,6 +961,7 @@ export function organizerHandlers(app) {
                      ON CONFLICT (user_id, subject_cid) DO UPDATE SET hidden = 1`,
                     // A hidden date has no notice in force; this only fills the column.
                     [user_id, subject_cid, DEFAULT_HOUSE_NOTICE_DAYS]);
+                _tellChoicesChanged(user_id);
                 return { ok: true };
             }
             const notice_days = Number(params.notice_days);
@@ -929,7 +972,94 @@ export function organizerHandlers(app) {
                 `INSERT INTO organizer_date_notice (user_id, subject_cid, notice_days, hidden) VALUES (?, ?, ?, 0)
                  ON CONFLICT (user_id, subject_cid) DO UPDATE SET notice_days = EXCLUDED.notice_days, hidden = 0`,
                 [user_id, subject_cid, notice_days]);
+            _tellChoicesChanged(user_id);
             return { ok: true };
+        },
+
+        // Put one line of this person's Coming Up away until `until_at`, or bring
+        // it back (until_at: null). `starts_at` is the start they saw, so moving
+        // the reminder ends the snooze (migration 5048). Which times are offered
+        // is the app's (utils/dates.js snoozeOptions).
+        [COMMANDS.ORGANIZER_SET_SNOOZE]: async (params, user) => {
+            requireParams(params, ['subject_cid']);
+            const user_id     = actingUserId(params, user);
+            const subject_cid = String(params.subject_cid);
+
+            if (params.until_at == null) {
+                await app.Database.run(
+                    `DELETE FROM organizer_snooze WHERE user_id = ? AND subject_cid = ?`, [user_id, subject_cid]);
+                _tellChoicesChanged(user_id);
+                return { ok: true };
+            }
+
+            const { until_at, starts_at } = params;
+            if (!isMoment(until_at) || !(parseYmd(starts_at) || isMoment(starts_at))) {
+                throw new CommandError(ERRORS.INVALID_REQUEST, 'Not a time to snooze until');
+            }
+            if (subject_cid.startsWith(`${ENTITY.ITEM}.`)) {
+                await _requireItemVisible(subject_cid, user_id, 'AND i.archived = 0 AND i.due_date IS NOT NULL');
+            } else {
+                await _requireDate(subject_cid, user_id);
+            }
+            await app.Database.run(
+                `INSERT INTO organizer_snooze (user_id, subject_cid, until_at, starts_at) VALUES (?, ?, ?, ?)
+                 ON CONFLICT (user_id, subject_cid) DO UPDATE SET until_at = EXCLUDED.until_at, starts_at = EXCLUDED.starts_at`,
+                [user_id, subject_cid, until_at, starts_at]);
+            _tellChoicesChanged(user_id);
+            return { ok: true };
+        },
+
+        // ── Categories: the colours of the Calendar (shared/Categories.js) ────────
+        // One list for the whole server, kept by anyone with the Organizer. The
+        // three with a kind are always there: only their colour changes.
+        [COMMANDS.ORGANIZER_SAVE_CATEGORY]: async (params) => {
+            requireParams(params, ['color']);
+            const color = String(params.color);
+            if (!CATEGORY_COLORS.includes(color)) {
+                throw new CommandError(ERRORS.INVALID_REQUEST, 'Not one of the colors offered');
+            }
+            const existing = params.category_cid ? await _category(String(params.category_cid)) : null;
+            if (params.category_cid && !existing) {
+                throw new CommandError(ERRORS.NOT_FOUND, 'That category was deleted');
+            }
+            const name = existing?.kind ? null : String(params.name ?? '').trim();
+            if (name !== null) {
+                if (!name || name.length > MAX_CATEGORY_NAME) {
+                    throw new CommandError(ERRORS.INVALID_REQUEST, `A category needs a name of up to ${MAX_CATEGORY_NAME} characters`);
+                }
+                const others = await app.Database.all(`SELECT category_cid, name FROM organizer_category WHERE kind IS NULL`);
+                if (others.some(C_ => C_.category_cid !== existing?.category_cid
+                                   && C_.name.toLowerCase() === name.toLowerCase())) {
+                    throw new CommandError(ERRORS.INVALID_REQUEST, `There is already a category called ${name}`);
+                }
+            }
+            const category_cid = existing?.category_cid ?? buildCid(ENTITY.CATEGORY);
+            await app.Database.run(
+                `INSERT INTO organizer_category (category_cid, name, color, kind) VALUES (?, ?, ?, ?)
+                 ON CONFLICT (category_cid) DO UPDATE SET name = EXCLUDED.name, color = EXCLUDED.color`,
+                [category_cid, name, color, existing?.kind ?? null]);
+            app.broadcastEvent(EVENTS.ORGANIZER_CHANGED, { choices: true });
+            return { category_cid };
+        },
+
+        // `reminders`: how many are in it — everyone's, as a count alone, since
+        // other people's reminders are not the caller's to read. They stay, in
+        // no category (CidReferences, after this command).
+        [COMMANDS.ORGANIZER_DELETE_CATEGORY]: async (params) => {
+            requireParams(params, ['category_cid']);
+            const category_cid = String(params.category_cid);
+            const existing = await _category(category_cid);
+            if (!existing)     throw new CommandError(ERRORS.NOT_FOUND, 'That category was deleted');
+            if (existing.kind) throw new CommandError(ERRORS.INVALID_REQUEST, 'This one is always there; only its color can be changed');
+            const used = await app.Database.get(
+                `SELECT COUNT(*) AS n FROM organizer_entry WHERE category_cid = ? AND deleted = 0`, [category_cid]);
+            if (params.force ?? true) {
+                // removed-names: only a reminder names a category, and it is
+                // emptied with it — nothing ever has to say what it was called.
+                await app.Database.run(`DELETE FROM organizer_category WHERE category_cid = ?`, [category_cid]);
+                app.broadcastEvent(EVENTS.ORGANIZER_CHANGED, { choices: true });
+            }
+            return { reminders: Number(used?.n ?? 0) };
         },
 
     };

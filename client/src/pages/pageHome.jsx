@@ -26,7 +26,7 @@ import NoteCard from '../cards/cardNote.jsx';
 import SheetNoteShare from '../parts/sheetNoteShare.jsx';
 import HighPriorityCard, { HP_COLLAPSE_KEY } from '../cards/cardHighPriority.jsx';
 import ComingUpCard, { COMING_UP_COLLAPSE_KEY } from '../cards/cardComingUp.jsx';
-import { dateRows, comingUpRows, overlapPairs, overlapNotes, nextReminderEdge } from '../utils/dates.js';
+import { dateRows, comingUpRows, overlapPairs, overlapNotes, nextReminderEdge, momentText } from '../utils/dates.js';
 import { useWakeAt } from '../hooks/useWakeAt.js';
 import { FavoriteIcon, FavoriteFilledIcon, DragIcon, RunIcon, ForwardIcon, getIconUrl, ICON_SIZE_XS } from '../utils/Icons.jsx';
 import { useDragReorder } from '../hooks/useDragReorder.js';
@@ -160,7 +160,7 @@ export default function HomePage({
     onAckCommission,
 }) {
     const { settings } = useUser();
-    const { t } = useT();
+    const { t, tError } = useT();
     const { stale } = useConnection() ?? {};
     const { forDevice, forRecord, rollup, of: severityOf } = useSeverity();
     const Modes_     = useModesOffer(modesInUse);
@@ -308,9 +308,20 @@ export default function HomePage({
         dates: organizer.dates, dateNotices: organizer.dateNotices, user_id: organizer.user_id, today,
         houseNotice: settings?.house_notice_days, todos: organizer.todos,
     }), [organizer.dates, organizer.dateNotices, organizer.user_id, today, settings?.house_notice_days, organizer.todos]);
-    const comingUp   = useMemo(() => comingUpRows(allDates, today), [allDates, today]);
+    const comingUp   = useMemo(() => comingUpRows(allDates, now), [allDates, now]);
     const overlaps   = overlapNotes(overlapPairs(allDates, now), comingUp);
     useWakeAt(nextReminderEdge(allDates, now), now);
+    // Put a Coming Up line away until later. Saying when it is back matters: the
+    // line is gone the moment this lands, and the card with it if it was the last.
+    async function snooze(R_, until_at) {
+        if (!connected) { showToast?.(t('dates.notice_offline')); return; }
+        try {
+            await organizer.setSnooze(R_, until_at);
+            showToast?.(t('dates.snoozed_until', { when: momentText(until_at, today, settings) }));
+        } catch (err) {
+            showToast?.(tError(err));
+        }
+    }
     // id of a just-added to-do item that should grab focus.
     const [noteFocusId, setNoteFocusId] = useState(null);
     // The favourited note whose sharing is being chosen (SheetNoteShare), or null.
@@ -801,6 +812,7 @@ export default function HomePage({
                         onOpenDates={() => onOpenDates?.()}
                         onOpenDate={R_ => onOpenDates?.(R_.subject_cid)}
                         onToggleDone={R_ => organizer.patchItem(R_.list.entry_id, R_.item.item_id, toggleDonePatch(R_.item))}
+                        onSnooze={snooze}
                     />
                 </>
             )}

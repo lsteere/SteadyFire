@@ -12,7 +12,7 @@
 //                                            value behind every image, reading
 //                                            and control: (data, parsed)
 //   useSubscribeTimerEvents(refreshFn)     — any timer, reminder or hold event
-//   useSubscribeOrganizerEvents(fn)        — ORGANIZER_CHANGED: ({ owner_user_id })
+//   useSubscribeOrganizerEvents(fn)        — ORGANIZER_CHANGED: ({ owner_user_id, choices })
 //   useSubscribeNotificationEvents(fn)     — a notification posted or acked
 //
 // ★★ A SET, NOT A SLOT, BECAUSE EVERY PAGE STAYS MOUNTED. NavViewport keeps

@@ -10,23 +10,35 @@
 // like High Priority: no record, never dragged, never a favourite. The caller
 // draws it only while it has rows (hidden when empty).
 //
+// A line's alarm clock puts it away until a time picked here (user,
+// 2026-12-22). One that starts within the hour has none: every time offered
+// would bring it back too late.
+//
 // Tapping a line opens that date on the Organizer's Reminders tab; the arrow opens
 // the tab itself.
 // ============================================================================
 
+import { useState }        from 'react';
 import { useT }            from '../context/I18nContext.jsx';
+import { useUser }         from '../context/UserContext.js';
 import { CollapseChevron } from '../parts/cardCollapse.jsx';
 import DateRow             from '../parts/rowDate.jsx';
 import DateRowList         from '../parts/listDateRows.jsx';
+import Sheet               from '../parts/sheet.jsx';
 import { ForwardIcon }     from '../utils/Icons.jsx';
+import { snoozeOptions }   from '../utils/dates.js';
 import styles              from './cardNote.module.css';
 
 // Reserved key for this card's collapse state in the Organizer's collapse map,
 // like High Priority's: no entry id can take this shape.
 export const COMING_UP_COLLAPSE_KEY = '__coming_up__';
 
-export default function ComingUpCard({ rows, overlaps, now, collapsed, onToggleCollapsed, onOpenDates, onOpenDate, onToggleDone }) {
+export default function ComingUpCard({ rows, overlaps, now, collapsed, onToggleCollapsed, onOpenDates, onOpenDate, onToggleDone, onSnooze }) {
     const { t } = useT();
+    const { settings } = useUser();
+    // The row being snoozed, or null.
+    const [snoozing, setSnoozing] = useState(null);
+    const timesFor = R_ => snoozeOptions(R_, now, t, settings);
     return (
         <div className={`card ${styles.noteCard}`}>
             <div className={`card-header--sticky row pointer ${styles.noteHeader}`}
@@ -47,9 +59,15 @@ export default function ComingUpCard({ rows, overlaps, now, collapsed, onToggleC
                 <div className="card-body">
                     <DateRowList rows={rows} notes={overlaps}
                                  renderRow={(R_, inRow) => <DateRow row={R_} now={now} overlaps={inRow} onClick={() => onOpenDate(R_)}
-                                                  onToggleDone={onToggleDone ? () => onToggleDone(R_) : undefined} />} />
+                                                  onToggleDone={onToggleDone ? () => onToggleDone(R_) : undefined}
+                                                  onSnooze={timesFor(R_).length > 0 ? () => setSnoozing(R_) : undefined} />} />
                 </div>
             )}
+            <Sheet open={snoozing != null}
+                   title={t('dates.snooze_title', { name: snoozing?.name || t('dates.untitled') })}
+                   options={snoozing ? timesFor(snoozing) : []}
+                   onSelect={until_at => onSnooze(snoozing, until_at)}
+                   onClose={() => setSnoozing(null)} />
         </div>
     );
 }

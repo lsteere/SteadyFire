@@ -202,6 +202,7 @@ const SWEEP_AFTER = new Set([
     // sweep after — so those wait for Maintenance's pass. Nothing shows the
     // stale favourite meanwhile: Home draws only entries that are still visible.
     COMMANDS.ORGANIZER_DELETE_ARCHIVED,
+    COMMANDS.ORGANIZER_DELETE_CATEGORY,
 ]);
 
 // ============================================================================
@@ -229,6 +230,8 @@ const AUTHORITIES = Object.freeze({
     // still EXIST. An archived entry exists: its favourite waits for it to come
     // back.
     organizer_entry: { table: 'organizer_entry', column: 'entry_id', where: 'deleted = 0' },
+    organizer_item:  { table: 'organizer_item',  column: 'item_id' },
+    organizer_category: { table: 'organizer_category', column: 'category_cid' },
 });
 
 // Entity cid prefix → authority. Prefixes absent here name records nothing
@@ -247,6 +250,8 @@ const _AUTHORITY_BY_PREFIX = Object.freeze({
     [ENTITY.SCHEDULE_ALLOW]: 'schedule_allow',
     [ENTITY.USER]:           'user',
     [ENTITY.ENTRY]:          'organizer_entry',
+    [ENTITY.ITEM]:           'organizer_item',
+    [ENTITY.CATEGORY]:       'organizer_category',
 });
 
 /**
@@ -567,6 +572,22 @@ export const CID_REFERENCES = Object.freeze([
       policy: 'delete',   accepts: ['special_date', 'organizer_entry'],
       used_by: false,
       note: 'date notice for a date that is gone' },
+
+    // A person's snooze of one line on Coming Up (migration 5048), theirs alone
+    // like the notice above.
+    { table: 'organizer_snooze', column: 'subject_cid', keys: ['user_id', 'subject_cid'],
+      policy: 'delete',   accepts: ['special_date', 'organizer_entry', 'organizer_item'],
+      used_by: false,
+      note: 'snooze of a date that is gone' },
+
+    // A reminder's category (migration 5049): a colour and a word on it. The
+    // reminder outlives it, with none.
+    { table: 'organizer_entry', column: 'category_cid', keys: ['entry_id'],
+      policy: 'null_out', accepts: ['organizer_category'],
+      used_by: false,
+      note: 'reminder in a category that was deleted — now in none' },
+    { table: 'organizer_category', column: 'category_cid',
+      policy: 'keep', used_by: false, note: 'identity of the category itself' },
 
     // A reminder that is a note on one year of a holiday or special date
     // (migration 5035). KEPT: the note is the person's own words, so a date

@@ -17,9 +17,41 @@
    column gaps), squared off on a side where it carries on into the next or
    last week. Each bar is the start time, then the end time while the bar is
    wide enough, then the name (beside the time when there is room, under it
-   when there is not): one line ending in "…", or the whole name wrapped, by
-   the person's Calendar Names setting (.monthGrid[data-names]). */
+   when there is not): one line cut off at the bar's edge, or the whole name
+   wrapped, by the person's Calendar Names setting (.monthGrid[data-names]). */
 .wideCard { column-span: all; }
+/* Edge to edge: seven columns need every pixel, so the Month view's cards give
+   up the page's side padding, and the side edges and corners that went with it
+   (user, 2026-12-22). The two list views keep theirs. */
+.section[data-view="calendar"] > :global(.card-grid):not(:first-child) {
+    padding-inline: 0;
+    /* Over the edge every page keeps for its severity colour (index.css
+       .drawer-container--fullscreen); the Organizer never has one. */
+    margin-inline: calc(-1 * var(--severity-edge-page));
+}
+.section .wideCard { border-inline-width: 0; border-radius: 0; }
+
+/* The page is three grids with the "Earlier months" line between the first two
+   (sectionReminders.jsx): the outer padding is the page's, so where two meet
+   there is none. The month grids are isolated so that nothing raised inside a
+   card draws over the pinned line. */
+.section > :global(.card-grid):not(:last-child)  { padding-bottom: 0; }
+.section > :global(.card-grid):not(:first-child) { padding-top: 0; isolation: isolate; }
+
+/* Pinned below the page header while the earlier months are open. */
+.earlierBar {
+    display: flex;
+    padding: 0 var(--space-md) var(--space-md);
+}
+.earlierBar[data-open] {
+    position: sticky;
+    top: var(--sticky-card-top, 41px);
+    z-index: var(--z-sticky-card);
+    padding-block: var(--space-sm);
+    margin-bottom: var(--space-md);
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+}
 /* The grid reaches almost to the card's edge (user, 2026-11-17): it cancels
    the padding the card publishes as --card-pad, all but --space-xs. The
    title above and the day listed under it keep the card's padding. */
@@ -91,12 +123,21 @@
     line-height: 1.2;
     pointer-events: none;
 }
-/* A reminder's bar is FILLED with its phase tint (index.css --phase-tint) —
-   the hue its list row's border wears solid — over the card's own background,
-   so a hovered day does not change it. An ended bar keeps the plain fill and
-   is faded (index.css [data-phase="ended"]). */
+/* Cut off, a name runs to the very end of its bar (an outlined bar keeps its
+   padding below: the outline is drawn there). */
+.monthGrid[data-names="truncate"] .dayEntry { padding-inline-end: 0; }
+/* A bar is FILLED with its category's colour (index.css [data-category]) and
+   OUTLINED by how near it is — the same border its list row wears (user,
+   2026-12-22). The outline is drawn inside the bar, with a line of the card's
+   own colour within it, so it stands off a fill of any colour. An ended bar has
+   no outline and is faded (index.css [data-phase="ended"]). */
+.dayEntry[data-category] {
+    background: var(--category-fill);
+    color: var(--category-ink);
+}
 .dayEntry[data-phase]:not([data-phase="ended"]) {
-    background: linear-gradient(var(--phase-tint), var(--phase-tint)), var(--card-bg);
+    padding: var(--space-xs);
+    box-shadow: inset 0 0 0 2px var(--phase-border), inset 0 0 0 3px var(--card-bg);
 }
 /* A reminder or holiday with Details: a small dot at the start of its bar
    (user, 2026-12-09), in the bar's own colour like today's dot — it is told
@@ -114,13 +155,13 @@
 .dayEntry[data-cont-end]   { border-start-end-radius: 0;   border-end-end-radius: 0; }
 .entryTime { white-space: nowrap; font-weight: bold; }
 /* 3em decides when the name goes under the time; on its own line it may then
-   shrink to the bar, so the bar's edge never clips the "…". */
+   shrink to the bar. A name too long is CUT, with no "…": on a phone the dots
+   took the room of two letters of about eight (user, 2026-12-22). */
 .entryName {
     flex: 1 1 3em;
     min-width: 0;
     overflow: hidden;
     white-space: nowrap;
-    text-overflow: ellipsis;
 }
 /* Wrap: the whole name on as many lines as it needs; the bar, and so its
    week, grows to fit. `anywhere`, because a one-day bar on a phone is
