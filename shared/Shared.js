@@ -711,14 +711,6 @@ export const EVENTS = {
     NOTIFICATION_POSTED:       'notification.posted',
     NOTIFICATION_ACKED:        'notification.acked',
 
-    // The server is about to stop. Payload { action } is 'restart' | 'reboot' |
-    // 'shutdown' — the client has to say something different for each, because
-    // only two of the three are coming back on their own. Was SYSTEM_RESTARTING,
-    // renamed when shutdown arrived: a "Restarting…" banner in front of a box
-    // that is powering off is a lie the user acts on. Nothing consumed the old
-    // name, so this cost nothing to correct.
-    SYSTEM_GOING_DOWN:         'system.goingDown',
-
     // A server setting every client reads (Config.siteSettings) was saved.
     // Payload: the whole siteSettings object, so a client replaces rather than
     // merges.

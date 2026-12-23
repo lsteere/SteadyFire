@@ -728,7 +728,6 @@ export class Config {
         this.App.ServerUpdate?.refuseWhileBusy();
         this._restarting = true;
 
-        this.App.broadcastEvent(EVENTS.SYSTEM_GOING_DOWN, { action: 'restart' });
         log(this.App, 'INFO', 'Config', 'Restarting server...');
         // ★ Shut down rather than just exit: Matter's store is open in this process,
         // and the time limit is there because a restart must never hang on it.

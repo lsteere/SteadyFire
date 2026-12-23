@@ -36,7 +36,6 @@ import path            from 'path';
 import { fileURLToPath } from 'url';
 
 import { log }    from '../../../shared/Utils.js';
-import { EVENTS } from '../../../shared/Shared.js';
 import { SLUG }   from '../../../shared/Brand.js';
 import { unitProperty } from './Systemd.js';
 
@@ -809,7 +808,6 @@ export class Host {
         // Anything that can fail must fail before we answer.
         await this._sudo(argv);
 
-        this.App.broadcastEvent(EVENTS.SYSTEM_GOING_DOWN, { action });
         return { success: true, action };
     }
 
