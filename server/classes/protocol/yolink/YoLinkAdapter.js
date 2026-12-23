@@ -175,6 +175,9 @@ export class YoLinkAdapter extends ProtocolAdapter {
         // to node.last_wifi_rssi on each change and preloaded at sync so the
         // synthesized signal cluster is backfilled immediately (see _backfillRssi).
         this._LAST_RSSI = new Map();
+
+        // node_id -> why its last ping failed (see pingFailure).
+        this._PING_FAILURES = new Map();
         // node_id -> the hub that last heard it (loraInfo.gatewayId). Like
         // signal, only a REPORT names it, so it is written through to
         // node.last_gateway_id for the network map to read after a restart.
@@ -731,14 +734,22 @@ export class YoLinkAdapter extends ProtocolAdapter {
             // them all offline. Cache an empty blob (clusters still get declared
             // via the extractors' full-topology contract) and let the value
             // populate on the next report or ping.
+            //
+            // ★ A read that worked is also the liveness check (`answered`): it
+            // is the same getState a ping sends. Asking every device again
+            // seconds later doubled a start to ~51 requests for 24 devices, and
+            // two starts in five minutes ran into YoLink's request limit — the
+            // last two devices in the list were called offline (prd, 2026-12).
+            let answered = false;
             try {
                 this._SYNC_CACHE.set(d.deviceId, await this._readRawState(d.deviceId));
+                answered = true;
             } catch (err) {
                 log(this.app, 'WARN', 'YoLinkAdapter.getNodeList',
                     `Initial state read failed for ${d.deviceId} (${d.type}): ${err.message}`);
                 this._SYNC_CACHE.set(d.deviceId, {});
             }
-            node_list.push(this._buildNodeInfo(d));
+            node_list.push(this._buildNodeInfo(d, answered));
         }
         return node_list;
     }
@@ -752,7 +763,7 @@ export class YoLinkAdapter extends ProtocolAdapter {
             deviceId: device.deviceId, token: device.token, type: device.type, name: device.name,
         });
         this._SYNC_CACHE.set(device.deviceId, await this._readRawState(device.deviceId));
-        return this._buildNodeInfo(device);
+        return this._buildNodeInfo(device, true);
     }
 
     async getEndpointList(node_id) {
@@ -976,12 +987,18 @@ export class YoLinkAdapter extends ProtocolAdapter {
     async pingNode(node_id) {
         try {
             await this._readRawState(node_id, YoLinkAdapter.PING_TIMEOUT_MS);
+            this._PING_FAILURES.delete(node_id);
             return true;
-        } catch {
+        } catch (err) {
             // Deliberately silent — see the pingNode contract in
             // ProtocolAdapter: only the caller knows whether a failure is news.
-            return false;
+            this._PING_FAILURES.set(node_id, err.message);
+            return YoLinkCloud.isLimit(err) ? null : false;
         }
+    }
+
+    pingFailure(node_id) {
+        return this._PING_FAILURES.get(node_id) ?? null;
     }
 
     // ========================================================================
@@ -1063,8 +1080,9 @@ export class YoLinkAdapter extends ProtocolAdapter {
     // moves and has nothing to remap. YoLink exposes no radio address, so
     // hardware_id is left at its null default rather than invented from a value
     // that already answers a different question.
-    _buildNodeInfo(device) {
+    _buildNodeInfo(device, answered) {
         return this.nodeInfo({
+            answered,
             node_id:       device.deviceId,            // opaque string id
             vendor_name:   'YoLink',
             product_name:  device.name || device.type,

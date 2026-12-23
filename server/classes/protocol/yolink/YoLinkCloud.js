@@ -244,6 +244,12 @@ export class YoLinkCloud {
         return YoLinkCloud.RETRYABLE_RE.test(err.message) || YoLinkCloud._neverConnected(err);
     }
 
+    /** True when YoLink refused because the ACCOUNT is over its request limit:
+     *  the call never reached the device, so it says nothing about it. */
+    static isLimit(err) {
+        return YoLinkCloud.LIMIT_RE.test(err.message);
+    }
+
     /** True when fetch() failed while opening the connection — every cause it
      *  names is in CONNECT_FAILED_CODES (see there for why ONLY those). */
     static _neverConnected(err) {
@@ -268,7 +274,7 @@ export class YoLinkCloud {
      * repeating.
      */
     static _retryDelayMs(err, attempt) {
-        const base = YoLinkCloud.LIMIT_RE.test(err.message)
+        const base = YoLinkCloud.isLimit(err)
             ? YoLinkCloud.LIMIT_RETRY_MS
             : YoLinkCloud.BUSY_RETRY_MS;
         return base * 2 ** (attempt - 1);

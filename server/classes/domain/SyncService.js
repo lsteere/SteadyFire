@@ -276,7 +276,8 @@ export class SyncService {
         // had no device list to resolve pings against, every ping was guaranteed
         // to fail. Retry the sync instead; that is the only thing that can
         // actually recover the fabric.
-        if (!await this._syncNodes(Adapter)) {
+        const Answered = await this._syncNodes(Adapter);
+        if (!Answered) {
             log(this.App, 'WARN', 'SyncService',
                 `Sync aborted for ${Adapter.protocol} — skipping node verification ` +
                 `(an adapter that cannot answer is not evidence that any node is offline)`);
@@ -290,7 +291,7 @@ export class SyncService {
         // did NOT fail fabric-wide: clearing it on the sync alone would reset the
         // backoff on every retry, and a fabric that keeps failing verification
         // would re-sync forever at the base interval.
-        if (!await this.verifyOnlineNodes(Adapter)) {
+        if (!await this.verifyOnlineNodes(Adapter, Answered)) {
             this._scheduleResync(Adapter);
             return;
         }
@@ -403,13 +404,18 @@ export class SyncService {
      * VERIFY_INTERVAL_MS apart.  Nodes that pass at any point are removed from
      * the queue.  Nodes that exhaust all attempts are marked OFFLINE.
      *
+     * A node that already answered during the sync is not asked again, and one
+     * the adapter could not ask (pingNode's null) is queued with no attempt
+     * spent.
+     *
      * @param {ProtocolAdapter} Adapter
+     * @param {Set<string>}     Answered - node_cids that answered during the sync
      * @returns {Promise<boolean>} false only when the whole fabric failed to
      *   answer, which is an adapter-level fault the caller should re-sync rather
      *   than a set of offline nodes. Per-node failures return true — they are
      *   handled here by the retry queue.
      */
-    async verifyOnlineNodes(Adapter) {
+    async verifyOnlineNodes(Adapter, Answered) {
         const db_rows = await this.App.Database.all(
             `SELECT node_cid, node_id FROM node WHERE node_cid LIKE ? AND status = 1`,
             [`${Adapter.Fabric.fabric_cid}.%`]
@@ -420,15 +426,27 @@ export class SyncService {
         log(this.App, 'INFO', 'SyncService.verifyOnlineNodes',
             `Verifying ${db_rows.length} online node(s)...`);
 
-        const failed = [];
+        const failed  = [];
+        const unasked = [];
         for (const row of db_rows) {
-            const reachable = await Adapter.pingNode(row.node_id);
-            if (!reachable) {
-                failed.push(row);
-            }
+            if (Answered.has(row.node_cid)) continue;
+            // The adapter refused the first of these, so the rest would only
+            // add to what it is refusing.
+            const reachable = unasked.length > 0 ? null : await Adapter.pingNode(row.node_id);
+            if (reachable === null)  unasked.push(row);
+            else if (!reachable)     failed.push(row);
+        }
+
+        if (unasked.length > 0) {
+            log(this.App, 'WARN', 'SyncService.verifyOnlineNodes',
+                `${unasked.length} node(s) could not be asked (${Adapter.pingFailure(unasked[0].node_id) ?? 'no reason given'}) — ` +
+                `status unchanged, will ask again every ${VERIFY_INTERVAL_MS / 1000}s: ` +
+                unasked.map(r => r.node_cid).join(', '));
+            for (const row of unasked) this._enqueueVerification(row.node_cid, row.node_id, Adapter);
         }
 
         if (failed.length === 0) {
+            if (unasked.length > 0) return true;
             log(this.App, 'INFO', 'SyncService.verifyOnlineNodes', 'All nodes reachable');
             return true;
         }
@@ -468,7 +486,7 @@ export class SyncService {
         // says more than the per-node warnings it replaces.
         log(this.App, 'WARN', 'SyncService.verifyOnlineNodes',
             `${failed.length} node(s) did not respond — will retry up to ${VERIFY_MAX_ATTEMPTS - 1} more time(s) ` +
-            `every ${VERIFY_INTERVAL_MS / 1000}s: ${failed.map(r => r.node_cid).join(', ')}`);
+            `every ${VERIFY_INTERVAL_MS / 1000}s: ${SyncService._withReasons(Adapter, failed)}`);
 
         // attempts: 1 — the ping above was this node's first attempt.
         for (const row of failed) {
@@ -478,6 +496,15 @@ export class SyncService {
         // Per-node failures are owned by the retry queue above, not by the
         // caller — the sync itself succeeded.
         return true;
+    }
+
+    /** The rows' node_cids for a log line, each with why its ping failed where
+     *  the protocol says. */
+    static _withReasons(Adapter, rows) {
+        return rows.map(({ node_cid, node_id }) => {
+            const reason = Adapter.pingFailure(node_id);
+            return reason ? `${node_cid} (${reason})` : node_cid;
+        }).join(', ');
     }
 
     /**
@@ -520,8 +547,9 @@ export class SyncService {
         log(this.App, 'INFO', 'SyncService._runVerificationPass',
             `Retrying ${this._pendingVerification.size} unreachable node(s)...`);
 
+        const Refusing = new Set();   // adapters that could not ask this pass
         for (const [node_cid, entry] of this._pendingVerification) {
-            entry.attempts++;
+            if (Refusing.has(entry.Adapter)) continue;
 
             // Same repair as recheckOfflineNodes, and here it is the LAST
             // chance: spend the attempts, and this node is declared offline and
@@ -537,6 +565,16 @@ export class SyncService {
             await refreshNeighbor(this.App, Row?.hardware_id);
 
             const reachable = await entry.Adapter.pingNode(entry.node_id);
+
+            // Never asked, so no attempt was spent: it stays queued, and stays
+            // whatever it was, until the adapter can put the question.
+            if (reachable === null) {
+                Refusing.add(entry.Adapter);
+                log(this.App, 'DEBUG', 'SyncService._runVerificationPass',
+                    `Could not ask ${SyncService._withReasons(entry.Adapter, [{ node_cid, node_id: entry.node_id }])}`);
+                continue;
+            }
+            entry.attempts++;
 
             if (reachable) {
                 log(this.App, 'INFO', 'SyncService._runVerificationPass',
@@ -561,7 +599,8 @@ export class SyncService {
 
             if (entry.attempts >= VERIFY_MAX_ATTEMPTS) {
                 log(this.App, 'WARN', 'SyncService._runVerificationPass',
-                    `Node unreachable after ${entry.attempts} attempts — marking offline: ${node_cid}`);
+                    `Node unreachable after ${entry.attempts} attempts — marking offline: ` +
+                    SyncService._withReasons(entry.Adapter, [{ node_cid, node_id: entry.node_id }]));
                 this._pendingVerification.delete(node_cid);
                 await this._handleNodeOffline(node_cid);
             }
@@ -720,9 +759,10 @@ export class SyncService {
      *   - ONLINE nodes that disappear are marked OFFLINE after the loop.
      *
      * @param {ProtocolAdapter} Adapter
-     * @returns {Promise<boolean>} false if the adapter could not be read at all,
-     *   in which case no node was touched and the caller must not draw any
-     *   conclusion about node availability from the failure.
+     * @returns {Promise<Set<string>|null>} the node_cids whose device answered
+     *   while the list was read (Node_Info.answered); null if the adapter could
+     *   not be read at all, in which case no node was touched and the caller must
+     *   not draw any conclusion about node availability from the failure.
      */
     async _syncNodes(Adapter) {
         let node_list;
@@ -735,7 +775,7 @@ export class SyncService {
             fetched_at = Date.now();
         } catch (error) {
             log(this.App, 'ERROR', 'SyncService', 'Failed to retrieve nodes from adapter', error);
-            return false;
+            return null;
         }
 
         // Query DB for nodes currently ONLINE or OFFLINE for this fabric.
@@ -749,8 +789,10 @@ export class SyncService {
         this.App.DeviceService.clearUnlisted(Adapter.Fabric.fabric_cid, new Set(node_list.map(
             Node_Info => buildId(Adapter.protocol, Adapter.Fabric.fabric_id, Node_Info.node_id))));
 
+        const Answered = new Set();
         for (const Node_Info of node_list) {
             const node_cid = buildId(Adapter.protocol, Adapter.Fabric.fabric_id, Node_Info.node_id);
+            if (Node_Info.answered) Answered.add(node_cid);
 
             // Mark this node as seen — remove from tracking set regardless of availability
             tracked_nodes.delete(node_cid);
@@ -804,7 +846,7 @@ export class SyncService {
         log(this.App, 'INFO', 'SyncService',
             `Sync complete — ${node_list.length} node(s) synced from fabric ${Adapter.Fabric.fabric_cid}`
         );
-        return true;
+        return Answered;
     }
 
     /**

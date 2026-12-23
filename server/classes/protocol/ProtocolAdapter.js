@@ -1382,7 +1382,8 @@ export class ProtocolAdapter {
      *     hardware_id:       string|null,
      *     is_bridge:         boolean,
      *     date_commissioned: string|null,
-     *     available:         boolean
+     *     available:         boolean,
+     *     answered:          boolean   the device itself answered this read
      *   }
      *
      * The three identity fields answer three different questions and an adapter
@@ -1434,6 +1435,9 @@ export class ProtocolAdapter {
             is_bridge:         false,
             date_commissioned: null,
             available:         true,
+            // True when building this read the DEVICE itself, not a list or a
+            // cache: the post-sync check then has nothing left to ask it.
+            answered:          false,
             ...Fields,
         };
     }
@@ -2051,6 +2055,12 @@ export class ProtocolAdapter {
      * Verify that a node is reachable by performing a lightweight attribute read.
      * Returns true if the node responds, false if the read fails or times out.
      *
+     * Returns null when the question was never put to the node — a cloud that
+     * refuses the call because the account is over its request limit. That says
+     * nothing about the node, so a caller must neither count it as a miss nor
+     * read it as an answer; it asks again later. It is true of the ADAPTER just
+     * now, so a pass over many nodes stops asking at the first one.
+     *
      * Called by SyncService.verifyOnlineNodes() on every startup to detect
      * broken sessions (e.g. after a power outage or protocol server restart),
      * and by recheckOfflineNodes() on a timer to notice a node coming back.
@@ -2062,13 +2072,26 @@ export class ProtocolAdapter {
      * expected answer and logging it means one line per node per interval,
      * forever, for a state nobody has changed their mind about. The probe
      * cannot tell those apart — the caller always can, and every caller already
-     * branches on the result and logs the transition itself.
+     * branches on the result and logs the transition itself. The reason, where
+     * the protocol gives one, is pingFailure()'s.
      *
      * @param {number} node_id
-     * @returns {Promise<boolean>}
+     * @returns {Promise<boolean|null>}
      */
     async pingNode(node_id) {
         throw new Error(`${this.constructor.name}.pingNode() not implemented`);
+    }
+
+    /**
+     * Why this node's last pingNode() did not return true, in the protocol's own
+     * words, or null when it did or the protocol gives no reason. For the
+     * caller's log line.
+     *
+     * @param {number} node_id
+     * @returns {string|null}
+     */
+    pingFailure(node_id) {
+        return null;
     }
 
     /**
