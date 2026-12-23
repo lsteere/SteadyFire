@@ -30,6 +30,7 @@
 import { COMMANDS } from '../../../shared/Shared.js';
 import { buildCid } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
+import { canSeeEntry } from '../../../shared/EntryAccess.js';
 import { loadCollapsed, saveCollapsed, loadList, saveList, loadString, saveString, removeKey } from './localPrefs.js';
 
 export function now() {
@@ -375,14 +376,7 @@ export function shareOptionsFor(users, user_id, t) {
 }
 
 // ── Visibility ──────────────────────────────────────────────────────────────
-// A user sees their own entries plus any entry shared with them ('all' or by id).
-
-export function canSee(entry, user_id) {
-    if (entry.owner_user_id === user_id)        return true;
-    if (entry.shared_with === 'all')            return true;
-    if (Array.isArray(entry.shared_with))       return entry.shared_with.includes(user_id);
-    return false;
-}
+// Who may see an entry is shared/EntryAccess.js, the server's rule too.
 
 // ★★ A date is an entry but never a card (D1). This is the ONE rule that keeps
 // it out of everything drawn from the cards — the Organizer grid, Home's note
@@ -393,7 +387,7 @@ export function isDate(entry) {
 }
 
 function _live(c, user_id) {
-    return !c.deleted && !c.archived && canSee(c, user_id);
+    return !c.deleted && !c.archived && canSeeEntry(c, user_id);
 }
 
 export function visibleEntries(entries, user_id) {
@@ -492,7 +486,7 @@ function _baseOf(entry) {
 // used it and signed out before it synced: sent from here, the server would take
 // it as a new entry of THIS person's, private text and all.
 function _maySend(entry, user_id) {
-    return entry.owner_user_id === user_id || (entry.base != null && canSee(entry, user_id));
+    return entry.owner_user_id === user_id || (entry.base != null && canSeeEntry(entry, user_id));
 }
 
 export async function syncEntries(send, user_id) {

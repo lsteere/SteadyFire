@@ -5,6 +5,7 @@ import { CommandError, requireParams, actingUserId } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 import { buildCid, log } from '../../../../shared/Utils.js';
 import { ENTITY } from '../../../../shared/cid.js';
+import { canSeeEntry } from '../../../../shared/EntryAccess.js';
 import { dateProblem, ymdOf, parseYmd, isClock, NOTICE_DAYS, DEFAULT_HOUSE_NOTICE_DAYS } from '../../../../shared/DateRules.js';
 
 // ============================================================================
@@ -91,18 +92,23 @@ export function organizerHandlers(app) {
         return !!day && ymdOf(day) === c.start_date;
     }
 
-    function _canSee(entry, user_id) {
-        if (entry.owner_user_id === user_id)   return true;
-        if (entry.shared_with === 'all')       return true;
-        if (Array.isArray(entry.shared_with))  return entry.shared_with.includes(user_id);
-        return false;
+    // The entry an item is on, or a refusal: an item whose entry this person
+    // cannot see is not found, never forbidden. `where` narrows which items count.
+    async function _requireItemVisible(item_id, user_id, where = '') {
+        const entry = await app.Database.get(
+            `SELECT e.* FROM organizer_item i JOIN organizer_entry e ON e.entry_id = i.entry_id
+              WHERE i.item_id = ? ${where}`,
+            [item_id]);
+        if (!entry || !canSeeEntry(_deserialize(entry), user_id)) {
+            throw new CommandError(ERRORS.NOT_FOUND, 'Item not found');
+        }
     }
 
-    // _canSee as a WHERE clause over organizer_entry `alias`, for a paged read:
+    // canSeeEntry as a WHERE clause over organizer_entry `alias`, for a paged read:
     // a LIMIT must count only what this person can see, or everyone else's
     // archiving uses up their page. A shared list is stored as JSON text
     // (["User.…", …]), so a person is on it exactly when their QUOTED id is in
-    // it. It only narrows the candidates — _canSee still decides each row.
+    // it. It only narrows the candidates — canSeeEntry still decides each row.
     function _visibleWhere(alias, user_id) {
         const quoted = JSON.stringify(String(user_id)).replace(/[\\%_]/g, c => `\\${c}`);
         return {
@@ -402,7 +408,7 @@ export function organizerHandlers(app) {
         for (const r of rows) {
             if (!allowed.has(r.entry_id)) {
                 const src = await app.Database.get(`SELECT * FROM organizer_entry WHERE entry_id = ?`, [r.entry_id]);
-                allowed.set(r.entry_id, !src || _canSee(_deserialize(src), user_id));
+                allowed.set(r.entry_id, !src || canSeeEntry(_deserialize(src), user_id));
             }
             if (!allowed.get(r.entry_id)) {
                 log(app, 'WARN', 'Organizer', `Refused moving item ${r.item_id} out of entry ${r.entry_id} for ${user_id}`);
@@ -473,7 +479,7 @@ export function organizerHandlers(app) {
         // An entry another person keeps private is not this caller's to write.
         // Skipped rather than refused, so one stale entry (unshared since the
         // client last synced) does not fail the rest of the sync.
-        if (existing && !_canSee(_deserialize(existing), user_id)) {
+        if (existing && !canSeeEntry(_deserialize(existing), user_id)) {
             log(app, 'WARN', 'Organizer', `Refused a write to entry ${c.entry_id}: not visible to ${user_id}`);
             return null;
         }
@@ -616,7 +622,7 @@ export function organizerHandlers(app) {
             // pulled on demand via ORGANIZER_GET_ARCHIVED — keeps the device holding
             // just the recent working set.
             const rows  = await app.Database.all(`SELECT * FROM organizer_entry WHERE archived = 0`);
-            const entries = rows.map(_deserialize).filter(c => _canSee(c, user_id));
+            const entries = rows.map(_deserialize).filter(c => canSeeEntry(c, user_id));
             await _attachItems(entries);   // items sourced from organizer_item (cutover)
             return { entries };
         },
@@ -685,7 +691,7 @@ export function organizerHandlers(app) {
                 const row     = await app.Database.get(`SELECT * FROM organizer_entry WHERE entry_id = ?`, [params.entry_id]);
                 if (!row) throw new CommandError(ERRORS.NOT_FOUND, 'entry not found');
                 const existing = _deserialize(row);
-                if (!_canSee(existing, user_id)) throw new CommandError(ERRORS.FORBIDDEN, 'not visible to user');
+                if (!canSeeEntry(existing, user_id)) throw new CommandError(ERRORS.FORBIDDEN, 'not visible to user');
                 if (existing.type !== 'todo')    throw new CommandError(ERRORS.INVALID_REQUEST, 'entry is not a to-do');
 
                 await _attachItems([existing]);                 // current items (organizer_item is authoritative)
@@ -729,7 +735,7 @@ export function organizerHandlers(app) {
                 const rows    = await app.Database.all(
                     `SELECT * FROM organizer_entry WHERE archived = 0 AND deleted = 0 ORDER BY updated_at DESC`
                 );
-                const entries = rows.map(_deserialize).filter(c => _canSee(c, user_id));
+                const entries = rows.map(_deserialize).filter(c => canSeeEntry(c, user_id));
                 await _attachItems(entries);   // items from organizer_item (cutover)
                 return { entries };
             },
@@ -766,7 +772,7 @@ export function organizerHandlers(app) {
                       LIMIT ? OFFSET ?`,
                     [...vis.params, limit, offset]
                 );
-                const entries = rows.map(_deserialize).filter(c => _canSee(c, user_id));
+                const entries = rows.map(_deserialize).filter(c => canSeeEntry(c, user_id));
                 await _attachItems(entries);   // items from organizer_item (cutover)
                 const names = await _namesFor(entries.map(c => c.archived_by));
                 for (const c of entries) c.archived_by_name = names.get(c.archived_by) || null;
@@ -778,12 +784,7 @@ export function organizerHandlers(app) {
         // sync (active reads include only archived = 0).
         [COMMANDS.ORGANIZER_UNARCHIVE_ITEM]: async (params, user) => {
             requireParams(params, ['item_id']);
-            const entry = await app.Database.get(
-                `SELECT e.* FROM organizer_item i JOIN organizer_entry e ON e.entry_id = i.entry_id WHERE i.item_id = ?`,
-                [params.item_id]);
-            if (!entry || !_canSee(_deserialize(entry), actingUserId(params, user))) {
-                throw new CommandError(ERRORS.NOT_FOUND, 'Item not found');
-            }
+            await _requireItemVisible(params.item_id, actingUserId(params, user));
             await app.Database.run(
                 `UPDATE organizer_item SET archived = 0, archived_at = NULL, archived_by = NULL, entry_title = NULL
                   WHERE item_id = ?`,
@@ -816,13 +817,7 @@ export function organizerHandlers(app) {
         // as anyone who can see a live entry may delete its items.
         [COMMANDS.ORGANIZER_DELETE_ARCHIVED_ITEM]: async (params, user) => {
             requireParams(params, ['item_id']);
-            const entry = await app.Database.get(
-                `SELECT e.* FROM organizer_item i JOIN organizer_entry e ON e.entry_id = i.entry_id
-                  WHERE i.item_id = ? AND i.archived = 1`,
-                [params.item_id]);
-            if (!entry || !_canSee(_deserialize(entry), actingUserId(params, user))) {
-                throw new CommandError(ERRORS.NOT_FOUND, 'Item not found');
-            }
+            await _requireItemVisible(params.item_id, actingUserId(params, user), 'AND i.archived = 1');
             await app.Database.run(`DELETE FROM organizer_item WHERE item_id = ? AND archived = 1`, [params.item_id]);
             return { ok: true };
         },
@@ -845,7 +840,7 @@ export function organizerHandlers(app) {
                 [...vis.params, limit, offset]
             );
             const visible = rows.filter(r =>
-                _canSee({ owner_user_id: r.owner_user_id, shared_with: _shareOf(r.shared_with) }, user_id));
+                canSeeEntry({ owner_user_id: r.owner_user_id, shared_with: _shareOf(r.shared_with) }, user_id));
             const names = await _namesFor(visible.map(r => r.archived_by));
             const items = visible.map(r => ({
                 item_id:          r.item_id,
@@ -900,7 +895,7 @@ export function organizerHandlers(app) {
             } else if (subject_cid.startsWith(`${ENTITY.ENTRY}.`)) {
                 const row = await app.Database.get(
                     `SELECT * FROM organizer_entry WHERE entry_id = ? AND type = 'date' AND deleted = 0`, [subject_cid]);
-                if (!row || !_canSee(_deserialize(row), user_id)) {
+                if (!row || !canSeeEntry(_deserialize(row), user_id)) {
                     throw new CommandError(ERRORS.NOT_FOUND, 'Reminder not found');
                 }
                 if (row.owner_user_id === user_id) {
