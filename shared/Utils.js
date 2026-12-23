@@ -435,7 +435,7 @@ const _ENTITY_SOURCES = {
     [ENTITY.MODE]:     async (app, cid) => (await app?.Mode?.getModeById?.(cid))?.name,
     [ENTITY.SPECIAL_DATE]: (app, cid)   => app?.Calendar?.nameOf?.(cid),
     [ENTITY.SOUND]:    (app, cid)       => app?.Sound?.get?.(cid)?.name,
-    [ENTITY.SCHEDULE_ALLOW]: async (app, cid) => (await app?.Schedule?.getById?.(cid))?.name,
+    [ENTITY.SCHEDULE_ALLOW]: async (app, cid) => (await app?.ScheduleAllow?.getById?.(cid))?.name,
     [ENTITY.LOCATION]: async (app, cid) => (await app?.Location?.getById?.(cid))?.name,
     [ENTITY.ROUTINE]:  async (app, cid) => (await app?.Routine?.getById?.(cid))?.name,
     [ENTITY.WATCH]:    async (app, cid) => (await app?.Watch?.getById?.(cid))?.name,
@@ -444,7 +444,7 @@ const _ENTITY_SOURCES = {
     [ENTITY.DEVICE]:   async (app, cid) => await app?.Device?.labelForDevice?.(cid),
     // A user is named to other people by their display name, never their email —
     // an address is a credential, and log lines get read aloud and pasted around.
-    [ENTITY.USER]:     async (app, cid) => (await app?.UserService?.getById?.(cid))?.display_name,
+    [ENTITY.USER]:     async (app, cid) => (await app?.User?.getById?.(cid))?.display_name,
     // ★ A WATCH SOURCE HAS NO NAME OF ITS OWN. The name a person recognises is
     // the watch that owns it — the same answer Disableable reaches for its
     // inventory rows via watchCidOfOwner, stated here so every other caller gets
@@ -528,11 +528,6 @@ export async function answerName(app, value) {
 }
 
 /**
- * Resolve a single composite ID to a human name. Async only because the location
- * segment needs a DB read; every other segment is in-memory. Returns the raw cid
- * when it names nothing in the current indexes.
- */
-/**
  * A person as others see them named: their display name, else their email,
  * else their id. Null for no person (a timer, the system).
  */
@@ -541,6 +536,11 @@ export function personName(user) {
     return user.display_name || user.email || user.user_id;
 }
 
+/**
+ * Resolve a single composite ID to a human name. Async only because the location
+ * segment needs a DB read; every other segment is in-memory. Returns the raw cid
+ * when it names nothing in the current indexes.
+ */
 export async function cidName(app, cid) {
     if (!cid || typeof cid !== 'string') return cid;
 
