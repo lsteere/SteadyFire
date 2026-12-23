@@ -140,12 +140,12 @@
     /* Organizer categories. Chosen by simulation (2026-12-22) to stay apart
        under red/green colour blindness: every pair is at least 0.117 apart in
        OKLab as seen normally, by deuteranopia and by protanopia, and so is each
-       from the reminder outlines' yellow and red (orange from red the nearest,
-       0.11). Theme-independent: each carries its own ink. */
+       from the reminder outlines' yellow and red (orange from red and mint from
+       yellow the nearest, 0.11). Theme-independent: each carries its own ink. */
     --palette-cat-sky:      rgba(151, 230, 245, 1);   /* #97e6f5 */
     --palette-cat-teal:     rgba( 59, 138, 152, 1);   /* #3b8a98 */
     --palette-cat-navy:     rgba(  4,  66,  98, 1);   /* #044262 */
-    --palette-cat-lavender: rgba(148, 137, 255, 1);   /* #9489ff */
+    --palette-cat-mint:     rgba(144, 250, 168, 1);   /* #90faa8 */
     --palette-cat-purple:   rgba(116,  64, 184, 1);   /* #7440b8 */
     --palette-cat-orange:   rgba(247, 143,  37, 1);   /* #f78f25 */
     --palette-cat-brown:    rgba( 90,  58,  22, 1);   /* #5a3a16 */
@@ -350,7 +350,7 @@
     --category-sky:       var(--palette-cat-sky);
     --category-teal:      var(--palette-cat-teal);
     --category-navy:      var(--palette-cat-navy);
-    --category-lavender:  var(--palette-cat-lavender);
+    --category-mint:      var(--palette-cat-mint);
     --category-purple:    var(--palette-cat-purple);
     --category-orange:    var(--palette-cat-orange);
     --category-brown:     var(--palette-cat-brown);
@@ -3118,7 +3118,7 @@ html[data-stale] .subsystem-icons { opacity: 0.5; }
 [data-category="sky"]      { --category-fill: var(--category-sky);      --category-ink: var(--category-ink-dark); }
 [data-category="teal"]     { --category-fill: var(--category-teal);     --category-ink: var(--category-ink-dark); }
 [data-category="navy"]     { --category-fill: var(--category-navy);     --category-ink: var(--category-ink-light); }
-[data-category="lavender"] { --category-fill: var(--category-lavender); --category-ink: var(--category-ink-dark); }
+[data-category="mint"]     { --category-fill: var(--category-mint);     --category-ink: var(--category-ink-dark); }
 [data-category="purple"]   { --category-fill: var(--category-purple);   --category-ink: var(--category-ink-light); }
 [data-category="orange"]   { --category-fill: var(--category-orange);   --category-ink: var(--category-ink-dark); }
 [data-category="brown"]    { --category-fill: var(--category-brown);    --category-ink: var(--category-ink-light); }
