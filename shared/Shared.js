@@ -1098,12 +1098,9 @@ export const ERRORS = {
 
     // Node/Endpoint
     NODE_NOT_FOUND:         'NODE_NOT_FOUND',
-    ENDPOINT_NOT_FOUND:     'ENDPOINT_NOT_FOUND',
-    ENDPOINT_IS_GROUP:      'ENDPOINT_IS_GROUP',
     COMMAND_FAILED:         'COMMAND_FAILED',
 
     // Matter
-    COMMISSION_FAILED:      'COMMISSION_FAILED',
     // Ran past COMMISSION_TIMEOUT_MS without an answer — not refused, and the
     // device may still turn up (see COMMISSION_TIMEOUT_MS).
     COMMISSION_UNFINISHED:  'COMMISSION_UNFINISHED',
@@ -1119,8 +1116,7 @@ export const ERRORS = {
     // Nothing that is on pairs through a phone (the app does not offer it then).
     HELPER_UNAVAILABLE:     'HELPER_UNAVAILABLE',
 
-    // Mode / Watch
-    MODE_NOT_FOUND:         'MODE_NOT_FOUND',
+    // Watch
     WATCH_NOT_FOUND:      'WATCH_NOT_FOUND',
 
     // General operation
