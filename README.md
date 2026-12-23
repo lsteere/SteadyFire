@@ -28,7 +28,9 @@ A Matter device can be in more than one app at once. If yours are already in App
 
 **SteadyFire is beta software.** It's in daily use, but it's still changing quickly and may have bugs; see [Release status](DISCLAIMER.md#release-status).
 
-> **⚠️ It is not a certified safety or security system.** Read the [Disclaimer](DISCLAIMER.md) before connecting locks, valves, sirens, leak and smoke sensors,or anything else!
+**Want to help test it?** See [Beta testers wanted](https://github.com/lsteere/SteadyFire/discussions/2).
+
+> **⚠️ It is not a certified safety or security system.** Read the [Disclaimer](DISCLAIMER.md) before connecting locks, valves, sirens, leak and smoke sensors, or anything else!
 
 ## Requirements
 
