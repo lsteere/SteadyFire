@@ -232,7 +232,9 @@ export class ScheduleDoEngine {
         const special = spec.special_date?.special_date_cid ? spec.special_date : null;
         const base    = startOfDay(after);
 
-        for (let d = 0; d <= LOOKAHEAD_DAYS; d++) {
+        // From YESTERDAY: "sunset + 8h" belongs to the day before the one it
+        // lands on, so a search made between midnight and then must ask for it.
+        for (let d = -1; d <= LOOKAHEAD_DAYS; d++) {
             const day = addDays(base, d);
 
             if (special) {
