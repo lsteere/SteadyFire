@@ -153,7 +153,6 @@ const _FILE_MAP = {
     ArrowDownNarrowWide: 'arrow-down-narrow-wide',
     ArrowUpDown:         'arrow-down-up',       // variant: down-up in place of up-down
     ChevronRightIcon:    'chevron-right',
-    ChevronUpIcon:       'chevron-up',
     CirclePlus:          'circle-plus',
     Plus:                'plus',
     Minus:               'minus',
@@ -206,8 +205,6 @@ const _FILE_MAP = {
     Curve:               'spline',
     Wand:                'wand',
     Handshake:           'handshake',
-    BellElectric:        'bell-electric',
-    BellRing:            'bell-ring',
     TriangleAlert:       'triangle-alert',
     Triangle:            'triangle',
     MapPin:              'map-pin',
@@ -221,8 +218,6 @@ const _FILE_MAP = {
     Star:                'star',
     Circle:              'circle',
     CircleCheck:         'circle-check-big',     // variant: only the "big" file present
-    Square:              'square',
-    SquareCheck:         'square-check-big',     // variant: only the "big" file present
     Cloud:               'cloud',
     CloudOff:            'cloud-off',
     // Battery / wifi indicators (value-driven)
@@ -400,11 +395,8 @@ export const OsUpdatesIcon        = (props) => <Glyph d={_d('ArrowDownToDot')} {
 // The server reached from anywhere — the Monitor's remote_access subsystem.
 export const GlobeIcon            = (props) => <Glyph d={_d('Globe')} {...props} />;
 // SOUND COMING OUT OF A SPEAKER — the Monitor's local_audio subsystem, which is
-// the host's own outputs. Deliberately a speaker and not a bell: the bell glyphs
-// on either side of it here are the Alert entity (bell-electric) and the thing
-// that sounds one, and this icon answers a different question — whether the box
-// can make a noise at all. It replaced bell-ring for exactly that reason, and
-// nothing else used bell-ring, so that export went with it.
+// the host's own outputs. Deliberately a speaker and not a bell: this icon says
+// whether the server can make a noise at all, not that something sounded.
 export const VolumeIcon           = (props) => <Glyph d={_d('Volume')} {...props} />;
 // The SPEECH service (Piper), not the speaker it comes out of. A head
 // talking rather than a second speaker glyph, because the two sit beside each
