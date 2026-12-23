@@ -123,6 +123,15 @@ function stateToSegments(groups, specials) {
     return segments;
 }
 
+// Cancel puts back what was edited in the drawer, but not a row held or resumed
+// with a swipe while it stood open: that press was not part of the edit.
+function restoreRows(backup, now) {
+    return backup.map(row => {
+        const Now = now.find(x => x._key === row._key);
+        return Now ? { ...row, enabled: Now.enabled } : row;
+    });
+}
+
 // ── shared frame list (one or more From/Until rows) ─────────────────────────
 
 function FrameList({ frames, onChange, settings }) {
@@ -285,7 +294,7 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
     // ── Day-group drawer open/close (with Cancel = discard) ─────────────────
     function openGroupEditor(i) { setGroupsBackup(groups); setOpenGroup(i); }
     function closeGroup(commit) {
-        if (!commit && groupsBackup) setGroups(groupsBackup);
+        if (!commit && groupsBackup) setGroups(prev => restoreRows(groupsBackup, prev));
         else if (commit && openGroup !== null)
             setGroups(prev => prev.map((g, j) => j === openGroup ? { ...g, frames: sortFrames(g.frames) } : g));
         setGroupsBackup(null);
@@ -302,7 +311,7 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
     // ── Special-date drawer open/close (with Cancel = discard) ──────────────
     function openSpecialEditor(i) { setSpecialsBackup(specials); setOpenSpecial(i); }
     function closeSpecial(commit) {
-        if (!commit && specialsBackup) setSpecials(specialsBackup);
+        if (!commit && specialsBackup) setSpecials(prev => restoreRows(specialsBackup, prev));
         else if (commit && openSpecial !== null)
             setSpecials(prev => prev.map((s, j) => j === openSpecial ? { ...s, frames: sortFrames(s.frames) } : s));
         setSpecialsBackup(null);
