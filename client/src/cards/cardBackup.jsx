@@ -22,11 +22,12 @@
 // where its status icon leads.
 // ============================================================================
 
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { COMMANDS, canRun } from '../../../shared/Shared.js';
+import { useState, useEffect, useCallback } from 'react';
+import { COMMANDS } from '../../../shared/Shared.js';
 import { useUser }  from '../context/UserContext.js';
 import { useT }     from '../context/I18nContext.jsx';
 import { useCardStatus }  from '../hooks/useCardStatus.js';
+import { useTimeSchedule } from '../hooks/useTimeSchedule.js';
 import { connectionLost } from '../hooks/useWebSocket.js';
 import CollapseCard   from '../parts/cardCollapse.jsx';
 import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
@@ -34,7 +35,6 @@ import ModalConfirm   from '../parts/modalConfirm.jsx';
 import Gate           from '../parts/gate.jsx';
 import { SectionError, CommandFixBox } from '../parts/configComponents.jsx';
 import { TimeSpecField, DayChips } from '../parts/timeSpec.jsx';
-import { maskToDays, daysToMask } from '../parts/scheduleDoRow.js';
 import { formatBytes, formatDateTime } from '../utils/display.js';
 
 const _POLL_MS       = 3000;
@@ -57,7 +57,7 @@ function duration(ms, t) {
 
 export default function BackupCard({ open, send, focus }) {
     const { t }        = useT();
-    const { settings, user } = useUser();
+    const { settings } = useUser();
 
     const [probe,    setProbe]    = useState(null);    // { host, disks } | null
     const [probing,  setProbing]  = useState(false);
@@ -70,17 +70,6 @@ export default function BackupCard({ open, send, focus }) {
     // The server may not start the setup itself (its own sudoers rule is gone or
     // older than the setup), so the card hands over the command instead.
     const [setUpRefused, setSetUpRefused] = useState(false);
-
-    // The schedule being edited: the time spec without its days, and the days
-    // as the chips' bitmask. A lit chip is a day it runs, literally — no days
-    // stored (the default) lights all seven, and none lit saves as none.
-    const [schedule, setSchedule] = useState(null);   // { spec, mask } | null
-    // An edit not yet on the server — waiting for a time, or in flight.
-    const [schedDirty,  setSchedDirty]  = useState(false);
-    const inFlight = useRef(0);
-    // The schedule is a config key, so changing it is SYSTEM_CONFIG_SET's
-    // capability, not the card's.
-    const canSchedule = canRun(user, COMMANDS.SYSTEM_CONFIG_SET);
 
     // Not set up and not permitted are ONE answer: the setup installs the tool
     // and writes its sudoers file, so running it again repairs either.
@@ -95,6 +84,11 @@ export default function BackupCard({ open, send, focus }) {
     const { status, loadStatus, loadError } = useCardStatus(send, COMMANDS.SYSTEM_BACKUP_STATUS,
         { on: open, poll: Status_ => Status_.running || Status_.setting_up, poll_ms: _POLL_MS });
     useEffect(() => { if (loadError) fail(loadError); }, [loadError, fail]);
+
+    const { schedule, editSchedule, schedDirty, canSchedule } = useTimeSchedule(send, {
+        config_key: 'backup', time_spec: status?.time_spec, loadStatus,
+        onSaving: () => setError(''), onError: fail,
+    });
 
     const lookForDisks = useCallback(() => {
         setProbing(true); setError(''); setPermErr(false);
@@ -116,40 +110,6 @@ export default function BackupCard({ open, send, focus }) {
         if (open && usable && status.set_up && !settingUp
             && !status.target && !status.running && !probe) lookForDisks();
     }, [open, usable, settingUp, status, probe, lookForDisks]);
-
-    // Seed the editor from what the server arms — unless it is mid-edit, so a
-    // poll during a run cannot overwrite what the person is typing.
-    useEffect(() => {
-        if (!status?.time_spec || schedDirty) return;
-        const { days, ...spec } = status.time_spec;
-        setSchedule({ spec, mask: days ? daysToMask(days) : 0x7F });
-    }, [status?.time_spec, schedDirty]);
-
-    // ★ Kept as it changes (design/Save_Rules_Design.md rule 1): this card
-    // has no Save. A clock time with no time picked yet would never fire, so
-    // that one waits until a time is chosen.
-    function editSchedule(patch) {
-        const next = { ...schedule, ...patch };
-        setSchedule(next);
-        setSchedDirty(true);
-        if (next.spec.type === 'fixed' && !next.spec.time) return;
-        saveSchedule(next);
-    }
-
-    // Changes made in quick succession each go up; the editor waits for the
-    // last before it takes the server's word again. A refusal puts it back
-    // (the reseed above) and says why.
-    async function saveSchedule(next) {
-        setError('');
-        inFlight.current++;
-        const time_spec = { ...next.spec, days: maskToDays(next.mask) };
-        try {
-            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { backup: { time_spec } } });
-        } catch (e) { fail(e); }
-        if (--inFlight.current > 0) return;
-        await loadStatus();
-        setSchedDirty(false);
-    }
 
     async function start(command, params) {
         setError(''); setPermErr(false);

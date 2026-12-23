@@ -9,21 +9,20 @@
 // the time, how the updates are going, and Update now. A view of App.OsUpdates
 // (server/classes/host/OsUpdates.js).
 //
-// ★ KEPT AS IT CHANGES (design/Save_Rules_Design.md rule 1): the page has no
-// Save. A clock time with no time picked yet would never come round, so that
-// one waits until a time is chosen — the Backup card's rule.
+// The time is kept as it changes: useTimeSchedule, shared with the Backup card.
 //
 // ★ THE TIME IS SHOWN ONLY WHILE NO BACKUP IS SCHEDULED. With one, the updates
 // follow each scheduled backup (user decision, 2026-11-25), and the card says
 // when that next is; the time comes back on its own when backups stop.
 // ============================================================================
 
-import { useState, useEffect, useRef } from 'react';
-import { COMMANDS, canRun } from '../../../shared/Shared.js';
+import { useState } from 'react';
+import { COMMANDS } from '../../../shared/Shared.js';
 import { useUser }    from '../context/UserContext.js';
 import { useT }       from '../context/I18nContext.jsx';
 import { useFeature } from '../hooks/useFeature.js';
 import { useCardStatus }  from '../hooks/useCardStatus.js';
+import { useTimeSchedule } from '../hooks/useTimeSchedule.js';
 import { connectionLost } from '../hooks/useWebSocket.js';
 import CollapseCard   from '../parts/cardCollapse.jsx';
 import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
@@ -31,7 +30,6 @@ import ModalConfirm   from '../parts/modalConfirm.jsx';
 import Gate           from '../parts/gate.jsx';
 import { SectionError, SectionHeading } from '../parts/configComponents.jsx';
 import { TimeSpecField, DayChips } from '../parts/timeSpec.jsx';
-import { maskToDays, daysToMask } from '../parts/scheduleDoRow.js';
 import { formatDateTime } from '../utils/display.js';
 
 const _POLL_MS = 5000;
@@ -56,20 +54,11 @@ function packageNames(Packages_, t) {
 
 export default function OsUpdatesCard({ open, send, focus }) {
     const { t }              = useT();
-    const { settings, user } = useUser();
+    const { settings }       = useUser();
     const on                 = useFeature('os_updates');
 
     const [error,      setError]      = useState('');
     const [confirming, setConfirming] = useState(false);
-
-    // The time being edited: the spec without its days, and the days as the
-    // chips' bitmask — no days stored lights all seven, none lit saves as none.
-    const [schedule,   setSchedule]   = useState(null);   // { spec, mask } | null
-    // An edit not yet on the server — waiting for a time, or in flight.
-    const [schedDirty, setSchedDirty] = useState(false);
-    const inFlight = useRef(0);
-    // The time is a config key, so changing it is SYSTEM_CONFIG_SET's capability.
-    const canSchedule = canRun(user, COMMANDS.SYSTEM_CONFIG_SET);
 
     // A run takes minutes; follow it while the page is open.
     const { status, loadStatus, loadError } = useCardStatus(send, COMMANDS.SYSTEM_OS_UPDATES_STATUS,
@@ -79,35 +68,10 @@ export default function OsUpdatesCard({ open, send, focus }) {
     // status asked for when the server is back does.
     const fail = (e) => { if (!connectionLost(e)) setError(e.message); };
 
-    // Seed the editor from what the server arms — unless it is mid-edit, so a
-    // poll during a run cannot overwrite what the person is choosing.
-    useEffect(() => {
-        if (!status?.time_spec || schedDirty) return;
-        const { days, ...spec } = status.time_spec;
-        setSchedule({ spec, mask: days ? daysToMask(days) : 0x7F });
-    }, [status?.time_spec, schedDirty]);
-
-    function editSchedule(patch) {
-        const next = { ...schedule, ...patch };
-        setSchedule(next);
-        setSchedDirty(true);
-        if (next.spec.type === 'fixed' && !next.spec.time) return;
-        saveSchedule(next);
-    }
-
-    // Changes made in quick succession each go up; the editor waits for the
-    // last before it takes the server's word again. A refusal puts it back.
-    async function saveSchedule(next) {
-        setError('');
-        inFlight.current++;
-        const time_spec = { ...next.spec, days: maskToDays(next.mask) };
-        try {
-            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { os_updates: { time_spec } } });
-        } catch (e) { fail(e); }
-        if (--inFlight.current > 0) return;
-        await loadStatus();
-        setSchedDirty(false);
-    }
+    const { schedule, editSchedule, schedDirty, canSchedule } = useTimeSchedule(send, {
+        config_key: 'os_updates', time_spec: status?.time_spec, loadStatus,
+        onSaving: () => setError(''), onError: fail,
+    });
 
     async function updateNow() {
         setConfirming(false);
