@@ -1040,7 +1040,7 @@ export default function RoutineEditPage({
                 // Group target — server returns the intersected action list
                 setPickerGroupCid(a.target_cid);
                 setPickerNodeCid(''); setPickerEpCid('');
-                restoreGroupActionSelection(a.target_cid, null, null, a.command || '', storedSettings(a));
+                restoreActionSelection(a.target_cid, a.command || '', storedSettings(a));
 
             } else {
                 // Individual cluster target — a kit member's reopens on its kit.
@@ -1068,27 +1068,16 @@ export default function RoutineEditPage({
      *   otherwise filter out. Passed ONLY when restoring a stored action; a
      *   picker being filled in fresh sends nothing and is filtered as before.
      *   See ROUTINE_GET_ENDPOINT_ACTIONS for what goes wrong without it.
+     *
+     * A service's own actions, or for a group the ones every member supports.
      */
-    async function loadEndpointActions(endpoint_cid, Keep_ = null) {
-        if (!endpoint_cid) { setActionsList([]); return []; }
+    async function loadActions(target_cid, Keep_ = null) {
+        if (!target_cid) { setActionsList([]); return []; }
         setActionsLoading(true); setActionsList([]);
         try {
-            const result = await send(ROUTINE_GET_ENDPOINT_ACTIONS, { endpoint_cid, ...Keep_ });
-            const actions = result.actions || [];
-            setActionsList(actions);
-            return actions;
-        } catch { return []; }
-        finally { setActionsLoading(false); }
-    }
-
-    // Fetches the intersection of actions supported by all members of a group.
-    // Response shape is identical to loadEndpointActions so the rest of the
-    // picker renders without any branching.
-    async function loadGroupActions(cluster_group_cid, Keep_ = null) {
-        if (!cluster_group_cid) { setActionsList([]); return []; }
-        setActionsLoading(true); setActionsList([]);
-        try {
-            const result = await send(ROUTINE_GET_GROUP_ACTIONS, { cluster_group_cid, ...Keep_ });
+            const result = await (isGroupCid(target_cid)
+                ? send(ROUTINE_GET_GROUP_ACTIONS,    { cluster_group_cid: target_cid, ...Keep_ })
+                : send(ROUTINE_GET_ENDPOINT_ACTIONS, { endpoint_cid: target_cid, ...Keep_ }));
             const actions = result.actions || [];
             setActionsList(actions);
             return actions;
@@ -1181,73 +1170,13 @@ export default function RoutineEditPage({
         return kitOfMember(devices, endpoint_cid)?.device_cid ?? endpoint_cid;
     }
 
-    async function restoreActionSelection(cluster_cid, command_name_or_attr_name, stored) {
-        const ep_cid  = pickedThrough(cluster_cid);
-        const p       = stored;
-        // What this row ALREADY points at, handed to the server so it is not
-        // filtered out of the list this restore has to match against. A "?"
-        // names no one command, so it keeps nothing — the stand-in below is
-        // found among the askable commands, which are offered anyway.
-        const Keep_   = p.attribute_id !== undefined ? { keep_attribute_id: p.attribute_id }
-                      : isMark(command_name_or_attr_name) || !command_name_or_attr_name ? null
-                      : { keep_command: command_name_or_attr_name };
-        const actions = await loadEndpointActions(ep_cid, Keep_);
-        let match     = null;
-        let asking    = false;
-
-        if (p.attribute_id !== undefined) {
-            // write_attribute action — match by cluster_cid + attribute_id
-            match = actions.find(a =>
-                a.kind === 'attribute' &&
-                a.cluster_cid === cluster_cid &&
-                String(a.attribute_id) === String(p.attribute_id)
-            );
-        } else if (isMark(command_name_or_attr_name)) {
-            // The command itself is the question, so there is no one action to
-            // restore — every askable command on this cluster is equally the
-            // answer. The first stands in as the representative (it carries the
-            // cluster and kind the form needs) and the box below says the caller
-            // chooses; the picker shows the question, not this stand-in.
-            match  = askableCommandsOn(actions, cluster_cid)[0] ?? null;
-            asking = true;
-        } else {
-            // command action — match by cluster_cid + action_name
-            match = actions.find(a =>
-                a.kind === 'command' &&
-                a.cluster_cid === cluster_cid &&
-                a.action_name === command_name_or_attr_name
-            );
-        }
-
-        if (!match) return;
-
-        setActionForm(prev => prev ? { ...prev, draft: {
-            ...prev.draft,
-            target_cid:          match.cluster_cid,
-            command:             match.action_name,
-            ask_command:         asking,
-            kind:                match.kind,
-            command_id:          match.kind === 'command'   ? match.command_id             : '',
-            attribute_id:        match.kind === 'attribute' ? String(match.attribute_id)   : '',
-            attr_value_category: match.kind === 'attribute' ? match.value_category         : '',
-            attr_value_options:  match.kind === 'attribute' ? (match.value_options ?? [])  : [],
-            attr_value:          match.kind === 'attribute' && p.value !== undefined ? String(p.value) : '',
-        }} : prev);
-
-        if (match.kind === 'command') {
-            await loadArgSchema(match.cluster_cid, match.command_id, Object.keys(p).length > 0 ? p : null);
-        }
-    }
-
-    /**
-     * Restore a group action when editing an existing action whose target_cid
-     * is a cluster_group_cid. Loads actions from the first member's endpoint
-     * (all group members share the same cluster_id), then matches the saved
-     * command or attribute and updates the draft — keeping target_cid as the
-     * group cid, not the individual cluster cid.
-     */
-    async function restoreGroupActionSelection(group_cid, _firstClusterCid, _ep_cid, command_name, stored) {
-        const p       = stored;
+    // Fill the form from a stored action. `target_cid` is the cluster it acts on,
+    // or a group: a group's stays the group's own, so an action there is matched
+    // by its command or attribute alone.
+    async function restoreActionSelection(target_cid, command_name, stored) {
+        const is_group = isGroupCid(target_cid);
+        const onTarget = a => is_group || a.cluster_cid === target_cid;
+        const p        = stored;
         // What this row ALREADY points at, handed to the server so it is not
         // filtered out of the list this restore has to match against. A "?"
         // names no one command, so it keeps nothing — the stand-in below is
@@ -1255,17 +1184,29 @@ export default function RoutineEditPage({
         const Keep_   = p.attribute_id !== undefined ? { keep_attribute_id: p.attribute_id }
                       : isMark(command_name) || !command_name ? null
                       : { keep_command: command_name };
-        const actions = await loadGroupActions(group_cid, Keep_);
+        const actions = await loadActions(is_group ? target_cid : pickedThrough(target_cid), Keep_);
         let match     = null;
+        let asking    = false;
 
         if (p.attribute_id !== undefined) {
+            // write_attribute action
             match = actions.find(a =>
                 a.kind === 'attribute' &&
+                onTarget(a) &&
                 String(a.attribute_id) === String(p.attribute_id)
             );
+        } else if (isMark(command_name)) {
+            // The command itself is the question, so there is no one action to
+            // restore — every askable command on this cluster is equally the
+            // answer. The first stands in as the representative (it carries the
+            // cluster and kind the form needs) and the box below says the caller
+            // chooses; the picker shows the question, not this stand-in.
+            match  = askableCommandsOn(actions, target_cid)[0] ?? null;
+            asking = true;
         } else {
             match = actions.find(a =>
                 a.kind === 'command' &&
+                onTarget(a) &&
                 a.action_name === command_name
             );
         }
@@ -1274,8 +1215,9 @@ export default function RoutineEditPage({
 
         setActionForm(prev => prev ? { ...prev, draft: {
             ...prev.draft,
-            target_cid:          group_cid,          // keep the group cid, not the member's cluster
+            target_cid:          is_group ? target_cid : match.cluster_cid,
             command:             match.action_name,
+            ask_command:         asking,
             kind:                match.kind,
             command_id:          match.kind === 'command'   ? match.command_id             : '',
             attribute_id:        match.kind === 'attribute' ? String(match.attribute_id)   : '',
@@ -1426,7 +1368,7 @@ export default function RoutineEditPage({
         if (value.startsWith('Group.')) {
             setPickerGroupCid(value);
             setPickerNodeCid(''); setPickerEpCid('');
-            const actions = await loadGroupActions(value);
+            const actions = await loadActions(value);
             if (applyCarriedSelection(carry, actions, value)) return;
             if (actions.length === 1) onActionChange(actions[0], value);
             return;
@@ -1437,7 +1379,7 @@ export default function RoutineEditPage({
         setPickerGroupCid('');
         setPickerNodeCid(parseId(value).node_cid ?? '');
         setPickerEpCid(value);
-        const actions = await loadEndpointActions(value);
+        const actions = await loadActions(value);
         if (applyCarriedSelection(carry, actions, '')) return;
         if (actions.length === 1) onActionChange(actions[0], '');
     }
