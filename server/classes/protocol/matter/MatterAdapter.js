@@ -24,7 +24,6 @@
 //     getEndpointList(node_id)        reads from _SYNC_CACHE
 //     getClusterList(node_id, ep_id)  reads from _SYNC_CACHE
 // - ProtocolAdapter runtime interface:
-//     readEndpointState()             reads live attribute values
 //     sendAttributeCommand()          generic attribute -> Matter command
 //     sendAttributeCommandEntry()     pre-resolved command -> Matter command
 //
@@ -38,7 +37,7 @@
 // ============================================================================
 
 import { exec }                   from 'child_process';
-import fs, { promises as fsp }    from 'fs';
+import fs                         from 'fs';
 import path                       from 'path';
 import { promisify }              from 'util';
 import { MATTER_STORE_NAME, MatterFabric } from './MatterFabric.js';
@@ -100,11 +99,6 @@ export class MatterAdapter extends ProtocolAdapter {
     // be reached after the handshake may never produce a final failure. See shared
     // COMMISSION_TIMEOUT_MS.
     static COMMISSION_TIMEOUT_MS = COMMISSION_TIMEOUT_MS;
-    // A firmware check resolves against the Distributed Compliance Ledger over the
-    // internet, so it depends on a link the rest of the protocol never touches.
-    static FIRMWARE_TIMEOUT_MS = 120000;
-
-    static FABRIC_IPS_TTL_MS  = 5 * 60 * 1000;  // rebuild the fabric-node IP set at most every 5 min
     // RECONNECT_DELAY_MS and the reconnect loop itself are inherited from
     // ProtocolAdapter — every protocol retries a missing server the same way.
 
@@ -713,34 +707,6 @@ export class MatterAdapter extends ProtocolAdapter {
         }
 
         return endpoint_list;
-    }
-
-    // ========================================================================
-    // PROTOCOL ADAPTER - RUNTIME INTERFACE
-    // ========================================================================
-
-    /**
-     * Read current attribute values from a live endpoint.
-     * Used by EndpointManager.loadEndpoints() to populate initial state.
-     *
-     * @param {number}   node_id
-     * @param {number}   endpoint_id
-     * @param {object[]} Attribute_Mappings  [{ cluster_id, attribute_id, name }, ...]
-     * @returns {Promise<object>} attribute name -> current value
-     */
-    async readEndpointState(node_id, endpoint_id, Attribute_Mappings) {
-        const state = {};
-
-        for (const Mapping of Attribute_Mappings) {
-            const value = await this.readAttribute(
-                node_id, endpoint_id, Mapping.cluster_id, Mapping.attribute_id
-            );
-            if (value !== null) {
-                state[Mapping.name] = value;
-            }
-        }
-
-        return state;
     }
 
     // ========================================================================
@@ -2894,10 +2860,6 @@ export class MatterAdapter extends ProtocolAdapter {
         const now_us     = Number(process.hrtime.bigint() / 1000n);
         const running_ms = started > 0 ? Math.max(0, (now_us - started) / 1000) : 0;
         return { in_use: true, active: active === 'active', state: active, started, running_ms };
-    }
-
-    getFabric() {
-        return this.Fabric;
     }
 
     // ========================================================================

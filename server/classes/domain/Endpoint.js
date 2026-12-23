@@ -16,16 +16,14 @@
 // device_service, written by Device.syncNode(); an offline node is re-indexed
 // from there. There is no `endpoint` table.
 //
-// Clusters are NOT stored here. cluster_ids is a plain int array used
-// by DeviceService.getAttributeMappings() during state loading.
+// Clusters are NOT stored here. cluster_ids is a plain int array.
 // No parent Node reference.
 //
 // Design notes:
 //   - The composite ID is the single source of truth. Components (fabric_cid,
 //     node_id, endpoint_id, protocol) are parsed from it at construction and
 //     stored directly to avoid repeated parsing on every access.
-//   - State is runtime-only (not persisted). Populated by reading from the
-//     protocol adapter during DeviceService.loadEndpointState().
+//   - State is runtime-only (not persisted).
 //
 // IMPORTANT NOTE: User-facing display term for an endpoint is "service" (mobile app / end-user UI).
 // "Endpoint" is the developer/protocol term used everywhere in code, database, and console.

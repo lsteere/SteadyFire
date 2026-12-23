@@ -124,8 +124,6 @@ export class LocalAdapter extends ProtocolAdapter {
         return true;
     }
 
-    getFabric()   { return this.Fabric; }
-
     /**
      * Read config.audio_devices into the endpoint map.
      *
@@ -254,19 +252,6 @@ export class LocalAdapter extends ProtocolAdapter {
         const endpoint_id = outputEndpointId(output_id);
         if (!this.Fabric || !this._OUTPUTS.has(endpoint_id)) return null;
         return buildId(this.Fabric.fabric_cid, LocalAdapter.NODE_ID, endpoint_id, LocalAdapter.ONOFF_CLUSTER_ID);
-    }
-
-    async readEndpointState(node_id, endpoint_id, Attribute_Mappings) {
-        const Output_ = this._output(node_id, endpoint_id);
-        if (!Output_) return {};
-
-        const state = {};
-        for (const m of Attribute_Mappings) {
-            if (m.cluster_id === LocalAdapter.ONOFF_CLUSTER_ID && m.attribute_id === LocalAdapter.ONOFF_ATTRIBUTE_ID) {
-                state[m.name] = this._isSounding(Output_);
-            }
-        }
-        return state;
     }
 
     /**

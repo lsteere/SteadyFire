@@ -281,10 +281,6 @@ export class YoLinkAdapter extends ProtocolAdapter {
         return !!(this._Cloud.token && this._mqtt?.connected);
     }
 
-    getFabric() {
-        return this.Fabric;
-    }
-
     // The link, and why it is down when the reason is one a person can act on.
     // Gaps show as monitor.gap_<code>.
     async health() {
@@ -831,32 +827,6 @@ export class YoLinkAdapter extends ProtocolAdapter {
     // ========================================================================
     // PROTOCOL ADAPTER - RUNTIME INTERFACE
     // ========================================================================
-
-    async readEndpointState(node_id, endpoint_id, Attribute_Mappings) {
-        const Device = this._DEVICES.get(node_id);
-        if (!Device) return {};
-        if (!this._Catalog.endpoint(Device.type, endpoint_id)) return {};
-
-        const raw  = await this._readRawState(node_id);
-        this._SYNC_CACHE.set(node_id, raw);
-
-        // Index THIS endpoint's freshly extracted canonical values by
-        // "cluster/attr" so we can answer each requested mapping.
-        const values = new Map();
-        for (const a of this._backfillRssi(node_id, this._Catalog.extract(Device.type, endpoint_id, raw))) {
-            // Inferred attributes are omitted rather than answered: a re-read
-            // asks the DEVICE what is true, and on this one the answer would be
-            // the declared default dressed up as a fresh reading.
-            if (a.value != null && !a.inferred) values.set(`${a.cluster_id}/${a.attribute_id}`, a.value);
-        }
-
-        const state = {};
-        for (const m of Attribute_Mappings) {
-            const v = values.get(`${m.cluster_id}/${m.attribute_id}`);
-            if (v !== undefined) state[m.name] = v;
-        }
-        return state;
-    }
 
     async sendClusterCommand(cluster_cid, command_name, value = null) {
         const { node_id, endpoint_id, cluster_id } = parseId(cluster_cid);   // node_id is the deviceId string

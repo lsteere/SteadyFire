@@ -182,54 +182,6 @@ export class DeviceService {
     }
 
     // ========================================================================
-    // ENDPOINT STATE LOADING
-    // ========================================================================
-
-    /**
-     * Load current state for an endpoint by querying its cluster attributes
-     * and reading live values through the protocol adapter.
-     *
-     * @param {Endpoint} Endpoint
-     * @returns {Promise<object>} state object
-     */
-    async loadEndpointState(Endpoint) {
-        const attrMappings = this.getAttributeMappings(Endpoint);
-
-        if (attrMappings.length === 0) return {};
-
-        const Adapter = this.app.adapterFor(Endpoint.protocol);
-        if (Adapter) {
-            return await Adapter.readEndpointState(Endpoint.node_id, Endpoint.endpoint_id, attrMappings);
-        }
-
-        log(this.app, 'WARN', 'DeviceService', `No adapter found for protocol "${Endpoint.protocol}"`);
-        return {};
-    }
-
-    /**
-     * Get the attribute mappings for an endpoint.
-     * Returns the cluster/attribute pairs that should be read
-     * from the physical endpoint to populate state.
-     *
-     * @param {Endpoint} Endpoint
-     * @returns {Promise<Array<{cluster_id: number, attribute_id: number, name: string}>>}
-     */
-    getAttributeMappings(Endpoint) {
-        if (!Endpoint || !Endpoint.cluster_ids || Endpoint.cluster_ids.length === 0) return [];
-
-        const results = [];
-
-        for (const cluster_id of Endpoint.cluster_ids) {
-            const clusterAttrs = this.app.Dictionaries.ATTRIBUTE_DICT?.[Endpoint.protocol]?.[cluster_id] ?? {};
-            for (const [attribute_id, attr] of Object.entries(clusterAttrs)) {
-                results.push({ cluster_id, attribute_id: Number(attribute_id), name: attr.name });
-            }
-        }
-
-        return results;
-    }
-
-    // ========================================================================
     // NODE ACCESS
     // ========================================================================
 

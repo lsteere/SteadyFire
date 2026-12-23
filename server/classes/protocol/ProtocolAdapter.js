@@ -27,7 +27,6 @@
 // implementation detail of the concrete adapter.
 //
 // Runtime interface -- called during normal operation:
-//   readEndpointState(node_id, endpoint_id, attr_mappings)
 //   sendClusterCommand(cluster_cid, command_name, value)
 //   reportedUnit(cluster_cid, attribute_id)   the unit this device reports in
 //   isStateless(cluster_cid)                  takes commands, reports no state
@@ -92,7 +91,7 @@
 //   static startRefusal(config)                switched on, but cannot start: why
 //   static saveRefusal(config)                 settings that may not be saved: why
 //   static upgradeConfig(config)               drop settings a release retired
-//   connect() / disconnect() / isConnected() / getFabric()
+//   connect() / disconnect() / isConnected()
 //
 // Health interface -- this protocol's rows on the System Monitor:
 //   health()                                   its own row: reachable + gaps
@@ -1216,15 +1215,6 @@ export class ProtocolAdapter {
     }
 
     /**
-     * The Fabric domain object owned by this adapter.
-     * Available after connect() resolves.
-     * @returns {Fabric}
-     */
-    getFabric() {
-        throw new Error(`${this.constructor.name}.getFabric() not implemented`);
-    }
-
-    /**
      * Why this protocol, switched on, cannot be started with `config` as it
      * stands — one sentence for the log — or null when it can. Asked by
      * Server.js before constructing the adapter. A refusal skips the adapter
@@ -1501,19 +1491,6 @@ export class ProtocolAdapter {
     // ========================================================================
     // RUNTIME INTERFACE
     // ========================================================================
-
-    /**
-     * Read current attribute values from a live endpoint.
-     * Used by DeviceService.loadEndpointState() to populate initial state.
-     *
-     * @param {number}   node_id
-     * @param {number}   endpoint_id
-     * @param {object[]} attribute_mappings  [{ cluster_id, attribute_id, name }, ...]
-     * @returns {Promise<object>} attribute name -> current value
-     */
-    async readEndpointState(node_id, endpoint_id, attribute_mappings) {
-        throw new Error(`${this.constructor.name}.readEndpointState() not implemented`);
-    }
 
     /**
      * Send a cluster command to a device. Resolves once the device has it;
