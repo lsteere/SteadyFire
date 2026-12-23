@@ -1407,6 +1407,13 @@ export function formatPascalCase(str) {
         .trim();
 }
 
+// The same, for a name that may be camelCase or missing: "moveToLevel" →
+// "Move To Level", nothing → "".
+export function toWords(str) {
+    const words = formatPascalCase(str || '');
+    return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 // Format a duration in seconds as compact h/m/s, skipping zero parts.
 //   75   → "1m 15s"
 //   3600 → "1h"

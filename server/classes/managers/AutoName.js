@@ -34,7 +34,7 @@
 // ============================================================================
 
 import { BLOCK, STEP, STOP_WITH_ERROR, isBlockMarker, repeatSpec } from '../../../shared/RoutineBlocks.js';
-import { COMMANDS, DAYS }               from '../../../shared/Shared.js';
+import { COMMANDS, DAYS, toWords }      from '../../../shared/Shared.js';
 import { ENTITY, parseId, baseCid } from '../../../shared/cid.js';
 import { log, cidName, answerName, endpointIdentity, hardwareName, isAutoName, markAutoName, stripAutoName, AUTO_NAME_PREFIX, isEnabled } from '../../../shared/Utils.js';
 import { resolveSourceDisplayValue }    from '../client/command/_shared.js';
@@ -677,7 +677,7 @@ export class AutoName {
                 // raw spelling would put a sixteen-digit float in a name. The
                 // dictionary already knows how to print it — precision and unit
                 // — and that is the same rule every reading is reported with.
-                return await compose(`Set ${_toWords(action.command || 'Attribute')}`,
+                return await compose(`Set ${toWords(action.command || 'Attribute')}`,
                                      this._attrValueText(action));
             }
             case STEP.COMMAND: {
@@ -687,9 +687,9 @@ export class AutoName {
                     const shown = (v && typeof v === 'object' && Array.isArray(v.curve)) ? 'By time of day'
                         : (typeof v === 'string' && v.startsWith(`${ENTITY.SOUND}.`)) ? await cidName(this.App, v)
                         : v;
-                    return `${_toWords(k)}: ${shown}`;
+                    return `${toWords(k)}: ${shown}`;
                 }))).join(', ');
-                return await compose(_toWords(action.command || '?'), detail);
+                return await compose(toWords(action.command || '?'), detail);
             }
             case STEP.DELAY: {
                 const s = (action.delay_ms ?? 0) / 1000;
@@ -989,15 +989,6 @@ export class AutoName {
 // ============================================================================
 // Local helpers
 // ============================================================================
-
-/** "MoveToLevel" → "Move To Level" */
-function _toWords(str) {
-    if (!str) return '';
-    return str
-        .replace(/([A-Z])/g, ' $1')
-        .replace(/^\s/, '')
-        .replace(/^(.)/, s => s.toUpperCase());
-}
 
 // How many of a curve's points, or a Do schedule's time-frames, a description
 // spells out before it counts the rest instead.

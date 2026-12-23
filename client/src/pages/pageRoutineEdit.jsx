@@ -24,7 +24,7 @@ import { CancelIcon, CheckIcon, DragIcon, FavoriteButton, AddIcon, ModeGlyph, Ch
 import SaveButton from '../parts/buttonSave.jsx';
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon, watchImageMaps } from '../parts/deviceComponents.jsx';
 import { useState, useRef, useEffect, useId } from 'react';
-import { COMMANDS, canRun, formatPascalCase } from '../../../shared/Shared.js';
+import { COMMANDS, canRun, formatPascalCase, toWords } from '../../../shared/Shared.js';
 import { parseId, isGroupCid, isKitCid, TARGET } from '../../../shared/cid.js';
 import { toDisplayTemp, fromDisplayTemp, tempUnitLabel } from '../utils/display.js';
 import { isSystemRoutine, pickableRoutines, watchKindLabelKey, KIND_LABEL_KEY,
@@ -259,16 +259,6 @@ function storedSettings(a) {
 // askableCommandsOn / askableClusters — WHICH COMMANDS A CALLER MAY BE ASKED TO
 // NAME — live in utils/behavior.js, because the run picker's "?" quick action
 // asks the identical question of the identical payload. Do not restate them.
-
-// Convert PascalCase / camelCase to readable words: "MoveToLevel" → "Move to Level"
-function toWords(str) {
-    if (!str) return '';
-    return str
-        .replace(/([A-Z])/g, ' $1')
-        .replace(/^\s/, '')
-        .replace(/^(.)/, s => s.toUpperCase());
-}
-
 
 // Options:
 //   labelFor    — (target_cid) => useLabel().fromCid() parsed parts; appends the
