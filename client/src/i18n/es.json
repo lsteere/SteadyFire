@@ -431,7 +431,7 @@
   "commission.phone_refused": "Este navegador no pudo abrir su lista de Bluetooth. Ponlo en servicio a través del servidor.",
   "commission.in_progress_phone": "Poniendo en servicio a través del Bluetooth de este teléfono. Mantén esta pantalla abierta y el teléfono cerca del dispositivo hasta que se una a la red; suele tardar un minuto.",
   "commission.open_helper": "Abrir el ayudante",
-  "commission.helper_hint": "{brand} Helper se abre y encuentra el dispositivo por su código. Mantén el teléfono junto al dispositivo.",
+  "commission.helper_hint": "Si el dispositivo está a más de unos 3 metros del servidor, abre {brand} Helper. Usa el Bluetooth de este teléfono, así que mantén el teléfono junto al dispositivo.",
   "helper_app.search": "Buscar con este teléfono",
   "helper_app.enter_code": "Introducir o escanear un código",
   "helper_app.opening": "Abriendo {brand} Helper…",

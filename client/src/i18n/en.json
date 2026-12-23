@@ -430,7 +430,7 @@
   "commission.phone_refused": "This browser could not open its Bluetooth list. Pair through the server instead.",
   "commission.in_progress_phone": "Commissioning through this phone's Bluetooth. Keep this screen open and the phone near the device until the device has joined the network, usually about a minute.",
   "commission.open_helper": "Open the helper",
-  "commission.helper_hint": "The {brand} Helper opens and finds the device by its code. Keep the phone next to the device.",
+  "commission.helper_hint": "If the device is more than about 3 m (10 ft) from the server, open the {brand} Helper instead. It uses this phone's Bluetooth, so keep the phone next to the device.",
   "helper_app.search": "Search with this phone",
   "helper_app.enter_code": "Enter or scan a code",
   "helper_app.opening": "Opening the {brand} Helper…",

@@ -7,11 +7,11 @@
 // The way to the Android helper app (design/Bluetooth_Helper_Design.md section
 // 12). On an Android phone, Add Device asks how: search with this phone, or
 // enter a code. Searching opens the helper, which does the rest on its own
-// screen; a code entered in the app and a waiting device's card come here too,
-// straight to opening it, on a phone that has it.
+// screen. On a phone that has it, a waiting device's card comes straight to opening
+// it, and so does "Open the helper" beside Commission once a code is entered.
 //
 // ★ NO SETTING AND NOTHING TO TRY. A visit that connects is remembered by this
-// browser for this person (utils/helperApp.js), and the helper is used from then on.
+// browser for this person (utils/helperApp.js), and the helper is offered from then on.
 //
 // ★ IT GOES HOME FIRST, so leaving the helper shows Home, where what was added is.
 //
