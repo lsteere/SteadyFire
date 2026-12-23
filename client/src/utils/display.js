@@ -80,16 +80,6 @@ export function readingValueText(reading, settings) {
         : primaryAttrText(reading, settings);
 }
 
-// Should this attribute's value render in the active ("hot") color on a card?
-// True when the attribute is explicitly hot (hot_value === 1) OR when it has no
-// hot/cold concept at all (hot_value == null) — i.e. telemetry/measurement
-// readings such as temperature, humidity, and illuminance, which read as live
-// data and should stand out while the service is online. Only explicitly
-// "cold" states (hot_value === 0, e.g. Off / Closed / Unoccupied) stay dim.
-export function isHotValue(attr) {
-    return !!attr && attr.hot_value !== 0;
-}
-
 // Is this value type a temperature or a temperature difference — the two
 // types whose unit follows the user's °F/°C setting rather than the reading.
 export function isTemperatureType(type) {

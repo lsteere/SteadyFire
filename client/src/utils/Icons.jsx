@@ -326,7 +326,6 @@ export const PowerIcon            = (props) => <Glyph d={_d('Power')} {...props}
 export const EnabledIcon          = (props) => <Glyph d={_d('Zap')} {...props} />;
 export const PauseIcon            = (props) => <Glyph d={_d('CirclePause')} {...props} />;
 export const ChevyRightIcon       = (props) => <Glyph d={_d('ChevronRightIcon')} {...props} />;
-export const ChevyUpIcon          = (props) => <Glyph d={_d('ChevronUpIcon')} {...props} />;
 export const BeginningIcon        = (props) => <Glyph d={_d('ArrowLeftToLine')} {...props} />;
 export const DeviceIcon           = (props) => <Glyph d={_d('Device')} {...props} />;
 export const GroupIcon            = (props) => <Glyph d={_d('LayoutGrid')} {...props} />;
@@ -369,11 +368,8 @@ export const ScheduleDoIcon       = (props) => <Glyph d={_d('Wand')} {...props} 
 export const ScheduleAllowIcon    = (props) => <Glyph d={_d('Handshake')} {...props} />;
 export const SCHEDULE_ICONS = { do: ScheduleDoIcon, allow: ScheduleAllowIcon, curve: CurveIcon };
 export const SliderIcon           = (props) => <Glyph d={_d('SliderVertical')} {...props} />;
-export const AlertIcon            = (props) => <Glyph d={_d('BellElectric')} {...props} />;
 // Something is WRONG with this record — the mark that fronts a reason line.
-// Named for the product's word ("Current Issues", the System Problems page);
-// AlertIcon above is the Alert entity (a notification), which is a different
-// thing and must not be borrowed for this.
+// Named for the product's word ("Current Issues", the System Problems page).
 export const IssueIcon            = (props) => <Glyph d={_d('TriangleAlert')} {...props} />;
 export const SettingsIcon         = (props) => <Glyph d={_d('Settings2')} {...props} />;
 // The developer's own corner of a page — the Device Catalog / Properties /
@@ -436,8 +432,6 @@ export const LockIcon             = (props) => <Glyph d={_d('Lock')} {...props} 
 export const EyeIcon              = (props) => <Glyph d={_d('Eye')} {...props} />;
 export const EyeOffIcon           = (props) => <Glyph d={_d('EyeOff')} {...props} />;
 export const ShareIcon            = (props) => <Glyph d={_d('Share2')} {...props} />;
-export const CheckboxIcon         = (props) => <Glyph d={_d('Square')} {...props} />;
-export const CheckboxCheckedIcon  = (props) => <Glyph d={_d('SquareCheck')} {...props} />;
 export const CircleIcon           = (props) => <Glyph d={_d('Circle')} {...props} />;
 export const CircleCheckIcon      = (props) => <Glyph d={_d('CircleCheck')} {...props} />;
 // A plain check: Done on a sub-form whose change goes into an editor's draft,
@@ -445,10 +439,8 @@ export const CircleCheckIcon      = (props) => <Glyph d={_d('CircleCheck')} {...
 // why it is not SaveIcon (design/Save_Rules_Design.md rule 5). CircleCheckIcon
 // is a note's checkbox.
 export const CheckIcon            = (props) => <Glyph d={_d('Check')} {...props} />;
-export const SyncedIcon           = (props) => <Glyph d={_d('Cloud')} {...props} />;
 export const UnsyncedIcon         = (props) => <Glyph d={_d('CloudOff')} {...props} />;
-// A vendor's cloud on the network map — the same artwork as Synced, a
-// different meaning.
+// A vendor's cloud on the network map.
 export const VendorCloudIcon      = (props) => <Glyph d={_d('Cloud')} {...props} />;
 export const TodoListIcon         = (props) => <Glyph d={_d('ListTodo')} {...props} />;
 export const StarIcon             = (props) => <Glyph d={_d('Star')} fill="none" {...props} />;

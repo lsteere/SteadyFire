@@ -437,12 +437,6 @@ export function routinesControlEndpoint(routineCids, epCids, routineMap, groups)
         .some(rcid => routineControlsEndpoint(routineMap?.get?.(rcid), epCids, groups));
 }
 
-// "Control this" reverse lens for a WATCH: does any routine it runs act on the
-// service? (watch-default run + per-source Do runs.)
-export function watchControlsEndpoint(watch, epCids, routineMap, groups) {
-    return routinesControlEndpoint(watchRoutineCids(watch), epCids, routineMap, groups);
-}
-
 // ── groupBySharedParents ─────────────────────────────────────────────────────
 // Collapses a two-level "parent → the things it runs" listing so that NEITHER
 // side repeats. The relation is many-to-many — three modes can run one routine,
@@ -489,13 +483,6 @@ export function groupBySharedParents(entries) {
         blocks.get(key).children.push(child_key);
     }
     return [...blocks.values()];
-}
-
-// "Control this" reverse lens for a WATCH against a GROUP subject: does any
-// routine it runs act on the group directly (action target_cid === group_cid)?
-export function watchControlsGroup(watch, cluster_group_cid, routineMap) {
-    return reachableRoutineCids(watchRoutineCids(watch), routineMap).some(rcid =>
-        routineControlsGroup(routineMap?.get?.(rcid), cluster_group_cid));
 }
 
 // Behavior counts for a SUBJECT — the SINGLE source of truth shared by the
@@ -632,12 +619,6 @@ export function subjectBehaviorCounts(subject, { watches = [], routines = [], gr
         curves:    curveCids.size,
         used_by:   Object.fromEntries([...usedOwners].map(([kind, owners]) => [kind, owners.size])),
     };
-}
-
-// "Also affected by" for a MODE: does any routine it runs on select/deselect
-// act on the service? (mode.routine_cids comes from MODE_GET_ALL.)
-export function modeControlsEndpoint(mode, epCids, routineMap, groups) {
-    return routinesControlEndpoint(mode?.routine_cids, epCids, routineMap, groups);
 }
 
 /**
