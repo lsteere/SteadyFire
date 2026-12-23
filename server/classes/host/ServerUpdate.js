@@ -175,6 +175,8 @@ export class ServerUpdate {
             available:          !reason,
             unavailable_reason: reason,
             running_version:    this.App.version,
+            // Where the installer put it, for the command the card shows instead.
+            install_root:       installRoot(),
             check_enabled:      !!Check?.enabled,
             latest:             Check?.latest ?? null,
             update_available:   !!Check?.update_available,

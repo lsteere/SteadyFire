@@ -280,7 +280,7 @@ export default function ServerUpdateCard({ open, send, focus }) {
                         <div className="drawer-item drawer-item--stack">
                             <span className="font-md">{t(`serverupdate.unavailable_${status.unavailable_reason}`)}</span>
                             {newer && status.unavailable_reason !== 'not_ours' && (
-                                <span className="font-md dim" style={{ overflowWrap: 'anywhere' }}>{t('matter.app_update_hint')}</span>
+                                <span className="font-md dim" style={{ overflowWrap: 'anywhere' }}>{t('matter.app_update_hint', { prefix: status.install_root })}</span>
                             )}
                         </div>
                     )}
