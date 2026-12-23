@@ -12,7 +12,7 @@ import { formatPascalCase } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
 import { pickImageState } from '../../../shared/ImageStates.js';
 import { readingValueText } from '../utils/display.js';
-import { deviceLabel, qualifyLabel, compareLabels } from '../utils/labels.js';
+import { qualifyLabel, compareLabels } from '../utils/labels.js';
 import { readingCid, readingLabel, serviceWorstBand, wearsRange } from '../utils/attributes.js';
 import { placements } from '../utils/placements.js';
 import { sourceGroupCid } from '../utils/behavior.js';
@@ -302,7 +302,6 @@ export function EndpointIcon({ svc, iconHeight = CARD_ICON_HEIGHT, online, varia
 // the Range of the value that is worst right now.
 export function PictureChip({ svc, online = true, variant = 'detail' }) {
     const { settings } = useUser();
-    const { t } = useT();
     const opener  = useRangeView();
     const open    = variant === 'card' ? null : opener;
     const picture = placements(svc, { onCard: variant === 'card' }).picture;

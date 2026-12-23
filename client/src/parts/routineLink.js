@@ -40,9 +40,6 @@ import { paramValueLabel } from '../utils/args.js';
 import { newKey } from '../utils/helpers.js';
 import { enabledFlag } from '../../../shared/Utils.js';
 
-/** Every link is a routine. Kept as a function so callers read the same. */
-export const itemKind = () => 'routine';
-
 /** The cid this link points at. */
 export const itemId = (item) => item.routine_cid;
 
@@ -124,7 +121,7 @@ export function linkedSig(linked) {
  */
 export function linkedName(item, routine, t, settings) {
     const base = item.name || itemId(item);
-    if (itemKind(item) !== 'routine' || !routine?.is_parameterized) return base;
+    if (!routine?.is_parameterized) return base;
     return routineDisplayName(base, true,
         paramValueLabel(item.answer, t, settings, routine.param_type, routine.param_options));
 }

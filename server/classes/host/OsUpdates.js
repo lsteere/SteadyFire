@@ -273,7 +273,7 @@ export class OsUpdates {
             } catch (err) {
                 Result_ = { ok: false, code: err.code ?? 'error', message: err.message };
             }
-            await this._conclude(Result_, trigger, requested_at, actor);
+            await this._conclude(Result_, trigger, requested_at);
         })().catch(err => log(this.App, 'ERROR', 'OsUpdates', 'Update run ended badly', err))
             .finally(() => {
                 this._running    = null;
@@ -310,7 +310,7 @@ export class OsUpdates {
 
     // Record the run, say so if it was scheduled, and restart the machine when
     // the run needs it and it has not restarted since.
-    async _conclude(Res_, trigger, requested_at, actor) {
+    async _conclude(Res_, trigger, requested_at) {
         const Prior_ = this._Recent_.find(Row => !Row.by_hand);
         const by_hand = trigger === TRIGGER.HAND;
         const Meta_ = {

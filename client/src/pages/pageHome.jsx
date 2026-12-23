@@ -17,7 +17,6 @@ import { nodeCidOf, isContainer } from '../utils/helpers.js';
 import { brokenCauseCids } from '../../../shared/Broken.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { levelOfResponse, LEVEL } from '../../../shared/Severity.js';
-import { ForwardIcon } from '../utils/Icons.jsx';
 import { useSubscribeTimerEvents } from '../context/TimerEventsContext.js';
 import { useSubscribeNotificationEvents } from '../context/NotificationEventsContext.js';
 import { useUser } from '../context/UserContext.js';
@@ -29,7 +28,7 @@ import HighPriorityCard, { HP_COLLAPSE_KEY } from '../cards/cardHighPriority.jsx
 import ComingUpCard, { COMING_UP_COLLAPSE_KEY } from '../cards/cardComingUp.jsx';
 import { dateRows, comingUpRows, overlapPairs, overlapNotes, nextReminderEdge } from '../utils/dates.js';
 import { useWakeAt } from '../hooks/useWakeAt.js';
-import { FavoriteIcon, FavoriteFilledIcon, DragIcon, RunIcon, getIconUrl, ICON_SIZE_XS } from '../utils/Icons.jsx';
+import { FavoriteIcon, FavoriteFilledIcon, DragIcon, RunIcon, ForwardIcon, getIconUrl, ICON_SIZE_XS } from '../utils/Icons.jsx';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import { useDeviceSwipe } from '../hooks/useDeviceSwipe.jsx';
 import { useProtocolSwitchOff } from '../hooks/useProtocolSwitchOff.jsx';

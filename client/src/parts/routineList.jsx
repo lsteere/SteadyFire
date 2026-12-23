@@ -35,7 +35,7 @@ import RoutineValueField    from './routineValue.jsx';
 import { routineDisplayName } from '../../../shared/RoutineParam.js';
 import { pickableRoutines } from '../utils/behavior.js';
 import { newKey } from '../utils/helpers.js';
-import { itemKind, itemId, encodeItem, linkedName } from './routineLink.js';
+import { itemId, encodeItem, linkedName } from './routineLink.js';
 import { useT }             from '../context/I18nContext.jsx';
 import { useLabel }         from '../context/LabelContext.jsx';
 import { brokenRefsText }   from '../utils/labels.js';
@@ -145,7 +145,7 @@ export default function RoutineList({
         setSheetOpen(false);
         const res = await onQuickAction?.(qa);
         if (!res?.routine_cid) return;
-        if (linked.some(it => itemKind(it) === 'routine' && itemId(it) === res.routine_cid)) return;
+        if (linked.some(it => itemId(it) === res.routine_cid)) return;
         appendItem({ kind: 'routine', routine_cid: res.routine_cid, name: res.name });
     }
 
@@ -211,8 +211,7 @@ export default function RoutineList({
 
     /** Does this linked routine ask for a value? */
     function isParameterized(item) {
-        return itemKind(item) === 'routine'
-            && !!routineByCid.get(itemId(item))?.is_parameterized;
+        return !!routineByCid.get(itemId(item))?.is_parameterized;
     }
 
     // What a row is called — the shared rule (linkedName), so this list and the
@@ -223,7 +222,6 @@ export default function RoutineList({
     // inline — the same way the routine editor flags a broken action.
     const routineByCid = new Map((routines || []).map(r => [r.routine_cid, r]));
     function brokenRefs(item) {
-        if (itemKind(item) !== 'routine') return null;
         const full = routineByCid.get(itemId(item));
         if (!full) return null;
         const refs = (full.actions || []).filter(a => a.is_dangling && a.dangling_cid).map(a => a.dangling_cid);
@@ -234,7 +232,7 @@ export default function RoutineList({
     // What this list already points at. Read from `linked` rather than from the
     // picker's own state so it is true before the sheet has ever been opened —
     // pickableRoutines uses it to keep an existing link offerable.
-    const linkedRoutineCids = linked.filter(it => itemKind(it) === 'routine').map(itemId);
+    const linkedRoutineCids = linked.map(itemId);
 
     // A parameterized routine wears its "?" in the picker too — you can see
     // it will ask for something before you choose it.

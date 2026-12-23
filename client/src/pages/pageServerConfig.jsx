@@ -13,7 +13,7 @@
 //   onClose    — called when the page is dismissed
 //   focus      — deep-link section to scroll to on open (e.g. 'bluetooth')
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { COMMANDS, canRun, userCan, CAP, SWIPE_CANCEL_SECONDS_DEFAULT, SWIPE_HOLD_MS_DEFAULT, HEALTH_TEMP_LIMIT_C_DEFAULT, HEALTH_MEMORY_LOW_PERCENT_DEFAULT, HEALTH_DISK_LOW_PERCENT_DEFAULT, TOGGLE_HOLD_MS_DEFAULT, STATE_VERIFY_HOLD_SECONDS_DEFAULT, OFFLINE_RECHECK_SECONDS_DEFAULT, OFFLINE_RECHECK_MIN_SECONDS, STUCK_MINUTES_DEFAULT, FEATURES, featureOn, RETENTION_DAYS_DEFAULT, retentionDays } from '../../../shared/Shared.js';
 import { repeatLimits } from '../../../shared/RoutineBlocks.js';
 import { DEFAULT_START_SILENCE_MS } from '../../../shared/Audio.js';
@@ -185,13 +185,10 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
     const { user, settings } = useUser();
     const { t } = useT();
 
-    // Deep-link focus. The `focus` prop arms a section once, when the page is
-    // pushed; tapping a monitor icon for a section on THIS page re-arms it with
-    // a fresh token so the same target scrolls again (see useFocusTarget).
-    const focusSeq = useRef(0);
-    const [focusKey, setFocusKey] = useState(focus ? `${focus}#0` : null);
-    const requestFocus  = (section) => setFocusKey(`${section}#${++focusSeq.current}`);
-    const focusTokenFor = (section) => (focusKey?.startsWith(`${section}#`) ? focusKey : null);
+    // Deep-link focus: the `focus` prop arms one section, once, when the page is
+    // pushed (see useFocusTarget).
+    const [focused] = useState(focus);
+    const focusTokenFor = (section) => (focused === section ? section : null);
 
     // The Protocol Adapters rows go where the Monitor's protocol icons go, so
     // both route through the app's one table (utils/subsystemRoutes.js).
@@ -269,7 +266,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
     // Email test
     const [emailTestStatus, setEmailTestStatus] = useState(null); // null | 'sending' | 'ok' | 'error'
     const [emailTestError,  setEmailTestError]  = useState(null);
-    const [emailTestSentTo, setEmailTestSentTo] = useState(null);
 
     // TTS test
     const [ttsTestText,   setTtsTestText]   = useState(() =>

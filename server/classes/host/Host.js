@@ -791,7 +791,7 @@ export class Host {
         await this._requirePermission(argv);
 
         // 'poweroff' is the systemd verb; 'shutdown' is the word the product
-        // uses, and the wire event carries the product's word.
+        // uses.
         const action = verb === 'poweroff' ? 'shutdown' : 'reboot';
 
         log(this.App, 'WARN', 'Host', `Host ${action} requested by ${who}`);

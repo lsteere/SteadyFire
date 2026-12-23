@@ -15,13 +15,12 @@
 // Props: open, node_cid, send, onClose
 
 import { useState, useEffect, useRef }      from 'react';
-import { COMMANDS }                         from '../../../shared/Shared.js';
+import { COMMANDS, formatPascalCase }       from '../../../shared/Shared.js';
 import { parseId }                          from '../../../shared/cid.js';
 import { useUser }                          from '../context/UserContext.js';
 import { useSubscribeClusterState }         from '../context/ClusterStateContext.js';
 import { parseAttributeValue, formatAttributeValue, toDisplayTemp } from '../utils/display.js';
 import { serviceLabel } from '../utils/labels.js';
-import { formatPascalCase }                from '../../../shared/Shared.js';
 import Header                              from '../parts/header.jsx';
 import styles                              from './pageDeviceControl.module.css';
 import { useT }                            from '../context/I18nContext.jsx';

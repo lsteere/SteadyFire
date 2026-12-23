@@ -402,7 +402,7 @@ export class ProtocolAdapter {
      * @param {object} opts          { passcode, ... }
      * @param {object} [Hooks_]      { signal?: AbortSignal, onSuperseded?: Function, onStage?: Function }
      * @returns {Promise<object>} commissioning result ({ node_id, ... }). Throws
-     *   ERRORS.COMMISSION_UNFINISHED (not COMMISSION_FAILED) when the pairing ran
+     *   ERRORS.COMMISSION_UNFINISHED when the pairing ran
      *   past COMMISSION_TIMEOUT_MS without an answer — it may still arrive later
      *   as an ordinary node_added.
      */
