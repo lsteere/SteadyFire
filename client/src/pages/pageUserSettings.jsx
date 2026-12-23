@@ -40,7 +40,7 @@ import { useT }        from '../context/I18nContext.jsx';
 import { openHelperInstall } from '../utils/helperApp.js';
 import { useOrganizer } from '../context/OrganizerContext.jsx';
 
-export default function UserSettingsPage({ open, send, connected, helperState = null, helperPossible = false, onClose }) {
+export default function UserSettingsPage({ open, send, helperState = null, helperPossible = false, onClose }) {
 
     const { user, settings, updateSetting } = useUser();
     const { t, lang } = useT();

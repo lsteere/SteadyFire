@@ -113,7 +113,7 @@ import { isEnabled } from '../../../shared/Utils.js';
 // what a caller needs INSIDE the card (Home's Acknowledge) goes in `footer`.
 // ============================================================================
 
-export default function DeviceSummary({ device, devices = null, send, locations, onControl, onProperties, favorites, onToggleFavorite, onOpenService = null, onOpenKit = null, dragHandle = null, serviceCid = null, swipe = null, footer = null }) {
+export default function DeviceSummary({ device, devices = null, send, locations, onControl, favorites, onToggleFavorite, onOpenService = null, onOpenKit = null, dragHandle = null, serviceCid = null, swipe = null, footer = null }) {
 
     const { t } = useT();
     const { forDevice } = useSeverity();

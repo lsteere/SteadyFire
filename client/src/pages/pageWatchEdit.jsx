@@ -52,7 +52,7 @@
 //   intent         — 'condition' | 'do' creation intent for a NEW watch
 //                    (ignored on edit — the saved sources decide the mode)
 //   send           — WebSocket send(command, params)
-//   devices, locations, modes, routines — picker context
+//   devices, modes, routines — picker context
 //   onSaved(savedWatch) — persist callback; upserts the watch into the parent list
 //   onClose()             — dismiss the page (pop the nav stack)
 //   navGuardRef    — ref the page populates while dirty so back-navigation prompts
@@ -189,7 +189,7 @@ export default function WatchEditPage({
     controlTarget = null,
     send,
     showToast,
-    devices = [], locations = [], modes = [], routines = [],
+    devices = [], modes = [], routines = [],
     modesInUse = true,
     onSaved,
     // Add a quick-action-created routine into App's shared list so it is reusable

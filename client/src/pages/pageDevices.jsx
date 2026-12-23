@@ -89,7 +89,7 @@ const _STATUS_BUCKETS = [
 // DevicesPage it would be a new component type on every render, making React
 // unmount/remount every card (and refire each control's mount effects, e.g.
 // the temperature sensor's telemetry fetch) on every device-list update.
-function DeviceCardWrapper({ device, allDevices, send, locations, favorites, onToggleFavorite, onControl, onProperties, swipeFor }) {
+function DeviceCardWrapper({ device, allDevices, send, locations, favorites, onToggleFavorite, onControl, swipeFor }) {
     // For bridge children the properties screen still keys off the underlying
     // node + the specific bridged endpoint, so we forward both.
     const ep_filter = (device.bridge_cid || device.is_bridge)
@@ -112,7 +112,6 @@ function DeviceCardWrapper({ device, allDevices, send, locations, favorites, onT
             locations={locations}
             swipe={swipe}
             onControl={() => onControl(device.node_cid, ep_filter, group_cid)}
-            onProperties={() => onProperties(device.node_cid, ep_filter, group_cid)}
             onOpenService={(svc) => onControl(nodeCidOf(svc.endpoint_cid), svc.endpoint_cid, null)}
             onOpenKit={(kit_cid) => onControl(null, null, kit_cid)}
             favorites={favorites}
@@ -150,7 +149,7 @@ function DeviceCardWrapper({ device, allDevices, send, locations, favorites, onT
 // shape the bug lives in.
 function DeviceTab({
     view, active, open, devices, allDevices, locations, send, settings, updateSetting,
-    favorites, onToggleFavorite, onControl, onProperties, swipeFor,
+    favorites, onToggleFavorite, onControl, swipeFor,
     discovered, onAddDiscovered, onDismissDiscovered, canAddDevice,
 }) {
     const { t } = useT();
@@ -423,7 +422,6 @@ function DeviceTab({
                         favorites={favorites}
                         onToggleFavorite={onToggleFavorite}
                         onControl={onControl}
-                        onProperties={onProperties}
                         swipeFor={swipeFor}
                     />
             ))}
@@ -458,8 +456,7 @@ function DeviceTab({
     </>);
 }
 
-export default function DevicesPage({ open, onClose, devices, connected, onControl, onProperties, send, locations, favorites, onToggleFavorite, onAddDevice, onOpenSubsystem, onOpenContainer, showToast, discovered, onAddDiscovered, onDismissDiscovered }) {
-    if (!open) return null;
+export default function DevicesPage({ open, onClose, devices, connected, onControl, send, locations, favorites, onToggleFavorite, onAddDevice, onOpenSubsystem, onOpenContainer, showToast, discovered, onAddDiscovered, onDismissDiscovered }) {
     const { settings, updateSetting, user } = useUser();
     const { t } = useT();
     // The Features card's Groups / Kits switches (see FEATURES).
@@ -569,7 +566,6 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
                 favorites={favorites}
                 onToggleFavorite={onToggleFavorite}
                 onControl={onControl}
-                onProperties={onProperties}
                 swipeFor={swipeFor}
                 discovered={discovered}
                 onAddDiscovered={onAddDiscovered}

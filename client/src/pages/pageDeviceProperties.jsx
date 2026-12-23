@@ -228,7 +228,7 @@ function DeviceCard({ node, status }) {
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
-export default function DevicePropertiesPage({ open, node_cid, ep_filter, connected, locations = [], onClose, send }) {
+export default function DevicePropertiesPage({ open, node_cid, ep_filter, connected, onClose, send }) {
     const { t } = useT();
 
     const [node,    setNode]    = useState(null);

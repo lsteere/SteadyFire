@@ -134,7 +134,7 @@ export default function ServiceBehaviorsPage({
     open, send, service, group = null, node_cid, devices, onClose,
     onOpenWatchEdit, onOpenRoutineEdit, onOpenModeEdit, onOpenServiceBehaviors,
     watches = [], routines = [], groups = [], modes = [],
-    onWatchesChange, onGroupsChange, onRoutinesChange,
+    onWatchesChange, onGroupsChange,
     // Brightness time-curve row (Controls lens). `active` is the pane-active flag
     // from renderPage — it drives the curve-list reload and the "＋ New curve…"
     // return detection, so it must be wired for that round-trip to close.

@@ -142,7 +142,6 @@ export default function HomePage({
     locations,
     send,
     onControl,
-    onProperties,
     onToggleFavorite,
     showToast,
     onFavoritesReorder,
@@ -1051,7 +1050,6 @@ export default function HomePage({
                             send={send}
                             locations={locations}
                             onControl={() => onControl(device.node_cid)}
-                            onProperties={() => onProperties(device.node_cid)}
                             onOpenService={(svc) => onControl(nodeCidOf(svc.endpoint_cid), svc.endpoint_cid, null)}
                             onOpenKit={(kit_cid) => onControl(null, null, kit_cid)}
                             favorites={favorites}
@@ -1207,7 +1205,6 @@ export default function HomePage({
                                     send={send}
                                     locations={locations}
                                     onControl={() => onControl(device.node_cid, null, isContainer(device) ? device.device_cid : null)}
-                                    onProperties={() => onProperties(device.node_cid, null, isContainer(device) ? device.device_cid : null)}
                                     onOpenService={(svc) => onControl(nodeCidOf(svc.endpoint_cid), svc.endpoint_cid, null)}
                                     favorites={favorites}
                                     onToggleFavorite={null}

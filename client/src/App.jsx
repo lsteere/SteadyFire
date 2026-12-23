@@ -1575,7 +1575,7 @@ export default function App() {
     // ⚠ Kept separate rather than making guardedNav forward `...args`: most of
     // these are wired straight to onClick, so forwarding would pass a React
     // event to every action that currently expects none.
-    const guardedNavTo = (action, page) => (arg) => {
+    const guardedNavTo = (action) => (arg) => {
         if (navGuardRef.current && !navGuardRef.current(() => action(arg))) return;
         action(arg);
     };
@@ -1609,7 +1609,7 @@ export default function App() {
         onServerConfig:      guardedNav(openServerConfig,      'server_config'),
         // Deep-link to one card on that page. Used by a reason line whose repair
         // is a server setting rather than an edit to the record being read.
-        onServerConfigSection: guardedNavTo(openServerConfig,  'server_config'),
+        onServerConfigSection: guardedNavTo(openServerConfig),
         onUserAdmin:         guardedNav(openUserAdmin,         'user_admin'),
     };
 
@@ -1668,9 +1668,6 @@ export default function App() {
                         locations={locations}
                         send={send}
                         onControl={openDeviceOrService}
-                        onProperties={(node_cid, ep_filter, device_cid = null) =>
-                            pushPage({ page: 'properties', node_cid, ep_filter: ep_filter ?? null, device_cid })
-                        }
                         onToggleFavorite={toggleFavorite}
                         showToast={showToast}
                         onFavoritesReorder={setFavoritesOrder}
@@ -1699,9 +1696,6 @@ export default function App() {
                         devices={devices}
                         connected={connected}
                         onControl={openDeviceOrService}
-                        onProperties={(node_cid, ep_filter, device_cid = null) =>
-                            pushPage({ page: 'properties', node_cid, ep_filter: ep_filter ?? null, device_cid })
-                        }
                         send={send}
                         locations={locations}
                         favorites={favorites}
@@ -1792,7 +1786,6 @@ export default function App() {
                         groups={groups}
                         modes={modes}
                         onGroupsChange={setGroups}
-                        onWatchesChange={setWatches}
                         active={active}
                         navGuardRef={navGuardRef}
                         onAddLocation={openLocationManager}
@@ -1813,7 +1806,6 @@ export default function App() {
                             page: 'device_catalog',
                             target,
                         })}
-                        onOpenWatchEdit={openWatchEdit}
                         onOpenServiceBehaviors={openServiceBehaviors}
                         onOpenSounds={openSounds}
                         onOpenGroup={g => openDeviceOrService(null, null, g.cluster_group_cid)}
@@ -1850,7 +1842,6 @@ export default function App() {
                         node_cid={d.node_cid ?? null}
                         ep_filter={d.ep_filter ?? null}
                         connected={connected}
-                        locations={locations}
                         onClose={popPage}
                         send={send}
                     />
@@ -1898,7 +1889,6 @@ export default function App() {
                         send={send}
                         showToast={showToast}
                         devices={devices}
-                        locations={locations}
                         routines={routines}
                         favorites={favorites}
                         onToggleFavorite={toggleFavorite}
@@ -1947,7 +1937,6 @@ export default function App() {
                         send={send}
                         showToast={showToast}
                         devices={devices}
-                        locations={locations}
                         modes={modes}
                         modesInUse={modesInUse}
                         routines={routines}
@@ -1987,7 +1976,6 @@ export default function App() {
                         modes={modes}
                         onWatchesChange={setWatches}
                         onGroupsChange={setGroups}
-                        onRoutinesChange={setRoutines}
                         onClose={popPage}
                         onOpenWatchEdit={openWatchEdit}
                         onOpenRoutineEdit={openRoutineEdit}
@@ -2084,7 +2072,7 @@ export default function App() {
 
 
             case 'settings':
-                return <UserSettingsPage open send={send} connected={connected} helperState={pairings.helper ?? null} helperPossible={pairings.helper_possible} onClose={popPage} />;
+                return <UserSettingsPage open send={send} helperState={pairings.helper ?? null} helperPossible={pairings.helper_possible} onClose={popPage} />;
 
             case 'account':
                 return <AccountPage open send={send} onClose={popPage} />;
