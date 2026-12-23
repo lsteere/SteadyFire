@@ -17,6 +17,7 @@ import { nodeCidOf, isContainer } from '../utils/helpers.js';
 import { brokenCauseCids } from '../../../shared/Broken.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { levelOfResponse, LEVEL } from '../../../shared/Severity.js';
+import { cancelRunning } from '../utils/cancelRunning.js';
 import { useSubscribeTimerEvents } from '../context/TimerEventsContext.js';
 import { useSubscribeNotificationEvents } from '../context/NotificationEventsContext.js';
 import { useUser } from '../context/UserContext.js';
@@ -235,28 +236,12 @@ export default function HomePage({
         send(COMMANDS.DEVICE_ACK_OFFLINE, { node_cid }).catch(() => {});
     }
 
-    async function handleTimerCancel(timer_cid) {
-        try {
-            await send(COMMANDS.TIMER_CANCEL, { timer_cid });
-            setActiveTimers(prev => prev.filter(t => t.timer_cid !== timer_cid));
-        } catch { }
-    }
+    const { cancelTimer, cancelReminder, releaseHold } =
+        cancelRunning(send, { setTimers: setActiveTimers, setHolds: setManualHolds });
 
     // ── Armed watch reminders (from watches' active_reminders) ────────────────
     const reminders = useMemo(() => buildReminders(watches, routines), [watches, routines]);
 
-    async function handleReminderCancel(watch_cid, member_cid) {
-        try {
-            await send(COMMANDS.WATCH_REMINDER_CANCEL, { watch_cid, member_cid });
-        } catch { }
-    }
-
-    async function handleReleaseHold(cluster_cid) {
-        setManualHolds(prev => prev.filter(h => h.cluster_cid !== cluster_cid));
-        try {
-            await send(COMMANDS.OVERRIDE_HOLD_RELEASE, { cluster_cid });
-        } catch { }
-    }
     // ── Derived base lists sorted by favoritesOrder ────────────────────────────
 
     const favOrder = useMemo(() => {
@@ -797,9 +782,9 @@ export default function HomePage({
                     manualHolds={manualHolds}
                     devices={devices}
                     groups={groups}
-                    onCancel={handleTimerCancel}
-                    onCancelReminder={handleReminderCancel}
-                    onReleaseHold={handleReleaseHold}
+                    onCancel={cancelTimer}
+                    onCancelReminder={cancelReminder}
+                    onReleaseHold={releaseHold}
                     onNavigate={node_cid => onControl(node_cid)}
                 />
             )}

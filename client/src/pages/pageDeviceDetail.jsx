@@ -10,6 +10,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { COMMANDS, userCan, canRun, CAP } from '../../../shared/Shared.js';
 import { useUser }                     from '../context/UserContext.js';
+import { cancelRunning }               from '../utils/cancelRunning.js';
 import { useSubscribeTimerEvents }     from '../context/TimerEventsContext.js';
 import { useSubscribeClusterState }    from '../context/ClusterStateContext.js';
 import { useSeverity }                 from '../context/SeverityContext.jsx';
@@ -629,25 +630,8 @@ export default function ServiceDetailPage({
         }
     }
 
-    async function handleCancelTimer(timer_cid) {
-        try {
-            await send(COMMANDS.TIMER_CANCEL, { timer_cid });
-            setTimerList(prev => prev.filter(t => t.timer_cid !== timer_cid));
-        } catch { }
-    }
-
-    async function handleReminderCancel(watch_cid, member_cid) {
-        try {
-            await send(COMMANDS.WATCH_REMINDER_CANCEL, { watch_cid, member_cid });
-        } catch { }
-    }
-
-    async function handleReleaseHold(cluster_cid) {
-        setManualHolds(prev => prev.filter(h => h.cluster_cid !== cluster_cid));
-        try {
-            await send(COMMANDS.OVERRIDE_HOLD_RELEASE, { cluster_cid });
-        } catch { }
-    }
+    const { cancelTimer, cancelReminder, releaseHold } =
+        cancelRunning(send, { setTimers: setTimerList, setHolds: setManualHolds });
 
     // "Combine them?" from the calc walk: a kit named after this device, of the
     // first TYPE these services make whole (shared/KitTypes.js — temperature +
@@ -1527,7 +1511,7 @@ export default function ServiceDetailPage({
                                             <span>{t('detail.countdown')}: {formatCountdown(adhocTimer.fire_at, t)}</span>
                                             <button
                                                 className="btn btn-secondary font-sm py-xs px-sm"
-                                                onClick={() => handleCancelTimer(adhocTimer.timer_cid)}
+                                                onClick={() => cancelTimer(adhocTimer.timer_cid)}
                                             >
                                                 {t('common.cancel')}
                                             </button>
@@ -1642,9 +1626,9 @@ export default function ServiceDetailPage({
                             manualHolds={deviceManualHolds}
                             devices={[]}
                             groups={groups}
-                            onCancel={handleCancelTimer}
-                            onCancelReminder={handleReminderCancel}
-                            onReleaseHold={handleReleaseHold}
+                            onCancel={cancelTimer}
+                            onCancelReminder={cancelReminder}
+                            onReleaseHold={releaseHold}
                             onNavigate={() => {}}
                         />
                     )}
