@@ -21,7 +21,8 @@ import { useState, useCallback, useEffect, useRef, useContext, lazy } from 'reac
 import { useWebSocket, connectionLost } from './hooks/useWebSocket.js';
 import { COMMANDS, EVENTS, ERRORS, canRun, isReadCommand, DISCLAIMER_VERSION, COMMISSION_TIMEOUT_MS } from '../../shared/Shared.js';
 import { helperPossible, helperRemembered } from './utils/helperApp.js';
-import { LOST_AS, labelled } from './utils/remapLabels.js';
+import RemapLosses from './parts/listRemapLosses.jsx';
+import { commitRemap } from './utils/remapCommit.js';
 import { parseId, ENTITY }  from '../../shared/cid.js';
 import { NavContext }  from './context/NavContext.js';
 import { UserContext } from './context/UserContext.js';
@@ -1437,22 +1438,11 @@ export default function App() {
                 showToast(t('repair.no_longer_available'));
                 return;
             }
-            const result = await send(COMMANDS.NODE_REMAP, {
-                old_node_cid: Offer.old_node_cid,
-                new_node_cid: Offer.new_node_cid,
-                force:        true,
-            });
-            // fabric_removed === false means the old entry is still commissioned
-            // and the next sync will re-admit it as a stranger. That is the
-            // user's ONLY warning, so it is sticky rather than a passing toast.
-            if (result.fabric_removed === false) {
-                showToast(t('repair.done_ghost_warning', { name: Offer.name || '' }), { sticky: true });
-            } else {
-                showToast(t('repair.done', { name: Offer.name || '' }));
-            }
         } catch (err) {
             showToast(t('repair.failed', { error: err.message }));
+            return;
         }
+        await commitRemap(Offer, { send, showToast, t });
     }
 
     // ---- Commission --------------------------------------------------------
@@ -2264,20 +2254,10 @@ export default function App() {
                     title={t('repair.offer_title')}
                     body={<>
                         <p>{t('repair.offer_body', { name: remapOffer?.name || t('repair.a_known_device') })}</p>
-                        {/* ⚠ What adopting CLEARS on the device just paired. All
-                            but always empty — it is seconds old — but this prompt
-                            survives the commission modal closing, so it must be
-                            able to say so rather than assume it. */}
-                        {labelled(remapOffer?.discards, LOST_AS).length > 0 && (<>
-                            <p><strong>{t('repair.clearing', { name: remapOffer?.name || '' })}</strong></p>
-                            <ul>
-                                {labelled(remapOffer?.discards, LOST_AS).map(d => (
-                                    <li key={`${d.table}.${d.column}`}>
-                                        {t(LOST_AS[`${d.table}.${d.column}`])}
-                                    </li>
-                                ))}
-                            </ul>
-                        </>)}
+                        {/* All but always empty — the device is seconds old — but
+                            this prompt survives the commission modal closing, so
+                            it must be able to say so rather than assume it. */}
+                        <RemapLosses discards={remapOffer?.discards} name={remapOffer?.name} />
                     </>}
                     confirmLabel={t('repair.offer_confirm')}
                     cancelLabel={t('repair.offer_decline')}

@@ -30,7 +30,9 @@ import { useState, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { useT } from '../context/I18nContext.jsx';
 import ModalConfirm from './modalConfirm.jsx';
-import { MOVES_AS, LOST_AS, labelled } from '../utils/remapLabels.js';
+import RemapLosses from './listRemapLosses.jsx';
+import { MOVES_AS, labelled } from '../utils/remapLabels.js';
+import { commitRemap } from '../utils/remapCommit.js';
 
 export default function RepairSection({
     node_cid, send, connected, showToast, onDone,
@@ -74,24 +76,9 @@ export default function RepairSection({
         const P = pending;
         setPending(null);
         if (!P) return;
-        try {
-            const result = await send(COMMANDS.NODE_REMAP, {
-                old_node_cid: node_cid,
-                new_node_cid: P.new_node_cid,
-                force:        true,
-            });
-            // fabric_removed === false means the old entry is still commissioned
-            // and the next sync will re-admit it as a stranger. That is the
-            // user's ONLY warning, so it is sticky rather than a passing toast.
-            if (result.fabric_removed === false) {
-                showToast?.(t('repair.done_ghost_warning', { name: P.name || '' }), { sticky: true });
-            } else {
-                showToast?.(t('repair.done', { name: P.name || '' }));
-            }
-            onDone?.();
-        } catch (err) {
-            showToast?.(t('repair.failed', { error: err.message }));
-        }
+        const done = await commitRemap({ old_node_cid: node_cid, new_node_cid: P.new_node_cid, name: P.name },
+            { send, showToast, t });
+        if (done) onDone?.();
     }
 
     if (!superseded) return null;
@@ -127,27 +114,13 @@ export default function RepairSection({
                     if (!probe.ok) return <p>{t('repair.no_longer_available')}</p>;
 
                     const named = labelled(probe.moving, MOVES_AS, m => m.table);
-                    // ⚠ WHAT THE INCOMING DEVICE LOSES, ALWAYS SHOWN WHEN THERE
-                    // IS ANY. These are the minor attachments the re-pair clears
-                    // to make room — small enough not to refuse the operation,
-                    // far too big to delete without saying so.
-                    const clearing = labelled(probe.discards, LOST_AS);
                     return (<>
                         <p>{t('repair.offer_body', { name: name || '' })}</p>
                         {named.length > 0 && (<>
                             <p><strong>{t('repair.moving')}</strong></p>
                             <ul>{named.map(m => <li key={m.table}>{t(MOVES_AS[m.table])}</li>)}</ul>
                         </>)}
-                        {clearing.length > 0 && (<>
-                            <p><strong>{t('repair.clearing', { name: name || '' })}</strong></p>
-                            <ul>
-                                {clearing.map(d => (
-                                    <li key={`${d.table}.${d.column}`}>
-                                        {t(LOST_AS[`${d.table}.${d.column}`])}
-                                    </li>
-                                ))}
-                            </ul>
-                        </>)}
+                        <RemapLosses discards={probe.discards} name={name} />
                     </>);
                 })()}
                 confirmLabel={t('repair.offer_confirm')}
