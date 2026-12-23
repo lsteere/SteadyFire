@@ -14,8 +14,9 @@
 // 2026-12-22). One that starts within the hour has none: every time offered
 // would bring it back too late.
 //
-// Tapping a line opens that date on the Organizer's Reminders tab; the arrow opens
-// the tab itself.
+// Tapping a line opens that date on the Organizer's Reminders tab — a due to-do
+// opens its list, where it is checked off: its line has no circle here (user,
+// 2026-12-22). The arrow opens the tab itself.
 // ============================================================================
 
 import { useState }        from 'react';
@@ -33,7 +34,7 @@ import styles              from './cardNote.module.css';
 // like High Priority's: no entry id can take this shape.
 export const COMING_UP_COLLAPSE_KEY = '__coming_up__';
 
-export default function ComingUpCard({ rows, overlaps, now, collapsed, onToggleCollapsed, onOpenDates, onOpenDate, onToggleDone, onSnooze }) {
+export default function ComingUpCard({ rows, overlaps, now, collapsed, onToggleCollapsed, onOpenDates, onOpenDate, onSnooze }) {
     const { t } = useT();
     const { settings } = useUser();
     // The row being snoozed, or null.
@@ -59,7 +60,6 @@ export default function ComingUpCard({ rows, overlaps, now, collapsed, onToggleC
                 <div className="card-body">
                     <DateRowList rows={rows} notes={overlaps}
                                  renderRow={(R_, inRow) => <DateRow row={R_} now={now} overlaps={inRow} onClick={() => onOpenDate(R_)}
-                                                  onToggleDone={onToggleDone ? () => onToggleDone(R_) : undefined}
                                                   onSnooze={timesFor(R_).length > 0 ? () => setSnoozing(R_) : undefined} />} />
                 </div>
             )}

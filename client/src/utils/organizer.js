@@ -315,8 +315,8 @@ export function makeItem(text = '') {
 
 /**
  * The change that checks an item off or back on — the one rule for every place
- * a to-do's circle is tapped (its list, High Priority, the Calendar, Coming
- * Up). Checking off takes its star away: High Priority is for what is left.
+ * a to-do's circle is tapped (its list, High Priority, the Calendar).
+ * Checking off takes its star away: High Priority is for what is left.
  */
 export function toggleDonePatch(item) {
     return item.done ? { done: 0 } : { done: 1, high_priority: 0 };

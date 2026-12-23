@@ -21,7 +21,6 @@ import { cancelRunning } from '../utils/cancelRunning.js';
 import { useSubscribeTimerEvents, useSubscribeNotificationEvents } from '../context/EventChannels.js';
 import { useUser } from '../context/UserContext.js';
 import { useOrganizer } from '../context/OrganizerContext.jsx';
-import { toggleDonePatch } from '../utils/organizer.js';
 import NoteCard from '../cards/cardNote.jsx';
 import SheetNoteShare from '../parts/sheetNoteShare.jsx';
 import HighPriorityCard, { HP_COLLAPSE_KEY } from '../cards/cardHighPriority.jsx';
@@ -811,7 +810,6 @@ export default function HomePage({
                         onToggleCollapsed={() => organizer.toggleCollapsed(COMING_UP_COLLAPSE_KEY)}
                         onOpenDates={() => onOpenDates?.()}
                         onOpenDate={R_ => onOpenDates?.(R_.subject_cid)}
-                        onToggleDone={R_ => organizer.patchItem(R_.list.entry_id, R_.item.item_id, toggleDonePatch(R_.item))}
                         onSnooze={snooze}
                     />
                 </>

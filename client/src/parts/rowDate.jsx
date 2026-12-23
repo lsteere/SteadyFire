@@ -51,7 +51,7 @@
 // A TO-DO ITEM with a due date (kind 'todo', user 2026-12-09) is a row like a
 // reminder's, said in words ("All day · To-do", "3:00 PM · To-do"), with the
 // item's own check circle in front (`onToggleDone`), so it can be checked off
-// from the Calendar or Coming Up. Not done past its time, it says "Overdue".
+// from the Calendar; Coming Up draws no circle (user, 2026-12-22). Not done past its time, it says "Overdue".
 //
 // `onSnooze` draws the alarm clock at the row's right edge, which puts the line
 // away until later — Coming Up's alone (user, 2026-12-22): a button rather than
