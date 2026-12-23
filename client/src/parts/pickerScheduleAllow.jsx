@@ -25,7 +25,6 @@
 //   send                  command sender
 //   active                truthy when this surface is on top (drives reload +
 //                         the new-schedule return detection)
-//   label, placeholder    display text
 //   onCreateSchedule, newScheduleId, onConsumeNewSchedule
 //                         optional "＋ New schedule…" flow (mirrors the mode picker)
 //
@@ -55,8 +54,6 @@ export default function ScheduleAllowPicker({
     active,
     single = false,
     parkable = false,
-    label,         // defaults to t('schedallowpicker.default_label') below
-    placeholder,   // defaults to t('schedallowpicker.any_time') below
     onCreateSchedule, newScheduleId, onConsumeNewSchedule,
     // Tapping a listed schedule opens its own editor — the same stance as a mode
     // row in the watch editor and a Run row opening its routine. Receives the
@@ -67,8 +64,8 @@ export default function ScheduleAllowPicker({
 }) {
     const { t } = useT();
     const { fromCid } = useLabel();
-    label       = label ?? t('schedallowpicker.default_label');
-    placeholder = placeholder ?? t('schedallowpicker.any_time');
+    const label       = t('schedallowpicker.default_label');
+    const placeholder = t('schedallowpicker.any_time');
     const [scheduleAllows, setScheduleAllows] = useState([]);
     const [sheetOpen, setSheetOpen] = useState(false);
     const [awaiting,  setAwaiting]  = useState(false);

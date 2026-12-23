@@ -33,20 +33,11 @@
 //                   whose deletion needs a sentence of its own (a device is
 //                   unpaired FROM THE FABRIC, which the generic line can't say)
 //   title         — ModalConfirm heading
-//   deleteLabel   — Delete button text. Defaults to a bare "Delete" and every
-//                   record editor takes that default: the button used to be
-//                   given "Delete Watch"/"Delete Routine"/"Delete Curve"/…, which
-//                   said the noun a third time — the page IS the watch, and the
-//                   confirm dialog names it twice more. Override it only where
-//                   the app's own word for the act is a different word (a device
-//                   is REMOVED from the fabric, not deleted).
-//   probe         — run a force:false impact probe first (default true)
 //   renderImpacts — (probeResult) => JSX | null, describes what the delete breaks
 //   enabled       — the record's current enabled state; the Disable button shows
 //                   only while true (when false the banner owns re-enabling)
 //   onDisable     — async () => void; omit entirely for records with no enabled
 //                   concept, which hides the button
-//   disableLabel  — Disable button text (defaults to "Disable")
 //   navGuardRef   — the editor's dirty-nav guard; cleared before navigating so a
 //                   confirmed delete never trips a stray "discard changes?" prompt
 //   onDeleted()   — called after a successful delete
@@ -246,7 +237,6 @@ export function DeviceDeleteQuestion({ device }) {
 //                   "Delete <name>?" line, for a record whose deletion needs a
 //                   sentence of its own
 //   renderImpacts — optional (probeResult, record, context) => JSX
-//   probe         — run the force:false probe first (default true)
 //   onDeleted     — (record, context) => void, after a successful delete
 //   onError       — (message) => void; the app's toast. Omitted means the
 //                   refusal goes unreported, which is the bug above — pass it.
@@ -258,7 +248,7 @@ export function DeviceDeleteQuestion({ device }) {
 // schedule IS a watch and nothing on the row says which list it was swiped in.
 export function useDeleteConfirm({
     send, resolve, title, question, renderImpacts,
-    probe = true, onDeleted, onError, confirmLabel,
+    onDeleted, onError, confirmLabel,
 }) {
     const { t, tError } = useT();
     const [open,    setOpen]    = useState(false);
@@ -286,11 +276,6 @@ export function useDeleteConfirm({
         if (busyRef.current) return;
         const spec = resolve(record, ctx);
         if (!spec?.command) return;
-
-        if (!probe) {
-            setTarget(record); setContext(ctx); setImpacts(null); setOpen(true);
-            return;
-        }
 
         busyRef.current = true;
         setBusy(true);
@@ -371,8 +356,8 @@ export function useDeleteConfirm({
 
 export default function EditorFooter({
     send, command, idParams, itemName, title, question = null,
-    probe = true, renderImpacts, navGuardRef, onDeleted, onError,
-    enabled = true, onDisable = null, deleteLabel, disableLabel,
+    renderImpacts, navGuardRef, onDeleted, onError,
+    enabled = true, onDisable = null,
 }) {
     const { t } = useT();
     const [toggling, setToggling] = useState(false);
@@ -383,7 +368,6 @@ export default function EditorFooter({
         title,
         question: question ? () => question : undefined,
         renderImpacts,
-        probe,
         onError,
         onDeleted: () => {
             if (navGuardRef) navGuardRef.current = null;   // record is gone — bypass the dirty guard
@@ -407,12 +391,12 @@ export default function EditorFooter({
                         onClick={() => requestDelete({ name: itemName })}
                         disabled={busy}
                     >
-                        <DeleteIcon />{deleteLabel ?? t('common.delete')}
+                        <DeleteIcon />{t('common.delete')}
                     </button>
                 )}
                 {onDisable && enabled && (
                     <button className="btn btn-secondary" onClick={handleDisable} disabled={toggling}>
-                        <PauseIcon />{disableLabel ?? t('editcard.disable')}
+                        <PauseIcon />{t('editcard.disable')}
                     </button>
                 )}
             </div>

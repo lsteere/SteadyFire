@@ -152,7 +152,7 @@ export function useRoutineRun(send, routines, showToast) {
     return { runRoutine, prompt, running };
 }
 
-export default function RoutineValueField({ send, routine_cid, value, onChange, label }) {
+export default function RoutineValueField({ send, routine_cid, value, onChange }) {
     const { t } = useT();
     const [param,   setParam]   = useState(null);
     const [loading, setLoading] = useState(false);
@@ -176,7 +176,6 @@ export default function RoutineValueField({ send, routine_cid, value, onChange, 
             arg={param}
             value={value}
             onChange={onChange}
-            label={label}
         />
     );
 }

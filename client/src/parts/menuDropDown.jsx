@@ -12,7 +12,7 @@ import { useRef, useEffect } from 'react';
 // the menu. Locking the body pins the document at scrollY 0, and Firefox Android
 // answers that by bringing back its hidden address bar OVER the header — the top
 // of the menu was cut off whenever the page was scrolled.
-export default function MenuDropDown({ label, watch, isOpen, onToggle, onClose, align = 'left', active = false, style, children }) {
+export default function MenuDropDown({ watch, isOpen, onToggle, onClose, align = 'left', children }) {
     const wrapRef = useRef(null);
 
     useEffect(() => {
@@ -25,19 +25,8 @@ export default function MenuDropDown({ label, watch, isOpen, onToggle, onClose, 
     }, [isOpen, onClose]);
 
     return (
-        <div className="drawer-wrap" style={style} ref={wrapRef}>
-            {watch
-                ? <span onClick={onToggle}>{watch}</span>
-                : (
-                    <button
-                        className={`drawer-toggle${active ? ' active' : ''}`}
-                        onClick={onToggle}
-                    >
-                        {label}
-                        <span className={`drawer-arrow${isOpen ? ' open' : ''}`}>▾</span>
-                    </button>
-                )
-            }
+        <div className="drawer-wrap" ref={wrapRef}>
+            <span onClick={onToggle}>{watch}</span>
             <div
                 className={`drawer-panel drawer-panel--${align}${isOpen ? ' open' : ''}`}
                 onWheel={e => e.stopPropagation()}

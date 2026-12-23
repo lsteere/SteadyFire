@@ -11,25 +11,22 @@
 //
 // Spell check is off: once revealed it is an ordinary text field, and a browser
 // with cloud spell check sends what is typed in one to the browser's maker.
-//
-// `style` styles the wrapper (e.g. flex:1 inside a row); `inputStyle` styles
-// the inner input.
 
 import { useState } from 'react';
 import { useT } from '../context/I18nContext.jsx';
 import { EyeIcon, EyeOffIcon } from '../utils/Icons.jsx';
 
-export default function PasswordInput({ style, inputStyle, ...inputProps }) {
+export default function PasswordInput(inputProps) {
     const { t } = useT();
     const [show, setShow] = useState(false);
 
     return (
-        <div style={{ position: 'relative', display: 'flex', flex: 1, ...style }}>
+        <div style={{ position: 'relative', display: 'flex', flex: 1 }}>
             <input
                 {...inputProps}
                 type={show ? 'text' : 'password'}
                 spellCheck={false}
-                style={{ flex: 1, width: '100%', paddingRight: 'var(--space-3xl)', ...inputStyle }}
+                style={{ flex: 1, width: '100%', paddingRight: 'var(--space-3xl)' }}
             />
             <button
                 type="button"

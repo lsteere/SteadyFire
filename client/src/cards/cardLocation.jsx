@@ -18,7 +18,6 @@
 //   onDelete(id, force)          — delete (may return { confirm_required, nodes })
 //   onMoveRequest(location_id)   — request move overlay from parent page
 //   onDismiss()                  — called after new root saved or cancelled
-//   defaultOpen                  — start with drawer open
 
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
@@ -69,7 +68,7 @@ function RowActions({ onRename, onDevices, onMove }) {
 }
 
 export default function CardLocation({
-    loc, locations, subLocationCounts = {}, onCreate, onUpdate, onDelete, onMoveRequest, onDevicesRequest, onDismiss, defaultOpen = false,
+    loc, locations, subLocationCounts = {}, onCreate, onUpdate, onDelete, onMoveRequest, onDevicesRequest, onDismiss,
     onUnconfirmed,
 }) {
     const { t } = useT();
@@ -79,7 +78,7 @@ export default function CardLocation({
     const nests = useFeature('nested_locations');
 
     // ── Drawer ────────────────────────────────────────────────────────────────
-    const [isOpen,       setIsOpen]       = useState(defaultOpen);
+    const [isOpen,       setIsOpen]       = useState(false);
 
 
     // ── Drill-down navigation ─────────────────────────────────────────────────

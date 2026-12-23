@@ -17,8 +17,6 @@
 //   what keeps a pick from folding the card or starting its slide.
 //
 // Props:
-//   title    — button tooltip (default 'Actions')
-//   btnStyle — optional style object for the watch button
 //   children — render prop: receives close() so menu items can dismiss it
 //
 // Usage:
@@ -35,7 +33,7 @@ import { useT } from '../context/I18nContext.jsx';
 
 const _MENU_HEIGHT = 160;   // approx height of the options panel
 
-export default function CardMenu({ title, btnStyle, children }) {
+export default function CardMenu({ children }) {
     const { t } = useT();
     const [isOpen, setIsOpen] = useState(false);
     const [pos,    setPos]    = useState({});
@@ -70,7 +68,7 @@ export default function CardMenu({ title, btnStyle, children }) {
 
     return (
         <>
-            <button ref={btnRef} className="btn btn-icon" title={title ?? t('common.actions')} style={btnStyle} onClick={toggle}>
+            <button ref={btnRef} className="btn btn-icon" title={t('common.actions')} onClick={toggle}>
                 <MenuIcon />
             </button>
             {isOpen && createPortal(

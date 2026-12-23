@@ -55,7 +55,9 @@ function _rangeAtEnd(el) {
     return range;
 }
 
-export default function MessageInput({ value = '', onChange, placeholder, rows = 3, className }) {
+const MIN_ROWS = 3;
+
+export default function MessageInput({ value = '', onChange, placeholder }) {
     const { t } = useT();
     const editRef    = useRef(null);
     const caretRef   = useRef(null);   // last caret position inside the editable
@@ -114,7 +116,7 @@ export default function MessageInput({ value = '', onChange, placeholder, rows =
     }
 
     return (
-        <div className={`message-input clearfix${className ? ' ' + className : ''}`}>
+        <div className="message-input clearfix">
             {!value && <span className="message-input-placeholder" aria-hidden="true">{placeholder}</span>}
             {/* Floated ahead of the editable so the text below wraps around it. */}
             <button
@@ -132,9 +134,9 @@ export default function MessageInput({ value = '', onChange, placeholder, rows =
                 suppressContentEditableWarning
                 role="textbox"
                 aria-multiline="true"
-                // min-height keeps the floor at `rows`; the box grows from there.
+                // min-height keeps the floor at MIN_ROWS; the box grows from there.
                 // Same line-height factor inputTextarea.jsx uses for its floor.
-                style={{ minHeight: `${rows * 1.6}em` }}
+                style={{ minHeight: `${MIN_ROWS * 1.6}em` }}
                 onInput={e => onChange(_ceText(e.currentTarget))}
                 onKeyUp={rememberCaret}
                 onPointerUp={rememberCaret}

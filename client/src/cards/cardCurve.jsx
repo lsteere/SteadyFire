@@ -23,7 +23,7 @@ import { useT } from '../context/I18nContext.jsx';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import ReasonLine from '../parts/reasonLine.jsx';
 
-export default function CardCurve({ curve, send, onOpenEdit, onDelete, onDuplicate, showMenu = true, swipe = true }) {
+export default function CardCurve({ curve, send, onOpenEdit, onDelete, onDuplicate }) {
     const { t } = useT();
     const severity = useSeverity();
 
@@ -54,8 +54,6 @@ export default function CardCurve({ curve, send, onOpenEdit, onDelete, onDuplica
             onDuplicate={duplicate}
             duplicateTitle={t('curves.duplicate_title')}
             duplicateBody={t('curves.duplicate_body', { name: curve.name })}
-            showMenu={showMenu}
-            swipe={swipe}
         >
             {/* A curve whose sun-based points cannot be placed on the clock is
                 the one failure with no other symptom: evaluateCurveRows drops

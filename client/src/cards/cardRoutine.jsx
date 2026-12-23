@@ -21,9 +21,6 @@
 //   onRun(cid)              — run the routine
 //   onUpdate(auto)          — patch the routine in the parent list (enable toggle)
 //   onDuplicate(routine)    — append a duplicated routine to the parent list
-//   showMenu     — show the counts + card menu (false on embedded surfaces)
-//   swipe        — allow swipe-to-delete (default true; false on the Home page)
-//   dragHandle   — optional drag-handle element
 //
 // A SYSTEM routine (one carrying a system_key) withholds its own delete and
 // disable affordances, and its card menu with them — see the note beside
@@ -39,7 +36,7 @@ import RunButton    from '../parts/buttonRun.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { isSystemRoutine } from '../utils/behavior.js';
 
-export default function CardRoutine({ auto, send, watches = [], devices = null, routines = null, onOpenEdit, onDelete, onRun, onUpdate, onDuplicate, showMenu = true, swipe = true, dragHandle = null }) {
+export default function CardRoutine({ auto, send, watches = [], devices = null, routines = null, onOpenEdit, onDelete, onRun, onUpdate, onDuplicate }) {
     const { t } = useT();
     const severity = useSeverity();
     const actionCount = auto.actions?.length ?? auto.action_count ?? 0;
@@ -92,15 +89,13 @@ export default function CardRoutine({ auto, send, watches = [], devices = null, 
     // the display cannot lie if one ever is.
     const isSystem = isSystemRoutine(auto);
     const canDisable = !isSystem || !auto.enabled;
-    // ⚠ THE MENU ONLY. `showMenu` gates the counts line as well, and a system
-    // routine's action and watch counts are as worth reading as any other's —
-    // it is the hamburger that has nothing behind it, not the summary.
+    // ⚠ THE MENU ONLY, not the counts line: a system routine's action and watch
+    // counts are as worth reading as any other's.
     //
-    // ⚠ RE-ENABLING SURVIVES THIS. EditableCard's canToggle is `swipe && saved
-    // && !!onToggle`, independent of showMenu, so a disabled system routine
+    // ⚠ RE-ENABLING SURVIVES THIS. EditableCard's canToggle is `saved &&
+    // !!onToggle`, independent of showMenu, so a disabled system routine
     // still slides open on its Enable action and still READS as disabled. The
     // menu was the second way to reach that toggle, never the only one.
-    const showCardMenu = showMenu && !isSystem;
 
     async function handleToggle() {
         const result = await send(COMMANDS.ROUTINE_TOGGLE, { routine_cid: auto.routine_cid }).catch(() => null);
@@ -136,25 +131,19 @@ export default function CardRoutine({ auto, send, watches = [], devices = null, 
             onOpen={() => { if (auto.routine_cid) onOpenEdit(auto.routine_cid); }}
             onDelete={isSystem ? undefined : () => onDelete(auto.routine_cid)}
             onToggle={canDisable ? handleToggle : undefined}
-            // Withheld at the callback as well as by showCardMenu — the menu
+            // Withheld at the callback as well as by showMenu — the menu
             // button is gone either way, but EditableCard also mounts a
             // duplicate-confirm modal off this prop, and a modal nothing can
             // open is a control left lying around.
             onDuplicate={isSystem ? undefined : duplicate}
             duplicateTitle={t('cardroutine.duplicate_title')}
             duplicateBody={t('watch.duplicate_body', { name: auto.name })}
-            showMenu={showCardMenu}
-            swipe={swipe}
-            rightActions={auto.routine_cid && (<>
-                <RunButton onRun={() => onRun(auto.routine_cid)} />
-                {dragHandle}
-            </>)}
+            showMenu={!isSystem}
+            rightActions={auto.routine_cid && <RunButton onRun={() => onRun(auto.routine_cid)} />}
         >
-            {showMenu && (
-                <div className="font-sm dim">
-                    {`(${t('cardroutine.action_count', { count: actionCount })}) (${t('cardroutine.watch_count', { count: watchCount })})`}
-                </div>
-            )}
+            <div className="font-sm dim">
+                {`(${t('cardroutine.action_count', { count: actionCount })}) (${t('cardroutine.watch_count', { count: watchCount })})`}
+            </div>
             <ReasonLine reasonKey={reasonKey} reasonVars={reasonVars} reasonParts={reasonParts} />
             {/* The auto-derived description is the auto-derived NAME reordered
                 ("*Dimmer Switch (razeed) — On" / "*On — Dimmer Switch (razeed)"),

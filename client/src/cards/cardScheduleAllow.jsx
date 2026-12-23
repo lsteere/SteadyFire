@@ -18,8 +18,6 @@
 //   onOpenEdit(schedule)  — open the editor page for this schedule
 //   onDelete(cid)         — request delete confirm in the parent
 //   onDuplicate(schedule) — append a duplicated schedule to the parent list
-//   showMenu     — show the counts + card menu (false on embedded surfaces)
-//   swipe        — allow swipe-to-delete (default true)
 
 import { COMMANDS } from '../../../shared/Shared.js';
 import EditableCard from '../parts/cardEditable.jsx';
@@ -40,7 +38,7 @@ function summarize(schedule, t) {
     return parts.join(' · ') || t('schedule.no_times');
 }
 
-export default function CardScheduleAllow({ schedule, send, devices = null, routines = null, onOpenEdit, onDelete, onDuplicate, showMenu = true, swipe = true }) {
+export default function CardScheduleAllow({ schedule, send, devices = null, routines = null, onOpenEdit, onDelete, onDuplicate }) {
     const { t } = useT();
     const { level } = useSeverity().forRecord(schedule, devices, routines);
 
@@ -64,12 +62,8 @@ export default function CardScheduleAllow({ schedule, send, devices = null, rout
             onDuplicate={duplicate}
             duplicateTitle={t('schedule.duplicate_title')}
             duplicateBody={t('schedule.duplicate_body', { name: schedule.name })}
-            showMenu={showMenu}
-            swipe={swipe}
         >
-            {showMenu && (
-                <div className="font-sm dim">{summarize(schedule, t)}</div>
-            )}
+            <div className="font-sm dim">{summarize(schedule, t)}</div>
             {schedule.description && (
                 <div className="item-desc">
                     <span className="font-sm dim">{schedule.description}</span>

@@ -485,10 +485,10 @@ export function FavoriteButton({ cid, favorites, onToggle, on }) {
 // ── Semantic / domain icons ───────────────────────────────────────────────────
 
 // BatteryIndicator — battery level icon for devices that report it. Sits in the
-// device identity row, so it defaults to ICON_SIZE like its ProtoBadge /
+// device identity row, so it is ICON_SIZE like its ProtoBadge /
 // ThreadBadge / WifiIcon siblings. Low and critical levels stroke the danger tone.
 // `title` defaults to the percentage, as WifiIcon's does to the RSSI.
-export function BatteryIndicator({ percent, size = ICON_SIZE, title }) {
+export function BatteryIndicator({ percent, title }) {
     if (percent == null) return null;
     const n = Number(percent);
     const { d, tone } =
@@ -498,7 +498,7 @@ export function BatteryIndicator({ percent, size = ICON_SIZE, title }) {
                   { d: _d('BatteryFull'),    tone: undefined };
     return (
         <span title={title ?? `Battery: ${n}%`} style={{ display: 'flex' }}>
-            <Glyph d={d} size={size} strokeWidth={_STROKE} tone={tone} />
+            <Glyph d={d} strokeWidth={_STROKE} tone={tone} />
         </span>
     );
 }
@@ -601,13 +601,13 @@ export function ProtoBadge({ protocol, size = ICON_SIZE, className }) {
 // server chose — is said in words (the tooltip text, passed in) and drawn as
 // the degraded "!" disc in the OTHER corner, so the two never overlap. A shape,
 // never only a hue: the owner is red/green colour impaired.
-export function ThreadBadge({ isThread, repeaterRole = null, elsewhere = null, size = ICON_SIZE, className }) {
+export function ThreadBadge({ isThread, repeaterRole = null, elsewhere = null, size = ICON_SIZE }) {
     if (!isThread) return null;
     const repeater = repeaterRole === 'active' || repeaterRole === 'standby';
     if (!repeater && !elsewhere) {
         return (
             <span title="Thread" style={{ display: 'inline-flex' }}>
-                <Glyph d={_d('ThreadLogo')} size={size} strokeWidth={_PROTO_STROKE} className={className} />
+                <Glyph d={_d('ThreadLogo')} size={size} strokeWidth={_PROTO_STROKE} />
             </span>
         );
     }
@@ -617,7 +617,7 @@ export function ThreadBadge({ isThread, repeaterRole = null, elsewhere = null, s
     ].filter(Boolean).join(' · ');
     return (
         <span className={`thread-badge--repeater${repeater ? ` thread-badge--repeater-${repeaterRole}` : ''}`} title={label} aria-label={label}>
-            <Glyph d={_d('ThreadLogo')} size={size} strokeWidth={_PROTO_STROKE} className={className} />
+            <Glyph d={_d('ThreadLogo')} size={size} strokeWidth={_PROTO_STROKE} />
             {repeater && (
                 <span className="status-pip thread-repeater-pip" aria-hidden="true">
                     <Glyph d={_d('Repeat')} size={ICON_SIZE_XS} strokeWidth={2.5} />
@@ -671,8 +671,8 @@ export function ChosenIcon({ icon, style }) {
 // A specific mode's glyph. A mode ALWAYS draws one — the name is the fallback,
 // and the default artwork behind it is deliberate here, which is exactly the
 // case ChosenIcon's guard excludes.
-export function ModeGlyph({ mode, style }) {
-    return <ChosenIcon icon={mode?.icon || mode?.name} style={style} />;
+export function ModeGlyph({ mode }) {
+    return <ChosenIcon icon={mode?.icon || mode?.name} />;
 }
 
 // Curated user/ icons offered in the icon picker → [{ name, url }] sorted.

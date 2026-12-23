@@ -190,25 +190,25 @@ function PlainNameField({ label, value, onChange, placeholder }) {
  *                    input (the routine editor's Run button). Auto-named
  *                    fields only.
  */
-export default function AutoNameFields({ name, description, onNameChange, onDescriptionChange, autoName = true, nameLabel, namePlaceholder, nameTrail }) {
+export default function AutoNameFields({ name, description, onNameChange, onDescriptionChange, autoName = true, nameTrail }) {
     const { t } = useT();
     return (
         <div className="separator-line">
             {autoName ? (
             <AutoField
-                label={nameLabel ?? t('common.name')}
+                label={t('common.name')}
                 value={name}
                 onChange={onNameChange}
-                placeholder={namePlaceholder ?? t('common.name_placeholder')}
+                placeholder={t('common.name_placeholder')}
                 autoPlaceholder={t('common.name_auto_placeholder')}
                 trail={nameTrail}
             />
             ) : (
             <PlainNameField
-                label={nameLabel ?? t('common.name')}
+                label={t('common.name')}
                 value={name}
                 onChange={onNameChange}
-                placeholder={namePlaceholder ?? t('common.name_placeholder')}
+                placeholder={t('common.name_placeholder')}
             />
             )}
             <AutoField

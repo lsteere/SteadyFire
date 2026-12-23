@@ -138,16 +138,16 @@ export function useServiceImage(svc, online) {
 // renders when it overlays live values on the type image; a control must never
 // build its own <img src> from getServiceIcon.
 //
-// Renders `fallback` (null by default) when every image variant is missing, so
-// the control can decline rather than show a broken image under its overlays.
-export function ServiceImage({ svc, online = true, width, height, fallback = null, style }) {
+// Renders nothing when every image variant is missing, so the control can decline
+// rather than show a broken image under its overlays.
+export function ServiceImage({ svc, online = true, width, height }) {
     const { src, onError } = useServiceImage(svc, online);
-    if (!src) return fallback;
+    if (!src) return null;
     return (
         <img
             src={src}
             alt=""
-            style={{ width, height, objectFit: 'contain', ...style }}
+            style={{ width, height, objectFit: 'contain' }}
             onError={onError}
         />
     );
@@ -246,15 +246,14 @@ export function ServiceArtwork({ online = true, children }) {
     );
 }
 
-export function EndpointIcon({ svc, onToggle, overlayText, iconHeight = CARD_ICON_HEIGHT, online, variant = 'detail' }) {
+export function EndpointIcon({ svc, iconHeight = CARD_ICON_HEIGHT, online, variant = 'detail' }) {
     // Variant resolution and the 404 cache live in useServiceImage, shared with
     // every custom control. When all variants are missing we fall through to
     // the text rendering.
     const { src, onError } = useServiceImage(svc, online);
     const showText         = !src;
 
-    const toggleable = !!onToggle && !showText;
-    const custom     = iconHeight !== CARD_ICON_HEIGHT;
+    const custom = iconHeight !== CARD_ICON_HEIGHT;
 
     // What sits under the picture is the service's PLACEMENT (utils/placements.js),
     // drawn as a chip (PictureChip) — one slot, the card and the page alike,
@@ -267,12 +266,7 @@ export function EndpointIcon({ svc, onToggle, overlayText, iconHeight = CARD_ICO
     return (
         <div
             className={showText ? 'endpoint-text-wrap' : 'endpoint-icon-wrap'}
-            onClick={toggleable ? onToggle : undefined}
-            // An inert icon opens its card with the rest of the row; only a
-            // toggleable one owns its click (see cardActivate).
-            data-no-activate={toggleable ? '' : undefined}
             style={{
-                ...(toggleable ? { cursor: 'pointer' } : {}),
                 ...(custom && !showText ? { height: iconHeight + 16 } : {}),
                 ...(stacked ? { flexDirection: 'column', height: 'auto', gap: 'var(--space-xs)' } : {}),
             }}
@@ -288,9 +282,6 @@ export function EndpointIcon({ svc, onToggle, overlayText, iconHeight = CARD_ICO
                     alt=""
                     onError={onError}
                   />
-            }
-            {!showText && overlayText &&
-                <span className="endpoint-icon-overlay primary-value font-lg">{overlayText}</span>
             }
             {stacked && <PictureChip svc={svc} online={online} variant={variant} />}
         </div>

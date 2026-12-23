@@ -1048,13 +1048,6 @@ h1 img {
     color: var(--text);
 }
 
-.drawer-arrow {
-    transition: transform var(--t);
-}
-.drawer-arrow.open {
-    transform: rotate(180deg);
-}
-
 /* ── Drawer wrap + toggle (shared by dropdowns, hamburger, scene drawer) ── */
 .drawer-wrap {
     position: relative;
@@ -2667,14 +2660,6 @@ button.reading-tag { border: none; font-family: inherit; cursor: pointer; }
     width: auto;
     height: 45px;
     object-fit: contain;
-}
-
-.endpoint-icon-overlay {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    pointer-events: none;
 }
 
 /* ── Offline artwork band (ServiceArtwork) ──

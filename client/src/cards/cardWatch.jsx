@@ -18,19 +18,10 @@
 //   onDelete(cid)        — request delete in the parent
 //   onUpdate(watch)    — patch the watch in the parent list (enable toggle)
 //   onDuplicate(watch) — append a duplicated watch to the parent list
-//   viaGroup   — group name shown as a dim "via <group>" line when this watch is
-//                inherited from a group the device belongs to.
-//   onNavigate — when set the card is a navigation row (group page → member
-//                device): tap navigates instead of opening the editor; swipe-
-//                delete and the card menu are disabled since the watch is owned
-//                by the device.
-//   showMenu   — show the card hamburger menu (default true; false on the
-//                embedded device/group page where the editor owns these actions).
 // ============================================================================
 
 import { useState, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
-import { GroupIcon, ChevyRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useUser }      from '../context/UserContext.js';
 import { formatDateTime } from '../utils/display.js';
 import { watchFireMode } from '../utils/behavior.js';
@@ -41,7 +32,7 @@ import { useT } from '../context/I18nContext.jsx';
 import { isEnabled } from '../../../shared/Utils.js';
 import { formatCountdown } from './cardActiveTimers.jsx';
 
-export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, onNavigate = null, showMenu = true, devices = null, routines = null, onDelete, onUpdate, onDuplicate }) {
+export default function CardWatch({ watch, send, onOpenEdit, devices = null, routines = null, onDelete, onUpdate, onDuplicate }) {
     const { settings } = useUser();
     const { t } = useT();
     const severity = useSeverity();
@@ -104,21 +95,12 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
             saved={!!watch.watch_cid}
             enabled={isEnabled(watch.enabled)}
             name={watch.name || (isNew ? t('watch.new') : t('common.unnamed_paren'))}
-            onOpen={() => {
-                if (onNavigate) { onNavigate(); return; }
-                if (!isNew) onOpenEdit();
-            }}
+            onOpen={() => { if (!isNew) onOpenEdit(); }}
             onDelete={() => onDelete(watch.watch_cid)}
             onToggle={handleToggle}
             onDuplicate={duplicate}
             duplicateTitle={t('watch.duplicate_title')}
             duplicateBody={t('watch.duplicate_body', { name: watch.name })}
-            showMenu={showMenu && !onNavigate}
-            swipe={!onNavigate}
-            rightActions={onNavigate && (
-                <span className="dim" style={{ display: 'flex', alignSelf: 'center', cursor: 'pointer' }}
-                      onClick={onNavigate}><ChevyRightIcon /></span>
-            )}
         >
             {!isNew && (
                 <div className="font-sm dim">
@@ -133,11 +115,6 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
                 </div>
             )}
             <ReasonLine reasonKey={reasonKey} reasonVars={reasonVars} reasonParts={reasonParts} />
-            {viaGroup && (
-                <div className="font-sm dim row gap-xs">
-                    <GroupIcon size={ICON_SIZE_SM} /> {t('watch.via', { group: viaGroup })}
-                </div>
-            )}
             {soonestFireMs && (
                 <div className="font-sm text-accent">{soonestFireMs > Date.now()
                     ? t('watch.reminds_in', { time: formatCountdown(soonestFireMs, t) })

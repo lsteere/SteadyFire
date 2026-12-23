@@ -5,7 +5,7 @@
 // card.jsx
 // ============================================================================
 // Ultra-thin card layout primitive — the universal skeleton every list card
-// shares: an optional left status slot, then the text column (standard name row
+// shares: the text column (standard name row
 // + the caller's meta children) with the actions floated into its top-right
 // corner, so the name and the meta lines WRAP AROUND the actions and continue
 // full width underneath them rather than stopping at their edge. The layout
@@ -16,11 +16,9 @@
 //
 // This owns layout only — no card knows about commands, menus, or modals here.
 // Editable behaviour (swipe + card menu + duplicate confirm) is layered on top
-// by <EditableCard>; richer cards just supply their own `status`/`actions`.
+// by <EditableCard>; richer cards just supply their own `actions`.
 //
 // Props:
-//   className    — extra class(es) appended after the base "card-flow".
-//   status       — left-edge slot (e.g. the enable/disable status indicator).
 //   name         — primary label rendered in the standard name row.
 //   nameAccessories — optional node(s) rendered inline after the name (badges,
 //                  lock icon, …); when present the name row becomes a wrapping
@@ -30,8 +28,6 @@
 // ============================================================================
 
 export default function Card({
-    className = '',
-    status = null,
     name,
     nameAccessories = null,
     actions = null,
@@ -39,8 +35,7 @@ export default function Card({
     ...rootProps
 }) {
     return (
-        <div className={`card-flow${className ? ' ' + className : ''}`} {...rootProps}>
-            {status}
+        <div className="card-flow" {...rootProps}>
             <div className="card-flow-text clearfix">
                 {/* Floated FIRST — a float only affects the content after it. */}
                 {actions != null && (

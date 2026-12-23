@@ -717,7 +717,6 @@
   "watch.source_count_plural": "{count} sources",
   "watch.when_count": "{count} When",
   "watch.when_count_plural": "{count} Whens",
-  "watch.via": "via {group}",
   "watch.next": "Next: {time}",
   "watch.broken_no_source": "No sources. This watch isn't watching for anything!",
   "watch.broken_no_routine": "No routine attached — this watch does nothing",

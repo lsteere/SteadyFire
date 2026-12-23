@@ -24,12 +24,9 @@
 //   onDuplicate(copyName) — async duplicate; wired to the menu item + confirm
 //                  modal. Handed the copy's name, so every card names one alike.
 //   duplicateTitle / duplicateBody — copy for the confirm modal.
-//   showMenu     — show the card menu (default true; false on embedded surfaces).
-//   swipe        — allow swipe-to-delete (default true; e.g. false on a
-//                  navigation row that doesn't own the entity).
+//   showMenu     — show the card menu (default true; false for a system routine).
 //   rightActions — extra corner content placed before the menu (Run button,
-//                  drag handle, navigation chevron, …).
-//   extraMenuItems(close) — optional extra menu items appended after Duplicate.
+//                  …).
 //   level        — severity level for the card's edge (0/omitted: none).
 //   children     — meta lines rendered under the name.
 //
@@ -62,9 +59,7 @@ export default function EditableCard({
     duplicateTitle,
     duplicateBody,
     showMenu = true,
-    swipe = true,
     rightActions = null,
-    extraMenuItems = null,
     level = 0,
     children,
 }) {
@@ -84,8 +79,8 @@ export default function EditableCard({
     // right to disable — it rests slid-open showing the pause icon — and slide it
     // back left to re-enable. The menu keeps an Enable/Disable item as an
     // accessible fallback.
-    const canToggle = swipe && saved && !!onToggle;
-    const canDelete = swipe && saved && !!onDelete;
+    const canToggle = saved && !!onToggle;
+    const canDelete = saved && !!onDelete;
 
     const menu = showMenu && saved && (
         <CardMenu>
@@ -101,7 +96,6 @@ export default function EditableCard({
                         <CopyIcon />{t('editcard.duplicate')}
                     </div>
                 )}
-                {extraMenuItems && extraMenuItems(close)}
             </>)}
         </CardMenu>
     );
