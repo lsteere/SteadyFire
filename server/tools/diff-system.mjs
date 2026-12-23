@@ -74,6 +74,7 @@ const _TABLES = {
     range_:           { kind: 'SHARED', fresh_keys_only: true },   // the user adds Ranges of their own
     range_band:       { kind: 'SHARED', fresh_keys_only: true },
     sound:            { kind: 'SHARED', fresh_keys_only: true },   // the server records sounds of its own
+    organizer_category: { kind: 'SHARED', fresh_keys_only: true }, // people add categories of their own
 };
 
 function _stepChildren(table, rows) {
