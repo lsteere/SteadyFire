@@ -146,6 +146,16 @@ export default function Sheet({ open, title, help, options = [], value, values, 
     const bodyRef    = useRef(null);
     const overlayRef = useRef(null);
 
+    // While it slides away, the sheet shows what it showed when it was open. A
+    // caller closes by letting go of its subject ("which date" → null), so its
+    // content for that third of a second is a blank "new" form — whose name
+    // field, mounting with autoFocus, brought up the phone's keyboard and
+    // scrolled the page behind (user, 2026-12-22). The options stay live: a pick
+    // moves its tick in the same render that closes the sheet.
+    const held = useRef(null);
+    if (open) held.current = { title, help, children, headerActions };
+    else if (held.current) ({ title, help, children, headerActions } = held.current);
+
     // Hold the body scroll lock while mounted (like every other overlay). The
     // sheet is a portaled position:fixed layer; without the lock, a scroll that
     // chains past the list moves the document's root scroller, which visually
@@ -164,6 +174,7 @@ export default function Sheet({ open, title, help, options = [], value, values, 
     function finishClose() {
         setShow(false);
         setSearch('');
+        held.current = null;
     }
 
     useEffect(() => {
