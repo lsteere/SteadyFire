@@ -2,7 +2,7 @@
 /* Copyright (C) 2026 Larry Steere */
 
 /* The Reminders tab's calendar view: a month as seven columns from Sunday,
-   on a card as wide as the page. Each week is ONE grid: a day's button fills
+   on a card of its own. Each week is ONE grid: a day's button fills
    its column under every line (the tap target), and the day number, the
    reminder bars and the overlap warnings (parts/listDateRows.jsx OverlapMark)
    are laid over it, letting taps through.
@@ -19,17 +19,23 @@
    wide enough, then the name (beside the time when there is room, under it
    when there is not): one line cut off at the bar's edge, or the whole name
    wrapped, by the person's Calendar Names setting (.monthGrid[data-names]). */
-.wideCard { column-span: all; }
 /* Edge to edge: seven columns need every pixel, so the Month view's cards give
    up the page's side padding, and the side edges and corners that went with it
-   (user, 2026-12-22). The two list views keep theirs. */
+   (user, 2026-12-22). The two list views keep theirs.
+   Side by side where each month is still about a phone's width, reading ACROSS
+   like a printed year, months of a row equally tall (user, same day) — so a grid
+   in place of .card-grid's columns, which run down and split at 560px, where a
+   month would be narrower than on a phone. auto-fill, not auto-fit: one earlier
+   month on its own keeps the width of those below it. */
 .section[data-view="calendar"] > :global(.card-grid):not(:first-child) {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 25rem), 1fr));
     padding-inline: 0;
     /* Over the edge every page keeps for its severity colour (index.css
        .drawer-container--fullscreen); the Organizer never has one. */
     margin-inline: calc(-1 * var(--severity-edge-page));
 }
-.section .wideCard { border-inline-width: 0; border-radius: 0; }
+.section .monthCard { border-inline-width: 0; border-radius: 0; }
 
 /* The page is three grids with the "Earlier months" line between the first two
    (sectionReminders.jsx): the outer padding is the page's, so where two meet

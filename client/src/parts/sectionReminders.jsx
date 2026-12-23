@@ -36,7 +36,8 @@
 //   is FILLED, as the nav bar marks its page — never a colour change alone.
 //   The tab is "Calendar" and its grid view "Month" (user, 2026-12-09); in
 //   code the grid view keeps its key, 'calendar'.
-// ★ The Month view is a grid from Sunday, its cards edge to edge. Every reminder is
+// ★ The Month view is a grid from Sunday, its cards edge to edge and, on a wide
+//   screen, side by side reading across. Every reminder is
 //   a bar — start time, end time where there is room, then the name — one
 //   unbroken bar across the days it spans, and a week grows to fit its bars
 //   (utils/dates.js calendarWeeks). The name wraps or is cut off by the
@@ -369,7 +370,7 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
         const count = pairs.filter(P_ => P_.days.some(d => d.startsWith(month))).length;
         return (
             <div key={month} ref={month === thisMonth ? thisMonthRef : undefined}
-                 className={`card${mode === 'calendar' ? ` ${styles.wideCard}` : ''}`}>
+                 className={`card${mode === 'calendar' ? ` ${styles.monthCard}` : ''}`}>
                 <div className="section-header">
                     <div className="drawer-section-title font-lg fw-bold dim">
                         {formatWallMonth(`${month}-01`)}
