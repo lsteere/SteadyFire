@@ -170,7 +170,7 @@ export class BorderRouterInstall {
             source:       'system',
             target_cid:   null,
             new_value:    'started',
-            initiated_by: ORIGIN.UI,
+            initiated_by: actor ? ORIGIN.UI : ORIGIN.TIMER,
             metadata:     Run_,
         });
         log(this.App, 'INFO', 'BorderRouterInstall', actor
@@ -308,7 +308,7 @@ export class BorderRouterInstall {
             source:       'system',
             target_cid:   null,
             new_value:    ok ? 'ok' : 'failed',
-            initiated_by: ORIGIN.UI,
+            initiated_by: Run_.automatic ? ORIGIN.TIMER : ORIGIN.UI,
             metadata:     Meta_,
         });
 
