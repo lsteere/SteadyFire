@@ -659,8 +659,9 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
 
                 {/* Range — the SERVER's radio has to reach the device. Where the
                     browser's Bluetooth can do it instead, the question says
-                    what applies. */}
-                {entering && needsRadio && onlyServer && (
+                    what applies; where the helper can, the words above its
+                    button do. */}
+                {entering && needsRadio && onlyServer && !usesHelper && (
                     <p className="font-md dim my-0">{t('commission.ble_range')}</p>
                 )}
 
