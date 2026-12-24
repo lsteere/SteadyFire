@@ -1668,7 +1668,8 @@ export default function ServiceDetailPage({
                     </Sheet>
 
                     {/* Sensor history — telemetry charts for numeric sensor attrs */}
-                    <TelemetrySection attrs={telemetryAttrs} send={send} />
+                    <TelemetrySection attrs={telemetryAttrs} send={send}
+                                      nameServices={scopedServices.length > 1} />
 
                     {/* Event Log — the page is scoped to one service (ep_filter), so
                         the list covers that single endpoint and rows carry no

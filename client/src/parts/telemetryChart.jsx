@@ -500,8 +500,10 @@ export function RangeButtons({ rangeKey, onChange }) {
 }
 
 // Device-page section: one expandable "Sensor History" card that stacks a
-// history for each of the device's telemetry attributes.
-export function TelemetrySection({ attrs, send }) {
+// history for each of the device's telemetry attributes. `nameServices` puts the
+// service's name under each title: for a page that covers more than one (a kit,
+// a group), where the title alone cannot say whose chart it is.
+export function TelemetrySection({ attrs, send, nameServices = false }) {
     const { t } = useT();
     const { fromCid } = useLabel();
     const [open, setOpen] = useState(false);
@@ -534,7 +536,7 @@ export function TelemetrySection({ attrs, send }) {
                 // second line; its cid would only resolve to itself. A kit page
                 // passes the member's own name (`service_name`).
                 const { label, location } = fromCid(a.target_cid);
-                const svcLine = a.note ?? `${t('detail.service_label')} ${qualifyLabel(a.service_name ?? label, location)}`;
+                const svcLine = a.note ?? (nameServices ? qualifyLabel(a.service_name ?? label, location) : null);
                 return (
                     <div key={a.target_cid}
                          style={{
@@ -543,7 +545,7 @@ export function TelemetrySection({ attrs, send }) {
                              borderTop:  '1px solid var(--border)',
                          }}>
                         <div className="font-md dim mb-xs">{a.label}</div>
-                        <div className="font-sm dim mb-xs">{svcLine}</div>
+                        {svcLine && <div className="font-sm dim mb-xs">{svcLine}</div>}
                         {/* The Range its band lines come from (pickerRange.jsx
                             withRanges) — chosen in the Readings sheet. */}
                         {a.range_name && (

@@ -483,7 +483,7 @@ export default function ContainerDetailPage({
                         self-gate (TelemetrySection hides when there are no telemetry
                         members). A kit's events are its members' and its
                         calculated readings' — it logs nothing of its own. */}
-                    <TelemetrySection attrs={telemetryAttrs} send={send} />
+                    <TelemetrySection attrs={telemetryAttrs} send={send} nameServices />
                     <EventLogSection send={send} resetKey={device_cid ?? null}
                         subjectCid={isKit ? device.device_cid : null}
                         cids={isKit
