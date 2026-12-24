@@ -30,7 +30,7 @@ import { useCardStatus }  from '../hooks/useCardStatus.js';
 import { useTimeSchedule } from '../hooks/useTimeSchedule.js';
 import { connectionLost } from '../hooks/useWebSocket.js';
 import CollapseCard   from '../parts/cardCollapse.jsx';
-import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
+import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
 import ModalConfirm   from '../parts/modalConfirm.jsx';
 import Gate           from '../parts/gate.jsx';
 import { SectionError, CommandFixBox } from '../parts/configComponents.jsx';
@@ -185,7 +185,9 @@ export default function BackupCard({ open, send, focus }) {
             )}
             help={
                 <HelpButton title={t('serverconfig.backup')}>
-                    <HelpBody lead={t('serverconfig.backup_hint')} />
+                    <HelpBody lead={t('serverconfig.backup_hint')}>
+                        <HelpItem term={t('serverconfig.backup_testing')} desc={t('serverconfig.backup_not_boot_tested')} />
+                    </HelpBody>
                 </HelpButton>
             }>
 
@@ -220,20 +222,17 @@ export default function BackupCard({ open, send, focus }) {
 
                     {/* Last good and next run are the card's headline, so they
                         ride its header (summaryOpen) rather than this body. */}
-                    <div className="drawer-item drawer-item--stack">
-                        {/* A missed run is named by when it was DUE: its row is stamped
-                            when the miss was noticed, at startup (Backup._noteMissed). */}
-                        {Last_ && !Last_.ok && (
-                            <span className="font-md text-danger">
-                                {Last_.due_at
-                                    ? t('serverconfig.backup_last_missed', { when: formatDateTime(Last_.due_at, settings) })
-                                    : t('serverconfig.backup_last_failed', {
-                                        when: formatDateTime(Last_.at, settings), message: Last_.message ?? '',
-                                    })}
-                            </span>
-                        )}
-                        <span className="font-md dim">{t('serverconfig.backup_not_boot_tested')}</span>
-                    </div>
+                    {/* A missed run is named by when it was DUE: its row is stamped
+                        when the miss was noticed, at startup (Backup._noteMissed). */}
+                    {Last_ && !Last_.ok && (
+                        <div className="drawer-item font-md text-danger">
+                            {Last_.due_at
+                                ? t('serverconfig.backup_last_missed', { when: formatDateTime(Last_.due_at, settings) })
+                                : t('serverconfig.backup_last_failed', {
+                                    when: formatDateTime(Last_.at, settings), message: Last_.message ?? '',
+                                })}
+                        </div>
+                    )}
 
                     {schedule && canSchedule && (
                         <div className="drawer-item drawer-item--stack">
