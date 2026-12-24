@@ -580,6 +580,12 @@ export const CID_REFERENCES = Object.freeze([
       used_by: false,
       note: 'snooze of a date that is gone' },
 
+    // The skipped times of a repeating reminder (migration 5055), part of it.
+    { table: 'organizer_date_skip', column: 'entry_id', keys: ['entry_id', 'skip_day'],
+      policy: 'delete',   accepts: ['organizer_entry'],
+      used_by: false,
+      note: 'skipped day of a reminder that is gone' },
+
     // A reminder's category (migration 5049): a colour and a word on it. The
     // reminder outlives it, with none.
     { table: 'organizer_entry', column: 'category_cid', keys: ['entry_id'],

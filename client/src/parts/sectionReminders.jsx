@@ -22,9 +22,10 @@
 // repeat either (user, 2026-11-23).
 // A one-time date is on its own days, kept after it ends until someone
 // archives it (D11). A date that comes round again — a holiday, a special
-// date, a yearly reminder — is on EVERY day it falls in the months shown, a
-// passed one faded (user, 2026-12-09): it never leaves its month for next
-// year's. Only a one-time reminder can keep an earlier month on the page.
+// date, a repeating reminder — is on EVERY day it falls in the months shown, a
+// passed one faded (user, 2026-12-09): it never leaves its month for its next
+// one. Only a reminder that is over for good can keep an earlier month on the
+// page.
 // ★ A reminder NEVER moves off its month card (user, 2026-11-16): how near it
 //   is borders its row instead (rowDate.jsx). There is no Now or Past card: a
 //   month that is over is among the earlier months until its reminders are
@@ -61,7 +62,8 @@
 //   a collapsed card still says it has one.
 // A date is a line, never a card (D1). Your own dates slide like a card does:
 // left deletes, right archives; a date shared with you, or a house date, does
-// not.
+// not. ★ Deleting a REPEATING one asks which of its times go (`onDelete` opens
+// the question), so its slide has no cancel window of its own.
 // ★ A hidden house date is in List view only — the one place it can be shown
 //   again (user, 2026-11-23).
 // ★ A day's date line is dim only once the day is past, in every view
@@ -90,9 +92,9 @@ import DateRow      from './rowDate.jsx';
 import DateRowList, { OverlapMark } from './listDateRows.jsx';
 import ArchivedButton from './buttonArchived.jsx';
 import CategoryMark from './markCategory.jsx';
-import { byOccurrence, daysOf, overlapPairs, overlapNotes, cellTimes, reminderPhase, calendarWeeks,
-         dayAwayText, repeats, rowsBetween, categoriesOf } from '../utils/dates.js';
-import { addDays, weekdayOf } from '../../../shared/DateRules.js';
+import { byOccurrence, daysOf, timeOf, overlapPairs, overlapNotes, cellTimes, reminderPhase, calendarWeeks,
+         dayAwayText, daysKept, rowsBetween, categoriesOf } from '../utils/dates.js';
+import { addDays, weekdayOf, isRepeating } from '../../../shared/DateRules.js';
 import { formatWallMonth, formatWallDate, formatWallWeekday } from '../utils/display.js';
 import { AddIcon, ArchiveIcon, IssueIcon, ReminderIcon, CalendarGridIcon, EveryDayIcon, CheckIcon,
          ICON_SIZE_SM, ICON_SIZE_XS } from '../utils/Icons.jsx';
@@ -114,6 +116,13 @@ function _addMonths(month, n) {
     const [y, m] = month.split('-').map(Number);
     const i = y * 12 + (m - 1) + n;
     return `${Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}`;
+}
+
+// Does a row touch this month? A daily reminder has a row for every day of the
+// year, so a month draws from its own.
+function _inMonth(R_, month) {
+    const T_ = timeOf(R_);
+    return !!T_ && T_.start.slice(0, 7) <= month && T_.end.slice(0, 7) >= month;
 }
 
 /**
@@ -200,11 +209,10 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
 
     // A hidden house date is in List view only (see above).
     const shownRows = rows.filter(R_ => !R_.hidden || mode === 'list');
-    // The months: this one through MONTHS_AHEAD, widened only by a date that
-    // happens once — there are earlier months while a reminder in one is not
-    // archived yet, drawn only when asked for. A date that comes round again never widens it (it has a
-    // time in any window, and a holiday cannot be archived).
-    const onceDays   = shownRows.filter(R_ => !repeats(R_)).flatMap(daysOf).sort();
+    // The months: this one through MONTHS_AHEAD, widened only by the days a row
+    // keeps (utils/dates.js daysKept) — there are earlier months while a
+    // reminder in one is not archived yet, drawn only when asked for.
+    const onceDays   = shownRows.flatMap(daysKept).sort();
     const thisMonth  = today.slice(0, 7);
     const ahead      = _addMonths(thisMonth, MONTHS_AHEAD);
     const firstOnce  = onceDays.length ? onceDays[0].slice(0, 7) : thisMonth;
@@ -217,7 +225,7 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
     // Every time each date falls in those months, passed ones included.
     const listed = rowsBetween(shownRows, `${first}-01`, addDays(`${_addMonths(last, 1)}-01`, -1))
                        .sort(byOccurrence);
-    const pairs  = overlapPairs(rows, now);
+    const pairs  = overlapPairs(listed, now);
     const notes  = overlapNotes(pairs, listed);
     const byDay = new Map();
     for (const R_ of listed) {
@@ -250,7 +258,7 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
                              onClick={() => onOpen(R_)} />;
         if (R_.kind !== 'own' || R_.entry.owner_user_id !== user_id) return row;
         return (
-            <SwipeRow onDelete={() => onDelete(R_)}
+            <SwipeRow onDelete={() => onDelete(R_)} undo={!isRepeating(R_.entry)}
                       onSwipeRight={() => onArchive(R_)} rightLabel="notes.archiving" rightIcon={<ArchiveIcon />}>
                 {row}
             </SwipeRow>
@@ -286,7 +294,7 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
     const calendar = (month, days) => {
         const lead  = weekdayOf(days[0]);
         const sel   = picked[month] ?? (today.startsWith(month) ? today : null);
-        const weeks = calendarWeeks(listed, month, pairs);
+        const weeks = calendarWeeks(listed.filter(R_ => _inMonth(R_, month)), month, pairs);
         const key   = categoriesOf(weeks.flatMap(W_ => W_.bars.map(B_ => B_.R_)), t);
         // A week is one grid: each day's button fills its column under every
         // line (it is what a tap lands on); the day numbers, the bars and the

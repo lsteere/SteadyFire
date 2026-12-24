@@ -34,7 +34,8 @@ import {
     makeEntry, makeItem, now, archiveEntry, unarchiveEntry, hydrateEntries,
     ORGANIZER_COLLAPSED_KEY, loadDateNotices, saveDateNotices,
 } from '../utils/organizer.js';
-import { snoozeStart, SNOOZE_DISMISS } from '../utils/dates.js';
+import { snoozeStart, dismissedUntil, SNOOZE_DISMISS } from '../utils/dates.js';
+import { houseToday } from '../utils/display.js';
 import { loadCollapsed, saveCollapsed } from '../utils/localPrefs.js';
 
 const OrganizerContext = createContext(null);
@@ -44,7 +45,7 @@ export function useOrganizer() {
 }
 
 export function OrganizerProvider({ send, connected, children }) {
-    const { user } = useUser() ?? {};
+    const { user, settings } = useUser() ?? {};
     const user_id = user?.user_id;
 
     const [entries,   setEntries]   = useState(() => loadEntries());
@@ -98,6 +99,8 @@ export function OrganizerProvider({ send, connected, children }) {
     // that is not there cannot be snoozed.
     async function setSnooze(R_, until_at) {
         if (until_at) await sync();
+        // A repeating to-do is dismissed only until its next time (dismissedUntil).
+        if (until_at === SNOOZE_DISMISS) until_at = dismissedUntil(R_, houseToday(settings)) ?? SNOOZE_DISMISS;
         await send(COMMANDS.ORGANIZER_SET_SNOOZE, {
             subject_cid: R_.subject_cid, starts_at: snoozeStart(R_),
             ...(until_at === SNOOZE_DISMISS ? { dismissed: true } : { until_at }),

@@ -20,7 +20,8 @@
 import { useT }        from '../context/I18nContext.jsx';
 import { useUser }     from '../context/UserContext.js';
 import { formatDate, houseToday } from '../utils/display.js';
-import { whenText }    from '../utils/dates.js';
+import { whenText, repeatText } from '../utils/dates.js';
+import { isRepeating } from '../../../shared/DateRules.js';
 import SwipeRow        from '../parts/rowSwipe.jsx';
 import { UnarchiveIcon } from '../utils/Icons.jsx';
 import styles from './cardNote.module.css';
@@ -70,7 +71,8 @@ export function ArchivedCard({ card, onUnarchive, onDelete, onBlockedDelete }) {
         ? (card.items || []).map(it => `${it.done ? '☑' : '☐'} ${it.text}`).join('\n')
         : card.type === 'date'
         ? [whenText({ entry: card, occ: null, start_time: card.start_time, end_time: card.end_time },
-                    houseToday(settings), settings), (card.body || '').trim()].filter(Boolean).join('\n')
+                    houseToday(settings), settings),
+           isRepeating(card) && repeatText(card, card.start_date, houseToday(settings), t), (card.body || '').trim()].filter(Boolean).join('\n')
         : (card.body || '').trim();   // pre-wrap rendering would show leading/trailing blank lines
     return (
         <ArchivedSwipe onDelete={onDelete} onBlockedDelete={onBlockedDelete} onUnarchive={onUnarchive}>

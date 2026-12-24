@@ -52,11 +52,11 @@ export async function stopRun(routine_cid, { send, t, showToast }) {
  *
  * @param {object|null|undefined} result - a command reply carrying run_report
  * @param {{send: Function, t: Function, showToast: Function}} deps
- * @returns {{label: string, onPress: Function}|null}
+ * @returns {{label: string, danger: boolean, onPress: Function}|null}
  */
 export function stopOffer(result, deps) {
     const problems    = result?.run_report?.problems ?? [];
     const routine_cid = problems.find(P_ => P_.running_cid)?.running_cid;
     if (!routine_cid) return null;
-    return { label: deps.t('routines.stop_run'), onPress: () => stopRun(routine_cid, deps) };
+    return { label: deps.t('routines.stop_run'), danger: true, onPress: () => stopRun(routine_cid, deps) };
 }

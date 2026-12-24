@@ -13,7 +13,6 @@
 import { useT }            from '../context/I18nContext.jsx';
 import { CollapseChevron } from '../parts/cardCollapse.jsx';
 import { TodoItem }        from './cardNote.jsx';
-import { toggleDonePatch } from '../utils/organizer.js';
 import { FavoriteButton }  from '../utils/Icons.jsx';
 import styles              from './cardNote.module.css';
 
@@ -35,7 +34,7 @@ export const HP_COLLAPSE_KEY = '__high_priority__';
 // The heart puts it on Home. It is a SETTING (`home_high_priority`), not a
 // favourite: this card is derived, so there is no record — and no cid — to
 // favourite. Home draws it only while it has items. No onToggleHome, no heart.
-export default function HighPriorityCard({ items, onItem, onItemStar, onHome, onToggleHome, collapsed, onToggleCollapsed, focusId, clearFocus }) {
+export default function HighPriorityCard({ items, onItem, onToggleItem, onItemStar, onHome, onToggleHome, collapsed, onToggleCollapsed, focusId, clearFocus }) {
     const { t } = useT();
     return (
         <div className={`card ${styles.noteCard}`}>
@@ -63,7 +62,7 @@ export default function HighPriorityCard({ items, onItem, onItemStar, onHome, on
                                 dataAttr="hp-item"
                                 dnd={_NO_DND}
                                 canReorder={false}
-                                onToggle={() => onItem(entry.entry_id, item.item_id, toggleDonePatch(item))}
+                                onToggle={() => onToggleItem(entry.entry_id, item)}
                                 onText={text => onItem(entry.entry_id, item.item_id, { text })}
                                 onRemove={null}
                                 onArchive={null}

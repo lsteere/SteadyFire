@@ -24,9 +24,10 @@
 import {
     entryOccurrence, houseOccurrence, entryOccurrencesBetween, houseOccurrencesBetween,
     isComingUp, daysBetween, addDays, addMinutesToClock, weekdayOf, NOTICE_DAYS, houseNoticeDays,
+    repeatFields, isRepeating, lastOccurrence, nextDueDate, shortestGap, parseYmd,
 } from '../../../shared/DateRules.js';
 import { CATEGORY_KIND } from '../../../shared/Categories.js';
-import { formatClock, formatClockShort, formatWallDate } from './display.js';
+import { formatClock, formatClockShort, formatWallDate, formatWallWeekday } from './display.js';
 
 /**
  * Every date this person sees, as rows.
@@ -42,6 +43,7 @@ import { formatClock, formatClockShort, formatWallDate } from './display.js';
  *                   not chosen one (settings.house_notice_days)
  * @returns {object[]} rows: { key, kind: 'own'|'shared'|'house'|'todo', subject_cid,
  *          name, entry?, rule?, item?, list?, done?, occ, observed?, notice, hidden,
+ *          last?: a reminder's last time, once it has no next one (occ null),
  *          start_time, end_time, snooze: { until_at|null, starts_at }|null,
  *          category: { category_cid, name, color, kind }|null }
  */
@@ -56,13 +58,15 @@ export function dateRows({ dates, dateNotices, user_id, today, houseNotice, todo
         // no longer offered, when it stands alone on its day (user, 2026-12-09).
         if (house.has(entry.special_date_cid)) continue;
         const own = entry.owner_user_id === user_id;
+        const occ = entryOccurrence(entry, today);
         rows.push({
             key:         entry.entry_id,
             kind:        own ? 'own' : 'shared',
             subject_cid: entry.entry_id,
             name:        entry.title || '',
             entry,
-            occ:         entryOccurrence(entry, today),
+            occ,
+            last:        occ ? null : lastOccurrence(entry),
             // D10: the creator's notice, unless this person set their own.
             notice:      own ? entry.notice_days : (mine.get(entry.entry_id)?.notice_days ?? entry.notice_days),
             hidden:      false,
@@ -154,15 +158,20 @@ export function rowDetails(R_, dates, user_id) {
     return held.filter(E_ => E_?.body?.trim());
 }
 
-// The day a row is listed under: its current or next occurrence, or — for a
-// one-time date that has ended — its own first day.
-function _startDay(R_) {
-    return R_.occ?.start ?? R_.entry?.start_date ?? '';
+/**
+ * The time a row stands for, { start, end }: its current or next one, or — once
+ * it is over — its last (a one-time date's own days). Null when it has none.
+ */
+export function timeOf(R_) {
+    return R_.occ ?? R_.last ?? null;
 }
 
-// Its last day, on the same terms.
+function _startDay(R_) {
+    return timeOf(R_)?.start ?? '';
+}
+
 function _endDay(R_) {
-    return R_.occ?.end ?? R_.entry?.end_date ?? _startDay(R_);
+    return timeOf(R_)?.end ?? '';
 }
 
 /**
@@ -178,36 +187,43 @@ export function daysOf(R_) {
     return days;
 }
 
+// Longer than this between two times, and a year of months can hold neither.
+const _YEAR_DAYS = 366;
+
 /**
- * Does a row come round again — a yearly reminder, or a house date that is
- * not for one year only? Such a row never keeps a month on the Reminders tab
- * by itself: it has a time in every month window, and cannot be archived.
+ * The days a row keeps on the Reminders tab, which widen the months shown. A
+ * one-time date's own, and a repeating reminder's last ones once it is over:
+ * each stays until it is archived. One that comes round again within the year —
+ * a holiday, a weekly reminder — has a time in every window of months, so it
+ * widens nothing; rarer than that, its next time must be reached.
  */
-export function repeats(R_) {
-    return R_.kind === 'house' ? R_.rule.year == null : !!R_.entry?.repeats_yearly;
+export function daysKept(R_) {
+    if (R_.kind === 'house') return R_.rule.year == null ? [] : daysOf(R_);
+    if (!isRepeating(R_.entry) || !R_.occ) return daysOf(R_);
+    return shortestGap(R_.entry) >= _YEAR_DAYS ? daysOf(R_) : [];
 }
 
 /**
  * The rows as a stretch of days lists them, `from`..`to` ('YYYY-MM-DD'): a
- * house date or a yearly reminder once for EVERY time it falls there, each
+ * house date or a repeating reminder once for EVERY time it falls there, each
  * with that time's own `occ`, so a passed one stays on its month, faded
  * (user, 2026-12-09) — `occ` on the row itself is only the NEXT time, which
- * is what Coming Up and "in 8 days" need. The time that is the next one keeps
- * the row's key, which an overlap names; any other is `key@start`.
+ * is what Coming Up and "in 8 days" need. The time the row stands for (timeOf)
+ * keeps the row's key; any other is `key@start`.
  * Every other row is listed as it is.
  */
 export function rowsBetween(rows, from, to) {
     const out = [];
     for (const R_ of rows) {
-        const times = R_.kind === 'house'    ? houseOccurrencesBetween(R_.rule, from, to)
-                    : R_.entry?.repeats_yearly ? entryOccurrencesBetween(R_.entry, from, to)
+        const times = R_.kind === 'house'     ? houseOccurrencesBetween(R_.rule, from, to)
+                    : isRepeating(R_.entry)   ? entryOccurrencesBetween(R_.entry, from, to)
                     : null;
         if (!times) { out.push(R_); continue; }
+        const stands = timeOf(R_)?.start;
         for (const occ of times) {
-            const next = occ.start === R_.occ?.start;
             out.push({
                 ...R_,
-                key: next ? R_.key : `${R_.key}@${occ.start}`,
+                key: occ.start === stands ? R_.key : `${R_.key}@${occ.start}`,
                 occ,
                 ...(R_.kind === 'house'
                     ? { observed: R_.rule.observed_on?.[occ.start.slice(0, 4)] || null } : {}),
@@ -389,8 +405,26 @@ export function snoozeOptions(R_, now, t, settings) {
     return [
         ...options.filter(O_ => limit == null || O_.value < limit),
         { value: SNOOZE_DISMISS, label: t('dates.dismiss'),
-          detail: t(R_.kind === 'todo' ? 'dates.dismiss_todo_hint' : 'dates.dismiss_hint') },
+          detail: _dismissHint(R_, today, t) },
     ];
+}
+
+function _dismissHint(R_, today, t) {
+    if (R_.kind !== 'todo') return t('dates.dismiss_hint');
+    const back = dismissedUntil(R_, today);
+    return back ? t('dates.dismiss_todo_back', { when: formatWallDate(back.slice(0, 10), today) })
+                : t('dates.dismiss_todo_hint');
+}
+
+/**
+ * When a dismissed row is back, as a snooze's `until_at`; null, for good. A
+ * reminder's next time is another start, so it is back by itself. ★ A repeating
+ * TO-DO stays at the one it is until it is checked off, and dismissed for good
+ * it would be off Home for ever: it is back at its next time.
+ */
+export function dismissedUntil(R_, today) {
+    const next = R_.kind === 'todo' ? nextDueDate(R_.item, today) : null;
+    return next && _at(next, '00:00');
 }
 
 /** A moment in words: "Fri, Dec 25 · 8:00 AM", or the time alone when it is today. */
@@ -419,7 +453,9 @@ function _beforeEndOf(x, T_) {
  * Every overlapping pair at `now`: [{ a, b, days }], `a` before `b` in list
  * order (byOccurrence), `days` the days their times cross on ('YYYY-MM-DD',
  * first to last). Asked of EVERY row, so a list can name an overlap with a
- * reminder it is not showing.
+ * reminder it is not showing — and of every TIME of a repeating one in the days
+ * the list covers (rowsBetween), or a weekly lesson would only ever cross what
+ * falls on its next one.
  */
 export function overlapPairs(rows, now) {
     const timed = [];
@@ -435,7 +471,9 @@ export function overlapPairs(rows, now) {
     for (let i = 0; i < timed.length; i++) {
         for (let j = i + 1; j < timed.length; j++) {
             const A_ = timed[i], B_ = timed[j];
-            if (!_beforeEndOf(A_.startAt, B_) || !_beforeEndOf(B_.startAt, A_)) continue;
+            // In order of start, so nothing after this one can cross A_ either.
+            if (!_beforeEndOf(B_.startAt, A_)) break;
+            if (!_beforeEndOf(A_.startAt, B_)) continue;
             // The crossing runs from the later start to the earlier end; an end
             // at midnight is the end of the day before, not a minute of the next.
             const from = A_.startAt > B_.startAt ? A_.startAt : B_.startAt;
@@ -498,12 +536,10 @@ export function nextReminderEdge(rows, now) {
  * "Thu, Nov 20 – Thu, Dec 4", "Sat, Jan 3".
  */
 export function whenText(R_, today, settings) {
-    if (!R_.occ) {
-        // A one-time date that has ended: its own stored days.
-        const E_ = R_.entry ?? {};
-        return _span(E_.start_date, E_.end_date ?? E_.start_date, R_.start_time, R_.end_time, today, settings);
-    }
-    return _span(R_.occ.start, R_.occ.end, R_.start_time, R_.end_time, today, settings);
+    const T_ = timeOf(R_) ?? lastOccurrence(R_.entry)
+            // An archived one that never ends: its first time.
+            ?? { start: R_.entry.start_date, end: R_.entry.end_date ?? R_.entry.start_date };
+    return _span(T_.start, T_.end, R_.start_time, R_.end_time, today, settings);
 }
 
 /**
@@ -661,8 +697,9 @@ export function awayText(R_, now, t, settings) {
 
 /**
  * A to-do item's due date in words, for the line under it in its list: "Due
- * Fri, Dec 12 · 3:00 PM", or "Overdue · …" once it is past and not done —
- * { text, overdue }, or null when it has none.
+ * Fri, Dec 12 · 3:00 PM", or "Overdue · …" once it is past and not done, then
+ * how it repeats and when it was last done — { text, overdue }, or null when it
+ * has none.
  */
 export function itemDue(item, now, settings, t) {
     if (!item?.due_date) return null;
@@ -671,7 +708,12 @@ export function itemDue(item, now, settings, t) {
         ? `${formatWallDate(item.due_date, today)} · ${formatClock(item.due_time, settings)}`
         : formatWallDate(item.due_date, today);
     const late  = !item.done && (item.due_time ? now >= `${item.due_date} ${item.due_time}` : today > item.due_date);
-    return { text: t(late ? 'notes.due_overdue' : 'notes.due_on', { when }), overdue: late };
+    const text  = [t(late ? 'notes.due_overdue' : 'notes.due_on', { when })];
+    if (!item.done && isRepeating(item)) {
+        text.push(_lowerFirst(repeatText(item, item.repeat_start ?? item.due_date, today, t)));
+        if (item.last_done_on) text.push(t('notes.last_done', { when: formatWallDate(item.last_done_on, today, { weekday: false }) }));
+    }
+    return { text: text.join(' · '), overdue: late };
 }
 
 /** A length in words: "45 minutes", "1 hour", "1 hour 30 minutes" (never "1h 30m"). */
@@ -681,6 +723,64 @@ export function lengthText(minutes, t) {
     if (h) parts.push(h === 1 ? t('dates.len_hour') : t('dates.len_hours', { n: h }));
     if (m || !h) parts.push(m === 1 ? t('dates.len_minute') : t('dates.len_minutes', { n: m }));
     return parts.join(' ');
+}
+
+// ── Repeats ─────────────────────────────────────────────────────────────────
+
+function _lowerFirst(s) {
+    return s.charAt(0).toLowerCase() + s.slice(1);
+}
+
+// "1st", "2nd", "15th" — each language's own ordinal words.
+const _ORDINAL = new Intl.PluralRules('en', { type: 'ordinal' });
+function _ordinal(n, t) {
+    return t(`dates.ord_${_ORDINAL.select(n)}`, { n });
+}
+
+/** "Every day", "Every 2 weeks". */
+export function everyText(unit, every, t) {
+    return t(`dates.every_${unit}`, { count: every });
+}
+
+/**
+ * The day of the month a monthly repeat falls on, read from its first day:
+ * "On the 12th", "On the 2nd Tuesday", "On the last Friday" (REPEAT_MONTH_BY).
+ */
+export function monthByText(by, day, t) {
+    const D_ = parseYmd(day);
+    if (!D_) return '';
+    const weekday = formatWallWeekday(day, 'long');
+    if (by === 'last') return t('dates.month_last', { weekday });
+    if (by === 'nth')  return t('dates.month_nth', { nth: _ordinal(Math.ceil(D_.day / 7), t), weekday });
+    return t('dates.month_date', { day: _ordinal(D_.day, t), n: D_.day });
+}
+
+/**
+ * A repeat in words: "Every 2 weeks on Tue, Thu", "Every month on the 2nd
+ * Tuesday until Fri, Jun 4", "Never". `start` is its first day.
+ */
+export function repeatText(E_, start, today, t) {
+    const F_ = repeatFields(E_);
+    if (!F_.repeat_unit) return t('dates.repeat_never');
+    const words  = [everyText(F_.repeat_unit, F_.repeat_every, t)];
+    const byDone = E_.repeat_from === 'done';
+    if (F_.repeat_unit === 'week' && F_.repeat_weekdays && !byDone) {
+        words.push(t('dates.repeat_on', { days: weekdayNames(F_.repeat_weekdays) }));
+    }
+    if (F_.repeat_unit === 'month' && start && !byDone) {
+        words.push(_lowerFirst(monthByText(F_.repeat_month_by, start, t)));
+    }
+    if (byDone)          words.push(t('dates.repeat_after_done'));
+    if (F_.repeat_until) words.push(t('dates.until', { when: formatWallDate(F_.repeat_until, today) }));
+    return words.join(' ');
+}
+
+// Any Sunday: only the weekdays after it are read.
+const _A_SUNDAY = '2026-01-04';
+
+/** Weekday digits (0 = Sunday) as "Tue, Thu". */
+export function weekdayNames(digits) {
+    return [...digits].map(d => formatWallWeekday(addDays(_A_SUNDAY, Number(d)))).join(', ');
 }
 
 // ── Categories ──────────────────────────────────────────────────────────────

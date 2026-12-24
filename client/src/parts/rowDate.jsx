@@ -25,7 +25,7 @@
 // The third line is the Reminders tab's List view's (`onNotice`, user
 // 2026-11-24): whether and how early the date is on Coming Up, opened by
 // tapping it, apart from the row's own tap. An ended reminder has no such line:
-// only a one-time one ever ends (a yearly one moves on to its next year), so it
+// only a one-time one ever ends (a repeating one moves on to its next time), so it
 // can never be on Coming Up again.
 //
 // How near it is borders the row (utils/dates.js reminderPhase, drawn by

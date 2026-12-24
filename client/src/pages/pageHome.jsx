@@ -25,8 +25,10 @@ import NoteCard from '../cards/cardNote.jsx';
 import SheetNoteShare from '../parts/sheetNoteShare.jsx';
 import HighPriorityCard, { HP_COLLAPSE_KEY } from '../cards/cardHighPriority.jsx';
 import ComingUpCard, { COMING_UP_COLLAPSE_KEY } from '../cards/cardComingUp.jsx';
-import { dateRows, comingUpRows, overlapPairs, overlapNotes, nextReminderEdge, momentText, SNOOZE_DISMISS } from '../utils/dates.js';
+import { dateRows, rowsBetween, comingUpRows, overlapPairs, overlapNotes, nextReminderEdge, momentText, SNOOZE_DISMISS } from '../utils/dates.js';
 import { useWakeAt } from '../hooks/useWakeAt.js';
+import { useToggleItem } from '../hooks/useToggleItem.js';
+import { completeAll } from '../utils/organizer.js';
 import { FavoriteIcon, FavoriteFilledIcon, DragIcon, RunIcon, ForwardIcon, getIconUrl, ICON_SIZE_XS } from '../utils/Icons.jsx';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import { useDeviceSwipe } from '../hooks/useDeviceSwipe.jsx';
@@ -308,8 +310,10 @@ export default function HomePage({
         houseNotice: settings?.house_notice_days, todos: organizer.todos,
     }), [organizer.dates, organizer.dateNotices, organizer.user_id, today, settings?.house_notice_days, organizer.todos]);
     const comingUp   = useMemo(() => comingUpRows(allDates, now), [allDates, now]);
-    const overlaps   = overlapNotes(overlapPairs(allDates, now), comingUp);
+    const lastDay    = comingUp.reduce((day, R_) => (R_.occ.end > day ? R_.occ.end : day), today);
+    const overlaps   = overlapNotes(overlapPairs(rowsBetween(allDates, today, lastDay), now), comingUp);
     useWakeAt(nextReminderEdge(allDates, now), now);
+    const toggleItem = useToggleItem(showToast);
     // Put a Coming Up line away until later, or for good. Saying when it is back matters: the
     // line is gone the moment this lands, and the card with it if it was the last.
     async function snooze(R_, until_at) {
@@ -1131,6 +1135,7 @@ export default function HomePage({
                         <HighPriorityCard
                             items={organizer.highPriority}
                             onItem={organizer.patchItem}
+                            onToggleItem={toggleItem}
                             onItemStar={(entry_id, item_id) => organizer.toggleItemField(entry_id, item_id, 'high_priority')}
                             collapsed={!!organizer.collapsed[HP_COLLAPSE_KEY]}
                             onToggleCollapsed={() => organizer.toggleCollapsed(HP_COLLAPSE_KEY)}
@@ -1155,8 +1160,9 @@ export default function HomePage({
                                 setNoteFocusId(organizer.addItem(card.entry_id).item_id);
                             }}
                             onMarkAllComplete={() => organizer.patchItems(card.entry_id, items =>
-                                items.map(it => ({ ...it, done: 1, high_priority: 0 })))}
+                                completeAll(items, today))}
                             onItem={(item_id, patch) => organizer.patchItem(card.entry_id, item_id, patch)}
+                            onToggleItem={item => toggleItem(card.entry_id, item)}
                             onRemoveItems={ids => organizer.deleteItems(card.entry_id, ids)}
                             onArchiveItems={ids => organizer.archiveItems(card.entry_id, ids)}
                             onBlockedArchiveItem={() => showToast?.(t('notes.item_archive_blocked'))}

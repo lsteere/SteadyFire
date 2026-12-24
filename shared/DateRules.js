@@ -17,6 +17,9 @@
 // Before this file existed, Calendar's own copy gave Mar 1 (the JS rollover of
 // new Date(y, 1, 29)).
 //
+// ★ A REPEAT (design §24) is one rule too: a reminder's times and a to-do's next
+// due date are asked of the same `_timesFrom`.
+//
 // Two shapes of day live here, on purpose:
 //   • A Date at LOCAL midnight — what the special-date rules produce and what
 //     Calendar's schedule predicates compare against (getMonth/getDate).
@@ -199,6 +202,222 @@ export function isMoment(at) {
     return !!parseYmd(day) && isClock(time) && rest.length === 0;
 }
 
+// ── A repeat (design §24.1) ─────────────────────────────────────────────────
+// Every N days, weeks, months or years, from a start day that is its first time.
+// Stored as five columns on a reminder and on a to-do item (migration 5055):
+//
+//   repeat_unit      one of REPEAT_UNITS; null = does not repeat
+//   repeat_every     N
+//   repeat_weekdays  weeks only: digits, 0 = Sunday ('24' = Tue and Thu)
+//   repeat_month_by  months only: 'date' (the 15th), 'nth' (the 2nd Tuesday) or
+//                    'last' (the last Friday), read from the start day
+//   repeat_until     the last day it may start on; null = never ends
+//
+// A day a month does not have is its last day (the 31st → Feb 28), and a 5th
+// weekday, which most months do not have, is the last one.
+
+export const REPEAT_UNITS     = Object.freeze(['day', 'week', 'month', 'year']);
+export const REPEAT_MONTH_BY  = Object.freeze(['date', 'nth', 'last']);
+export const MAX_REPEAT_EVERY = 99;
+export const NO_REPEAT = Object.freeze({
+    repeat_unit: null, repeat_every: null, repeat_weekdays: null, repeat_month_by: null, repeat_until: null,
+});
+
+/**
+ * The five repeat columns of a reminder or to-do item, normalised: only what its
+ * unit uses is kept. A copy from before migration 5055 (a phone offline since)
+ * says `repeats_yearly` instead, and is read as every year.
+ */
+export function repeatFields(src) {
+    const unit = src?.repeat_unit === undefined && src?.repeats_yearly ? 'year' : src?.repeat_unit;
+    if (!REPEAT_UNITS.includes(unit)) return { ...NO_REPEAT };
+    const every    = Math.trunc(Number(src.repeat_every)) || 1;
+    const weekdays = [...new Set(String(src.repeat_weekdays ?? '').replace(/[^0-6]/g, ''))].sort().join('');
+    return {
+        repeat_unit:     unit,
+        repeat_every:    Math.min(Math.max(every, 1), MAX_REPEAT_EVERY),
+        repeat_weekdays: unit === 'week' && weekdays ? weekdays : null,
+        repeat_month_by: unit !== 'month' ? null
+            : REPEAT_MONTH_BY.includes(src.repeat_month_by) ? src.repeat_month_by : 'date',
+        repeat_until:    parseYmd(src.repeat_until) ? src.repeat_until : null,
+    };
+}
+
+export function isRepeating(src) {
+    return repeatFields(src).repeat_unit != null;
+}
+
+const _daysInMonth = (year, month) => new Date(Date.UTC(year, month, 0)).getUTCDate();
+
+// The rule in the shape the functions below read, or null for no repeat.
+function _repeatOf(E_, start) {
+    const F_ = repeatFields(E_), first = parseYmd(start);
+    if (!F_.repeat_unit || !first) return null;
+    const weekday = weekdayOf(start);
+    return {
+        start, first, weekday,
+        unit:  F_.repeat_unit,
+        every: F_.repeat_every,
+        days:  F_.repeat_weekdays ? [...F_.repeat_weekdays].map(Number) : [weekday],
+        by:    F_.repeat_month_by === 'nth' && first.day > 28 ? 'last' : F_.repeat_month_by,
+        until: F_.repeat_until,
+    };
+}
+
+// Which of its periods (0 = the one it starts in) `day` is in or after.
+function _periodAt(R_, day) {
+    const D_ = parseYmd(day);
+    const n = R_.unit === 'day'   ? daysBetween(R_.start, day)
+            : R_.unit === 'week'  ? daysBetween(addDays(R_.start, -R_.weekday), day) / 7
+            : R_.unit === 'month' ? (D_.year - R_.first.year) * 12 + D_.month - R_.first.month
+            : D_.year - R_.first.year;
+    return Math.max(0, Math.floor(n / R_.every));
+}
+
+// The days it falls on in period `k`, earliest first. Weeks run from Sunday, as
+// the Month view draws them, so the first week can hold days before the start:
+// the caller drops those. A negative `k` is the same rule run backwards.
+function _periodDays(R_, k) {
+    const { start, first, every } = R_;
+    switch (R_.unit) {
+        case 'day':
+            return [addDays(start, k * every)];
+        case 'week': {
+            const sunday = addDays(start, 7 * k * every - R_.weekday);
+            return R_.days.map(d => addDays(sunday, d));
+        }
+        case 'month': {
+            const m     = first.year * 12 + first.month - 1 + k * every;
+            const year  = Math.floor(m / 12), month = m % 12 + 1;
+            if (R_.by === 'nth')  return [ymdOf(_nthWeekday(year, month, R_.weekday, Math.ceil(first.day / 7)))];
+            if (R_.by === 'last') return [ymdOf(_lastWeekday(year, month, R_.weekday))];
+            return [ymd(year, month, Math.min(first.day, _daysInMonth(year, month)))];
+        }
+        default: {
+            const year = first.year + k * every;
+            return [ymd(year, first.month, dayInYear(year, first.month, first.day))];
+        }
+    }
+}
+
+// Every day it falls on, `from` or later, in order, for as long as it runs. One
+// with no last day never stops, so the caller does.
+function* _timesFrom(R_, from) {
+    for (let k = _periodAt(R_, from); ; k++) {
+        for (const day of _periodDays(R_, k)) {
+            if (R_.until && day > R_.until) return;
+            if (day >= from && day >= R_.start) yield day;
+        }
+    }
+}
+
+/** The fewest days there can be between two of its times. */
+export function shortestGap(E_) {
+    const F_ = repeatFields(E_), n = F_.repeat_every;
+    switch (F_.repeat_unit) {
+        case 'day':   return n;
+        case 'month': return 28 * n;
+        case 'year':  return 365 * n;
+        case 'week': {
+            const days = [...(F_.repeat_weekdays ?? '0')].map(Number);
+            return Math.min(...days.map((d, i) => (i + 1 < days.length ? days[i + 1] : days[0] + 7 * n) - d));
+        }
+        default:      return Infinity;
+    }
+}
+
+/** The day a repeat starts when `day` is picked: the first of its weekdays, `day` or later. */
+export function repeatStart(E_, day) {
+    const F_ = repeatFields(E_);
+    if (F_.repeat_unit !== 'week' || !F_.repeat_weekdays || !parseYmd(day)) return day;
+    let d = day;
+    while (!F_.repeat_weekdays.includes(String(weekdayOf(d)))) d = addDays(d, 1);
+    return d;
+}
+
+/** Which of REPEAT_MONTH_BY a monthly repeat starting on `day` can go by. */
+export function monthChoices(day) {
+    const D_ = parseYmd(day);
+    if (!D_) return ['date'];
+    return [
+        'date',
+        ...(D_.day <= 28 ? ['nth'] : []),
+        ...(D_.day > _daysInMonth(D_.year, D_.month) - 7 ? ['last'] : []),
+    ];
+}
+
+/**
+ * The same repeat when one of its times moves from `from` to `to`: "every week on
+ * Tue, Thu" with the Thursday moved to a Friday is on Tue, Fri, and a monthly one
+ * keeps to a choice the new day has.
+ */
+export function repeatMoved(E_, from, to) {
+    const F_ = repeatFields(E_);
+    if (from === to || !parseYmd(from) || !parseYmd(to)) return F_;
+    if (F_.repeat_unit === 'week') {
+        const was  = String(weekdayOf(from)), is = String(weekdayOf(to));
+        const days = [...(F_.repeat_weekdays ?? was)];
+        if (days.includes(was))     F_.repeat_weekdays = [...new Set([...days.filter(d => d !== was), is])].sort().join('');
+        else if (days.length === 1) F_.repeat_weekdays = is;
+    }
+    if (F_.repeat_unit === 'month' && !monthChoices(to).includes(F_.repeat_month_by)) {
+        F_.repeat_month_by = F_.repeat_month_by === 'nth' ? 'last' : 'nth';
+    }
+    return F_;
+}
+
+/**
+ * The first day of a repeat changed for EVERY one of its times: `New_` is what it
+ * becomes, given as it stands at the time that was opened, `opened` that time's
+ * day before the change. The new rule is run backwards from there as far as the
+ * old one went, so the day chosen is always one of its times.
+ */
+export function firstTimeOf(Old_, opened, New_) {
+    const Was_ = _repeatOf(Old_, Old_.start_date), Is_ = _repeatOf(New_, New_.start_date);
+    if (!Was_ || !Is_) return New_.start_date;
+    if (Was_.unit === Is_.unit && Was_.every === Is_.every) {
+        const shifted = addDays(Old_.start_date, daysBetween(opened, New_.start_date));
+        const floor   = shifted < Old_.start_date ? shifted : Old_.start_date;
+        const days    = _periodDays(Is_, -_periodAt(Was_, opened));
+        return days.find(d => d >= floor) ?? days[days.length - 1];
+    }
+    let first = New_.start_date;
+    for (let k = 0; ; k--) {
+        const day = _periodDays(Is_, k).find(d => d >= Old_.start_date && d <= New_.start_date);
+        if (!day) return first;
+        first = day;
+    }
+}
+
+/** Is `day` one of its times? Skipped days count: they are still the rule's. */
+export function fallsOnRepeat(E_, start, day) {
+    const R_ = _repeatOf(E_, start);
+    return !!R_ && !!parseYmd(day) && _timesFrom(R_, day).next().value === day;
+}
+
+/**
+ * A to-do item's next due date once this one is done with, or null when it has
+ * none (it does not repeat, or its last day is past). ★ Always after today, so a
+ * missed one is never owed twice; and a DATE rather than "one more week", so two
+ * people checking off the same one offline land on the same day.
+ *
+ * Counted from the due date it keeps to `repeat_start`, the day the repeat was
+ * set on: due_date itself moves, and one on the 31st would be on the 28th for
+ * good after its first February.
+ *
+ * @param {object}  I_              the item: due_date, repeat_*, repeat_from, repeat_start
+ * @param {string}  today
+ * @param {boolean} [skip]          passed over, not done: counted from when it was due
+ */
+export function nextDueDate(I_, today, skip = false) {
+    if (!parseYmd(I_.due_date)) return null;
+    const after  = I_.due_date > today ? I_.due_date : today;
+    const byDone = I_.repeat_from === 'done';
+    const from   = byDone ? (skip ? after : today) : after;
+    const R_     = _repeatOf(I_, byDone ? from : (I_.repeat_start ?? I_.due_date));
+    return R_ ? (_timesFrom(R_, addDays(from, 1)).next().value ?? null) : null;
+}
+
 // ── An organizer date ───────────────────────────────────────────────────────
 
 // The notices a person may pick (D17), and the longest span (D20).
@@ -230,7 +449,7 @@ export function defaultNoticeDays(value) {
  * the editor accepts is never refused by the server for a reason the editor
  * did not show. Returns an i18n key under `dates.problem.*`.
  *
- * @param {{start_date, start_time, end_date, end_time, notice_days}} E_
+ * @param {{start_date, start_time, end_date, end_time, notice_days, repeat_unit, …}} E_
  * @returns {string|null}
  */
 export function dateProblem(E_) {
@@ -250,7 +469,28 @@ export function dateProblem(E_) {
         return 'dates.problem.end_before_start';
     }
     if (!NOTICE_DAYS.includes(Number(E_.notice_days)))            return 'dates.problem.bad_notice';
+    return repeatProblem(E_, E_.start_date, _entryLength(E_));
+}
+
+/**
+ * Why a repeat cannot be kept, or null: it would end before it starts, or a time
+ * would still be running when the next one starts.
+ */
+export function repeatProblem(E_, start, length = 0) {
+    const F_ = repeatFields(E_);
+    if (!F_.repeat_unit)                                          return null;
+    if (F_.repeat_until && F_.repeat_until < start)               return 'dates.problem.repeat_ends_early';
+    if (length >= shortestGap(F_))                                return 'dates.problem.longer_than_gap';
     return null;
+}
+
+/**
+ * The notice a reminder or to-do starts with: the person's default, or "On the
+ * day" when that is as long as the wait between two times — a weekly reminder
+ * shown a week ahead would never leave Coming Up (§24.5).
+ */
+export function noticeForRepeat(E_, defaultNotice) {
+    return defaultNotice >= shortestGap(E_) ? 0 : defaultNotice;
 }
 
 /** A wall-clock time `minutes` later: { time: 'HH:MM', days } — days > 0 past midnight. */
@@ -275,24 +515,37 @@ export function endDateForTime(start_date, start_time, end_time) {
 /**
  * The occurrence of a person's date whose last day is `today` or later —
  * { start, end } as 'YYYY-MM-DD' — or null when it has none (a one-time date
- * that is over). A yearly date keeps its length in days (§4).
+ * that is over, or a repeat past its last day). Every time of a repeat keeps the
+ * date's length in days (§4), and one skipped (`skip_days`) is not a time.
  */
 export function entryOccurrence(E_, today) {
-    const first = parseYmd(E_.start_date);
-    if (!first) return null;
-    if (!E_.repeats_yearly) {
-        const end = addDays(E_.start_date, _entryLength(E_));
-        return end >= today ? { start: E_.start_date, end } : null;
+    if (!parseYmd(E_.start_date)) return null;
+    const length = _entryLength(E_);
+    const at = day => ({ start: day, end: addDays(day, length) });
+    const R_ = _repeatOf(E_, E_.start_date);
+    if (!R_) {
+        const O_ = at(E_.start_date);
+        return O_.end >= today ? O_ : null;
     }
-    // A span that crosses New Year (Dec 28 – Jan 3) may be under way from LAST
-    // year's start, so the year before today is tried first. Never before its
-    // own first occurrence.
-    const from = Math.max(first.year, Number(today.slice(0, 4)) - 1);
-    for (let year = from; year <= from + 2; year++) {
-        const O_ = _entryYear(E_, first, year);
-        if (O_.end >= today) return O_;
+    // One under way from before today counts: Dec 28 – Jan 3, on Jan 2.
+    for (const day of _timesFrom(R_, addDays(today, -length))) {
+        if (!E_.skip_days?.includes(day)) return at(day);
     }
     return null;
+}
+
+/** An entry's last time, or null when it has none because it never ends. */
+export function lastOccurrence(E_) {
+    if (!parseYmd(E_.start_date)) return null;
+    const at = day => ({ start: day, end: addDays(day, _entryLength(E_)) });
+    const R_ = _repeatOf(E_, E_.start_date);
+    if (!R_) return at(E_.start_date);
+    if (!R_.until) return null;
+    for (let k = _periodAt(R_, R_.until); k >= 0; k--) {
+        const day = _periodDays(R_, k).reverse().find(d => d >= R_.start && d <= R_.until && !E_.skip_days?.includes(d));
+        if (day) return at(day);
+    }
+    return at(E_.start_date);   // every one of them skipped
 }
 
 /** The next day a special date falls on, `today` or later — { start, end } — or null. */
@@ -314,22 +567,22 @@ export function houseOccurrence(row, today) {
 
 /**
  * Every occurrence of an organizer entry whose days touch `from`..`to`
- * ('YYYY-MM-DD', inclusive), earliest first: a yearly one each year, never
+ * ('YYYY-MM-DD', inclusive), earliest first: a repeating one each time, never
  * before its own first; a one-time one once, if it touches the stretch.
  */
 export function entryOccurrencesBetween(E_, from, to) {
-    const first = parseYmd(E_.start_date);
-    if (!first) return [];
+    if (!parseYmd(E_.start_date)) return [];
     const length = _entryLength(E_);
-    if (!E_.repeats_yearly) {
+    const R_ = _repeatOf(E_, E_.start_date);
+    if (!R_) {
         const end = addDays(E_.start_date, length);
         return E_.start_date <= to && end >= from ? [{ start: E_.start_date, end }] : [];
     }
     const out = [];
-    // The year before `from` too: a span across New Year can reach into it.
-    for (let year = Math.max(first.year, Number(from.slice(0, 4)) - 1); year <= Number(to.slice(0, 4)); year++) {
-        const O_ = _entryYear(E_, first, year);
-        if (O_.start <= to && O_.end >= from) out.push(O_);
+    // From before `from` too: a span can reach into it.
+    for (const start of _timesFrom(R_, addDays(from, -length))) {
+        if (start > to) break;
+        if (!E_.skip_days?.includes(start)) out.push({ start, end: addDays(start, length) });
     }
     return out;
 }
@@ -349,12 +602,6 @@ export function houseOccurrencesBetween(row, from, to) {
 // How many days after its first an entry's last day is (0 for one day).
 function _entryLength(E_) {
     return E_.end_date ? Math.max(0, daysBetween(E_.start_date, E_.end_date)) : 0;
-}
-
-// A yearly entry's occurrence in `year` (Feb 29 → Feb 28 in a common year).
-function _entryYear(E_, first, year) {
-    const start = ymd(year, first.month, dayInYear(year, first.month, first.day));
-    return { start, end: addDays(start, _entryLength(E_)) };
 }
 
 /** Is an occurrence on Coming Up today: from `notice` days before it through its last day (D21)? */

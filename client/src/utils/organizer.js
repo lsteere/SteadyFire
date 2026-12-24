@@ -31,6 +31,8 @@ import { COMMANDS } from '../../../shared/Shared.js';
 import { buildCid } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
 import { canSeeEntry } from '../../../shared/EntryAccess.js';
+import { NO_REPEAT, repeatFields, isRepeating, entryOccurrence, fallsOnRepeat, firstTimeOf, nextDueDate,
+         addDays, daysBetween, parseYmd } from '../../../shared/DateRules.js';
 import { loadCollapsed, saveCollapsed, loadList, saveList, loadString, saveString, removeKey } from './localPrefs.js';
 
 export function now() {
@@ -278,7 +280,7 @@ export function makeEntry(type, owner_user_id, sort) {
         title:         type === 'todo' ? 'To-do' : type === 'date' ? '' : 'Note',
         ...(type === 'date' ? {
             start_date: null, start_time: null, end_date: null, end_time: null,
-            notice_days: null, repeats_yearly: 0,
+            notice_days: null, ...NO_REPEAT, skip_days: [],
             special_date_cid: null,             // set: a note on that holiday or special date, that year
             category_cid: null,                 // what colours it on the Calendar
         } : {}),
@@ -313,13 +315,122 @@ export function makeItem(text = '') {
     return { item_id: buildCid(ENTITY.ITEM), text, done: 0, high_priority: 0 };
 }
 
+// What a to-do item's due date is made of, its repeat included: what the sheet
+// writes, what a sync compares, and what Remove due date clears.
+export const NO_DUE = Object.freeze({
+    due_date: null, due_time: null, notice_days: null, ...NO_REPEAT,
+    repeat_from: null, repeat_start: null, last_done_on: null,
+});
+
 /**
  * The change that checks an item off or back on — the one rule for every place
- * a to-do's circle is tapped (its list, High Priority, the Calendar).
- * Checking off takes its star away: High Priority is for what is left.
+ * a to-do's circle is tapped (its list, High Priority, the Calendar; all through
+ * hooks/useToggleItem.js). Checking off takes its star away: High Priority is for
+ * what is left. ★ A REPEATING item is not finished with: it moves to its next due
+ * date and stays on the list, until its last one (design §24.4).
  */
-export function toggleDonePatch(item) {
-    return item.done ? { done: 0 } : { done: 1, high_priority: 0 };
+export function toggleDonePatch(item, today) {
+    if (item.done) return { done: 0 };
+    const next = nextDueDate(item, today);
+    if (next) return { due_date: next, last_done_on: today, high_priority: 0 };
+    return { done: 1, high_priority: 0, ...(isRepeating(item) ? { last_done_on: today } : {}) };
+}
+
+/** Every item of a list checked off (Mark all complete), repeating ones moved on. */
+export function completeAll(items, today) {
+    return items.map(it => (it.done ? it : { ...it, ...toggleDonePatch(it, today) }));
+}
+
+// ── Changing a repeating reminder (design §24.3) ────────────────────────────
+// It is opened AT one of its times, and a change can be for that one, for it and
+// later ones, or for every one.
+
+export const SCOPE = Object.freeze({ ONE: 'one', LATER: 'later', ALL: 'all' });
+
+/**
+ * Which of SCOPE a change to the time on `opened` can be for. `repeatEdited`: the
+ * repeat itself changed, so it cannot be for one. `sameDay`: the day did not.
+ */
+export function changeScopes(entry, opened, { repeatEdited = false, sameDay = false } = {}) {
+    const first = entry.start_date;
+    const others = entryOccurrence({ ...entry, skip_days: [...(entry.skip_days ?? []), opened] }, first);
+    if (!others) return [SCOPE.ALL];                       // its only time
+    const earlier = entryOccurrence(entry, first).start < opened;
+    // One on the 31st, opened at its February 28th: going on from here it would be
+    // on the 28th for good.
+    const F_ = repeatFields(entry);
+    const short = sameDay && !repeatEdited
+        && (F_.repeat_month_by === 'date' || F_.repeat_unit === 'year')
+        && parseYmd(opened).day !== parseYmd(first).day;
+    return [
+        ...(repeatEdited ? [] : [SCOPE.ONE]),
+        ...(earlier && !short ? [SCOPE.LATER] : []),
+        SCOPE.ALL,
+    ];
+}
+
+/** The times of `entry` before the one on `opened`, as fields of their own. */
+function _earlierPart(entry, opened) {
+    return {
+        ...repeatFields(entry),
+        repeat_until: addDays(opened, -1),
+        skip_days:    (entry.skip_days ?? []).filter(d => d < opened),
+    };
+}
+
+// A copy belongs to whoever made it, and everyone who had the reminder keeps it:
+// made by someone it was shared with, that is the owner too.
+function _copyShare(entry, shared_with, user_id) {
+    if (entry.owner_user_id === user_id || shared_with === 'all') return shared_with;
+    return [...new Set([...(shared_with ?? []), entry.owner_user_id])].filter(id => id !== user_id);
+}
+
+/**
+ * What a change to the time on `opened` does: { patch } to the reminder, and
+ * { copy }, the fields of a second one, or null.
+ *
+ * ★ The reminder keeps its id on the LATER part: other people's notices and a
+ *   snooze name it, and stay with the part still running.
+ *
+ * @param {object} entry
+ * @param {string} opened   the day of the time that was opened
+ * @param {object} fields   the reminder as changed, at that time
+ * @param {object} once     the same as a one-time reminder (SCOPE.ONE)
+ * @param {string} scope
+ * @param {string} user_id
+ * @param {boolean} [ruleKept]  neither the day nor the repeat changed
+ */
+export function changeRepeating(entry, opened, fields, once, scope, user_id, ruleKept = false) {
+    const shared_with = _copyShare(entry, fields.shared_with, user_id);
+    const skips = fields.skip_days ?? entry.skip_days ?? [];
+    if (scope === SCOPE.ONE) {
+        return { patch: { skip_days: [...skips, opened].sort() }, copy: { ...once, shared_with } };
+    }
+    const New_ = { ...fields };
+    if (scope === SCOPE.ALL) {
+        const start = ruleKept ? entry.start_date : firstTimeOf(entry, opened, fields);
+        if (New_.end_date) New_.end_date = addDays(start, daysBetween(New_.start_date, New_.end_date));
+        New_.start_date = start;
+    }
+    // A skipped day means nothing to a rule that no longer falls on it.
+    New_.skip_days = skips.filter(d => fallsOnRepeat(New_, New_.start_date, d));
+    if (scope === SCOPE.ALL) return { patch: New_, copy: null };
+    const { title, body, category_cid = null, start_date, start_time, end_date, end_time, notice_days } = entry;
+    return {
+        patch: New_,
+        copy: { title, body, category_cid, start_date, start_time, end_date, end_time, notice_days,
+                ..._earlierPart(entry, opened), shared_with },
+    };
+}
+
+/**
+ * What deleting the time on `opened` does to a repeating reminder, as a patch —
+ * or null when every one goes, which is the reminder's own delete.
+ */
+export function deleteTimes(entry, opened, scope) {
+    if (scope === SCOPE.ONE)   return { skip_days: [...(entry.skip_days ?? []), opened].sort() };
+    if (scope === SCOPE.LATER) return _earlierPart(entry, opened);
+    return null;
 }
 
 // ── Sharing ─────────────────────────────────────────────────────────────────
@@ -476,8 +587,9 @@ function _baseOf(entry) {
         items:      (entry.items || []).map(it => ({
             item_id: it.item_id, text: it.text ?? '', done: it.done ? 1 : 0,
             high_priority: it.high_priority ? 1 : 0,
-            due_date: it.due_date ?? null, due_time: it.due_time ?? null, notice_days: it.notice_days ?? null,
+            ...Object.fromEntries(Object.keys(NO_DUE).map(k => [k, it[k] ?? null])),
         })),
+        skip_days:  entry.skip_days ?? [],
         updated_at: entry.updated_at,
     };
 }

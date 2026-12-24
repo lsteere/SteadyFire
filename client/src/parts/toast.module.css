@@ -51,8 +51,10 @@
     opacity: 0.75;
 }
 
-/* One button under the message (Stop), on a line of its own. */
+/* One button under the message (Stop, Undo), on a line of its own. It takes its
+   tap on a timed toast too; the rest of that one still lets taps through. */
 .action {
+    pointer-events: auto;
     display: block;
     margin: var(--space-sm) auto 0;
 }

@@ -226,9 +226,9 @@ export function formatWallMonth(ymdStr) {
 }
 
 // The weekday a wall-clock day falls on, short: "Sun" — a calendar's column
-// heading.
-export function formatWallWeekday(ymdStr) {
-    return _wallDay(ymdStr)?.toLocaleDateString(undefined, { weekday: 'short', timeZone: 'UTC' }) ?? '';
+// heading — or `long`: "Sunday".
+export function formatWallWeekday(ymdStr, weekday = 'short') {
+    return _wallDay(ymdStr)?.toLocaleDateString(undefined, { weekday, timeZone: 'UTC' }) ?? '';
 }
 
 // Format a timestamp as "Today, 8:10 PM", "Yesterday, 8:10 PM", or "Apr 26, 8:10 PM".

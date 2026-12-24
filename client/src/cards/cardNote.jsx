@@ -32,7 +32,6 @@ import { useState, useEffect, useRef } from 'react';
 import { useSlideGroups, followOf } from '../hooks/useSwipeRow.js';
 import { useDragReorder }   from '../hooks/useDragReorder.js';
 import { cardActivate }     from '../utils/helpers.js';
-import { toggleDonePatch }  from '../utils/organizer.js';
 import { itemDue }          from '../utils/dates.js';
 import { houseNow }         from '../utils/display.js';
 import { useUser }          from '../context/UserContext.js';
@@ -258,7 +257,7 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
 
 // ── NoteCard ─────────────────────────────────────────────────────────────────
 
-export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabled, onTitle, onOpen, onAddItem, onMarkAllComplete, onItem, onRemoveItems, onArchiveItems, onBlockedArchiveItem, onReorderItems, onMoveItem, onItemDue, onShare, onDelete, onArchive, onItemStar, onBlockedDelete, favorites, onToggleFavorite, collapsed, onToggleCollapsed, focusId, clearFocus }) {
+export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabled, onTitle, onOpen, onAddItem, onMarkAllComplete, onItem, onToggleItem, onRemoveItems, onArchiveItems, onBlockedArchiveItem, onReorderItems, onMoveItem, onItemDue, onShare, onDelete, onArchive, onItemStar, onBlockedDelete, favorites, onToggleFavorite, collapsed, onToggleCollapsed, focusId, clearFocus }) {
     const { t } = useT();
     const [editing,   setEditing]   = useState(false);
     const [titleDraft, setTitleDraft] = useState(card.title);
@@ -482,7 +481,7 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                                 dataAttr={itemDataAttr}
                                 dnd={itemDnd}
                                 canReorder={canReorderItems}
-                                onToggle={() => onItem(item.item_id, toggleDonePatch(item))}
+                                onToggle={() => onToggleItem(item)}
                                 onText={text => onItem(item.item_id, { text })}
                                 onRemove={() => onRemoveItems(slideTargets(item))}
                                 onArchive={item.done ? () => onArchiveItems(doneItemIds) : null}

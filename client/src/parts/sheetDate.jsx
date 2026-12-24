@@ -14,6 +14,10 @@
 //   the next day (an overnight span), the same rule the server checks.
 // ★ The check is shared/DateRules.js dateProblem — the server refuses exactly
 //   what this sheet refuses, so a date it accepts always syncs.
+// ★ A REPEATING reminder opens at ONE of its times (`occ`; design §24.2), and a
+//   Save that moves it asks which it is for: that one, it and later ones, or
+//   every one (utils/organizer.js changeRepeating). A name, Details, category or
+//   share is always every one's, and never asks. Skip is this one's, at once.
 // ★ On a date shared WITH you, Notice is yours alone (D10): it is written to
 //   your own notice row, not to the date. Sharing stays the owner's.
 // ★ A HOLIDAY OR SPECIAL DATE opens this same sheet (`house`, user
@@ -30,14 +34,18 @@ import { useState, useEffect } from 'react';
 import { useT } from '../context/I18nContext.jsx';
 import {
     dateProblem, endDateForTime, addMinutesToClock, addDays, daysBetween, DEFAULT_HOUSE_NOTICE_DAYS,
+    NO_REPEAT, repeatFields, repeatMoved, repeatStart, isRepeating, noticeForRepeat,
 } from '../../../shared/DateRules.js';
 import { lengthText, whenParts, rowNoticeValue } from '../utils/dates.js';
 import NoticePicker from './pickerNotice.jsx';
+import RepeatPicker from './pickerRepeat.jsx';
+import ScopeSheet from './sheetScope.jsx';
 import SnoozedRow from './rowSnoozed.jsx';
 import CategoryPicker from './pickerCategory.jsx';
 import { formatWallDate } from '../utils/display.js';
 import { useUser } from '../context/UserContext.js';
-import { shareValuesOf, toggleShareValue, sharedWithOf, shareText, userName } from '../utils/organizer.js';
+import { shareValuesOf, toggleShareValue, sharedWithOf, shareText, userName,
+         changeScopes, changeRepeating, SCOPE } from '../utils/organizer.js';
 import Sheet from './sheet.jsx';
 import { CancelIcon, SaveIcon } from '../utils/Icons.jsx';
 import AutoTextarea from './inputTextarea.jsx';
@@ -57,31 +65,59 @@ function _clockLength(start, end) {
     return d === 0 ? 1440 : d;
 }
 
-function _draftOf(entry, day, defaultNotice) {
+// `occ`: the time of it that was opened, whose day a repeating one shows.
+function _draftOf(entry, occ, day, defaultNotice) {
+    const start = occ?.start ?? entry?.start_date ?? day;
+    const end   = occ?.end ?? entry?.end_date;
     return {
         title:          entry?.title ?? '',
-        start_date:     entry?.start_date ?? day,
+        start_date:     start,
         all_day:        entry ? entry.start_time == null : true,
         start_time:     entry?.start_time ?? '',
         end_time:       entry?.end_time ?? '',
         // An all-day date's last day; a timed one derives its end day (see _fields).
-        last_day:       entry && entry.start_time == null ? (entry.end_date ?? '') : '',
+        last_day:       entry && entry.start_time == null && end && end !== start ? end : '',
         notice_days:    entry?.notice_days ?? defaultNotice,
-        repeats_yearly: entry?.repeats_yearly ? 1 : 0,
+        // Until it is chosen, the default gives way to a repeat it would fill.
+        notice_chosen:  isRepeating(entry),
+        // The repeat, and the day it was chosen on: a day picked later moves it.
+        repeat:         repeatFields(entry),
+        repeat_day:     start,
+        skip_days:      entry?.skip_days ?? [],
         body:           entry?.body ?? '',
         shared_with:    entry?.shared_with ?? null,
         category_cid:   entry?.category_cid ?? null,
     };
 }
 
-// The draft as the stored fields (design §3.1).
+// The draft's repeat, moved with its day.
+function _repeat(D_) {
+    return repeatMoved(D_.repeat, D_.repeat_day, D_.start_date);
+}
+
+// The draft as the stored fields (design §3.1). Weekdays that leave the chosen
+// day out move the start to the first one that is in.
 function _fields(D_) {
+    const Repeat_ = _repeat(D_);
+    const F_      = _onceFields(D_);
+    const start   = repeatStart(Repeat_, F_.start_date);
+    return {
+        ...F_, ...Repeat_,
+        start_date:  start,
+        end_date:    F_.end_date && start !== F_.start_date ? addDays(F_.end_date, daysBetween(F_.start_date, start)) : F_.end_date,
+        notice_days: D_.notice_chosen ? F_.notice_days : noticeForRepeat(Repeat_, F_.notice_days),
+        skip_days:   D_.skip_days,
+    };
+}
+
+// The same as a one-time reminder.
+function _onceFields(D_) {
     if (D_.all_day) {
         return {
             title: D_.title.trim(), body: D_.body, shared_with: D_.shared_with,
             start_date: D_.start_date, start_time: null, end_time: null,
             end_date: D_.last_day && D_.last_day !== D_.start_date ? D_.last_day : null,
-            notice_days: Number(D_.notice_days), repeats_yearly: D_.repeats_yearly,
+            notice_days: Number(D_.notice_days), ...NO_REPEAT,
             category_cid: D_.category_cid,
         };
     }
@@ -90,7 +126,7 @@ function _fields(D_) {
         title: D_.title.trim(), body: D_.body, shared_with: D_.shared_with,
         start_date: D_.start_date, start_time: D_.start_time || null, end_time,
         end_date: endDateForTime(D_.start_date, D_.start_time, end_time),
-        notice_days: Number(D_.notice_days), repeats_yearly: D_.repeats_yearly,
+        notice_days: Number(D_.notice_days), ...NO_REPEAT,
         category_cid: D_.category_cid,
     };
 }
@@ -102,7 +138,7 @@ function _houseFields(D_, house) {
     return {
         title: house.name, body: D_.body, shared_with: D_.shared_with,
         start_date: house.occ.start, start_time: null, end_date: null, end_time: null,
-        notice_days: DEFAULT_HOUSE_NOTICE_DAYS, repeats_yearly: 0,
+        notice_days: DEFAULT_HOUSE_NOTICE_DAYS, ...NO_REPEAT,
         special_date_cid: house.subject_cid,
     };
 }
@@ -111,12 +147,13 @@ function _houseFields(D_, house) {
  * @param {object}   props
  * @param {boolean}  props.open
  * @param {object}   [props.entry]          the date being changed; absent = a new one
+ * @param {{start:string,end:string}} [props.occ]  the time of it that was opened
  * @param {boolean}  props.isOwner
  * @param {number}   [props.myNotice]       a recipient's own notice, when set
  * @param {number}   props.defaultNotice    a new date's notice (config, D18)
  * @param {string}   props.today            'YYYY-MM-DD', house clock
  * @param {string}   [props.startDate]      a new date's day, when a day was tapped; else today
- * @param {Function} props.onCreate(fields)
+ * @param {Function} props.onCreate(fields)  a new date — or the part of a repeating one split off
  * @param {Function} props.onChange(fields) a change to an existing date
  * @param {Function} [props.onMyNotice(n)]  a recipient's own notice (async)
  * @param {object[]} props.shareOptions     the share picker's rows (shareOptionsFor)
@@ -130,15 +167,15 @@ function _houseFields(D_, house) {
  * @param {Function} [props.onShowNow]      put it back on Coming Up now
  * @param {Function} props.onClose
  */
-export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotice, today, startDate,
+export default function DateSheet({ open, entry, occ, isOwner, myNotice, defaultNotice, today, startDate,
                                     onCreate, onChange, onMyNotice, shareOptions, users, onClose,
                                     house, others, onDelete, snooze, onShowNow }) {
     const { t } = useT();
-    const { settings } = useUser();
+    const { settings, user } = useUser();
     // Your Show on Coming Up as the sheet opens: a recipient's own notice, or a
     // holiday's choice (which can be Don't show).
     const firstMine = () => (house ? rowNoticeValue(house) : (myNotice ?? null));
-    const [D_, setD]          = useState(() => _draftOf(entry, startDate || today, defaultNotice));
+    const [D_, setD]          = useState(() => _draftOf(entry, occ, startDate || today, defaultNotice));
     const [endsOpen,  setEndsOpen]  = useState(false);
     const [mine, setMine]     = useState(firstMine);
     // Sharing is part of the draft like every other field: kept on Save, undone
@@ -151,10 +188,10 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
     const [start, setStart] = useState({ D_: null, mine: null });
     useEffect(() => {
         if (!open) return;
-        const fresh = _draftOf(entry, startDate || today, defaultNotice);
+        const fresh = _draftOf(entry, occ, startDate || today, defaultNotice);
         setStart({ D_: fresh, mine: firstMine() });
-        setD(fresh); setMine(firstMine()); setError(null);
-    }, [open, entry?.entry_id, house?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+        setD(fresh); setMine(firstMine()); setError(null); setAsking(null);
+    }, [open, entry?.entry_id, occ?.start, house?.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // ✕ or a tap outside simply closes: nothing is kept until Save, and nothing
     // asks first (user, 2026-11-13).
@@ -166,6 +203,39 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
     const fields  = house ? _houseFields(D_, house) : _fields(D_);
     const problem = house ? null
                   : !D_.all_day && !D_.start_time ? 'dates.problem.no_time' : dateProblem(fields);
+
+    // What a Save would change about WHEN a repeating one is, and so whether it
+    // has to ask which of its times that is for. An ending alone never asks:
+    // it takes nothing from the times already past.
+    const repeating    = !house && isRepeating(entry);
+    const opened       = start.D_?.start_date;
+    const noEnding     = R_ => JSON.stringify({ ...R_, repeat_until: null });
+    const ruleEdited   = !!start.D_ && noEnding(D_.repeat) !== noEnding(start.D_.repeat);
+    const repeatEdited = ruleEdited || (!!start.D_ && D_.repeat.repeat_until !== start.D_.repeat.repeat_until);
+    const sameDay      = D_.start_date === opened;
+    const whenEdited   = ruleEdited || !sameDay || (!!start.D_ && ['all_day', 'start_time', 'end_time', 'last_day']
+        .some(k => D_[k] !== start.D_[k]));
+    const skipped      = D_.skip_days.filter(d => d >= today);
+    // Which times a change is for, asked: SCOPE values, or null.
+    const [asking, setAsking] = useState(null);
+    const canSkip = repeating && !!opened && (occ?.end ?? opened) >= today
+        && changeScopes(entry, opened).includes(SCOPE.ONE);
+
+    // Keep a change to a repeating reminder.
+    async function keep(scope) {
+        setAsking(null);
+        const once = { ..._onceFields(D_), notice_days: Number(noticeShown) };
+        const { patch, copy } = changeRepeating(entry, opened, fields, once, scope, user?.user_id, sameDay && !ruleEdited);
+        const { shared_with, ...rest } = patch;
+        onChange(recipient ? rest : patch);
+        if (copy) onCreate(copy);
+        try {
+            if (recipient && scope !== SCOPE.ONE && mine !== (myNotice ?? null)) await onMyNotice?.(mine);
+            onClose();
+        } catch (e) {
+            setError(e?.message || t('common.save_failed'));
+        }
+    }
 
     // The end time is edited directly, like Time; the pick list on the right
     // only fills it in from a length, and says the length whatever set it.
@@ -199,7 +269,12 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
                 return;
             }
             if (!entry) onCreate(fields);
-            else {
+            else if (repeating) {
+                const scopes = whenEdited ? changeScopes(entry, opened, { repeatEdited, sameDay }) : [SCOPE.ALL];
+                if (scopes.length > 1) setAsking(scopes);
+                else await keep(scopes[0]);
+                return;
+            } else {
                 const { shared_with, ...rest } = fields;
                 onChange(recipient ? rest : fields);
                 if (recipient && mine !== (myNotice ?? null)) await onMyNotice?.(mine);
@@ -212,7 +287,7 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
 
     // A recipient's Notice row shows their own notice, falling back to the
     // creator's (which is what applies until they choose); a holiday's is yours.
-    const noticeShown = house ? mine : recipient ? (mine ?? entry?.notice_days) : D_.notice_days;
+    const noticeShown = house ? mine : recipient ? (mine ?? entry?.notice_days) : fields.notice_days;
     const ownNotice   = recipient || !!house;
     // A holiday's day and kind, as its row says them.
     const W_ = house ? whenParts(house, today, settings, t) : null;
@@ -299,22 +374,27 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
 
                 </>)}
 
+                {!house && (<>
+                    {/* One on the 31st, opened at its February 28th, is still on the 31st. */}
+                    <RepeatPicker value={_repeat(D_)} today={today}
+                                  day={D_.start_date}
+                                  ruleDay={repeating && sameDay && !ruleEdited ? entry.start_date : D_.start_date}
+                                  since={repeating && !ruleEdited && entry.start_date < opened ? entry.start_date : undefined}
+                                  skipped={skipped}
+                                  onChange={(v, kept) => set({
+                                      ...(v ? { repeat: repeatFields(v), repeat_day: D_.start_date } : {}),
+                                      skip_days: D_.skip_days.filter(d => !skipped.includes(d) || kept.includes(d)),
+                                  })} />
+                    {fields.start_date !== D_.start_date && (
+                        <span className="dim font-sm">{t('dates.repeat_starts', { when: formatWallDate(fields.start_date, today) })}</span>
+                    )}
+                </>)}
+
                 <NoticePicker label={ownNotice ? t('dates.my_notice') : t('dates.notice')}
                               value={noticeShown} canHide={!!house}
-                              onChange={n => { if (ownNotice) setMine(n); else set({ notice_days: n }); }} />
+                              onChange={n => { if (ownNotice) setMine(n); else set({ notice_days: n, notice_chosen: true }); }} />
                 {!house && <CategoryPicker value={D_.category_cid} onChange={v => set({ category_cid: v })} />}
                 <SnoozedRow snooze={snooze} today={today} onShowNow={onShowNow} />
-
-                {!house && (
-                <label className="row pointer">
-                    <span className="dim font-sm">{t('dates.repeats_yearly')}</span>
-                    <span className="toggle-switch ml-auto">
-                        <input type="checkbox" checked={!!D_.repeats_yearly}
-                               onChange={e => set({ repeats_yearly: e.target.checked ? 1 : 0 })} />
-                        <span className="toggle-slider" />
-                    </span>
-                </label>
-                )}
 
                 {/* Sharing is the owner's (a new date's creator is its owner). */}
                 {isOwner && (
@@ -325,6 +405,15 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
                             <span className="dim">›</span>
                         </span>
                     </div>
+                )}
+
+                {canSkip && (
+                    <button type="button" className="btn" onClick={() => {
+                        onChange({ skip_days: [...(entry.skip_days ?? []), opened].sort() });
+                        onClose();
+                    }}>
+                        {t('dates.skip', { when: formatWallDate(opened, today) })}
+                    </button>
                 )}
 
                 {error && <p className="status-error">{error}</p>}
@@ -347,6 +436,7 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
                value={endsValue}
                onSelect={pickEnds}
                onClose={() => setEndsOpen(false)} />
+        <ScopeSheet title={t('dates.scope_change')} scopes={asking} onPick={keep} onClose={() => setAsking(null)} />
         </>
     );
 }

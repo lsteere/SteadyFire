@@ -32,7 +32,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useDragReorder }   from '../hooks/useDragReorder.js';
 import { useFilterFlash }     from '../hooks/useFilterFlash.js';
 import { filterEntries, filtersFor, NOTE_FILTERS, ORGANIZER_FILTERS_KEY,
-         shareOptionsFor, userName, toggleDonePatch } from '../utils/organizer.js';
+         shareOptionsFor, userName, completeAll, changeScopes, deleteTimes, SCOPE } from '../utils/organizer.js';
 import { loadFilters, saveFilters } from '../utils/localPrefs.js';
 import Page          from '../parts/page.jsx';
 import Sheet, { CLEAR_FILTERS_VALUE, clearFiltersOption, newItemOption } from '../parts/sheet.jsx';
@@ -48,12 +48,15 @@ import { AddIcon, TodoListIcon, NotesIcon, CalendarGridIcon, CategoryIcon } from
 import ArchivedButton    from '../parts/buttonArchived.jsx';
 import RemindersSection  from '../parts/sectionReminders.jsx';
 import DateSheet         from '../parts/sheetDate.jsx';
+import ScopeSheet        from '../parts/sheetScope.jsx';
 import ItemDueSheet      from '../parts/sheetItemDue.jsx';
 import CategoriesSheet   from '../parts/sheetCategories.jsx';
 import { dateRows, nextReminderEdge, activeSnooze, noticeOptions, rowNoticeValue, houseNotes, rowDetails,
-         NOTICE_HIDDEN } from '../utils/dates.js';
+         timeOf, NOTICE_HIDDEN } from '../utils/dates.js';
+import { isRepeating }   from '../../../shared/DateRules.js';
 import { houseNow }      from '../utils/display.js';
 import { useWakeAt }     from '../hooks/useWakeAt.js';
+import { useToggleItem } from '../hooks/useToggleItem.js';
 import styles        from './pageOrganizer.module.css';
 import { useT }      from '../context/I18nContext.jsx';
 
@@ -120,9 +123,10 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
         houseNotice: settings?.house_notice_days, todos: organizer.todos,
     }), [organizer.dates, organizer.dateNotices, user_id, today, settings?.house_notice_days, organizer.todos]);
     useWakeAt(nextReminderEdge(dateList, now), now);
+    const toggleItem = useToggleItem(showToast);
     const showDatesTab = canAdd || dateList.length > 0;
     // The date being added ({ entry: null }, with `day` when a day's ＋ was
-    // tapped) or changed ({ entry }), or a holiday or special date opened at
+    // tapped) or changed ({ entry, row: its row at the time tapped }), or a holiday or special date opened at
     // one of its days ({ house: its row at that day }), or null.
     const [dateSheet,  setDateSheet]  = useState(null);
     // A holiday's sheet edits YOUR note on that day, and shows those shared
@@ -144,8 +148,9 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
 
     // The row an open sheet is about, when it is snoozed on Coming Up or
     // dismissed from it — with the
-    // way to bring it back, since nothing on Home shows it. A holiday's sheet is
-    // about the day it was opened at, and only that year's can be snoozed.
+    // way to bring it back, since nothing on Home shows it. A holiday's sheet, or a
+    // repeating reminder's, is about the day it was opened at, and only that one
+    // can be snoozed.
     function snoozeOf(subject_cid, R_ = null) {
         const live = dateList.find(r => r.subject_cid === subject_cid);
         const row  = live && R_ ? { ...R_, snooze: live.snooze } : live;
@@ -178,7 +183,20 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
     // to-do opens its list instead, on the To-Dos tab, with it in view.
     function openDateRow(R_) {
         if (R_.kind === 'todo') { revealItem(R_); return; }
-        setDateSheet(R_.kind === 'house' ? { house: R_ } : { entry: R_.entry });
+        setDateSheet(R_.kind === 'house' ? { house: R_ } : { entry: R_.entry, row: R_ });
+    }
+
+    // Your own reminder slid left. A repeating one asks which of its times go
+    // (ScopeSheet); the reminder goes with the last of them.
+    const [deleting, setDeleting] = useState(null);
+    function deleteRow(R_, scope) {
+        const { entry } = R_, opened = timeOf(R_).start;
+        const scopes = isRepeating(entry) ? changeScopes(entry, opened) : [SCOPE.ALL];
+        if (!scope && scopes.length > 1) { setDeleting({ R_, scopes }); return; }
+        setDeleting(null);
+        const patch = deleteTimes(entry, opened, scope);
+        if (patch) patchEntry(entry.entry_id, patch);
+        else       organizer.deleteEntry(entry.entry_id);
     }
 
     // The to-do item to bring into view on the To-Dos tab, or null: its card
@@ -334,10 +352,10 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
                     onOpen={openDateRow} onNotice={openNotice}
                     onArchived={() => onOpenArchived?.('dates')}
                     onAdd={canAdd ? day => setDateSheet({ entry: null, day }) : null}
-                    onDelete={R_ => organizer.deleteEntry(R_.entry.entry_id)}
+                    onDelete={deleteRow}
                     onArchive={R_ => organizer.archiveEntryById(R_.entry.entry_id)}
                     detailsOf={detailsOf}
-                    onToggleDone={R_ => patchItem(R_.list.entry_id, R_.item.item_id, toggleDonePatch(R_.item))} />
+                    onToggleDone={R_ => toggleItem(R_.list.entry_id, R_.item)} />
             ) : (<>
             {filtersActive && (
                 <div className={styles.filterNotice}>{t('notes.sort_disabled')}</div>
@@ -359,6 +377,7 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
                     <HighPriorityCard
                         items={highPriority}
                         onItem={patchItem}
+                        onToggleItem={toggleItem}
                         onItemStar={(entry_id, item_id) => toggleItemField(entry_id, item_id, 'high_priority')}
                         onHome={!!settings.home_high_priority}
                         onToggleHome={() => updateSetting('home_high_priority', settings.home_high_priority ? 0 : 1)}
@@ -394,8 +413,9 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
                             setFocusId(organizer.addItem(card.entry_id).item_id);
                         }}
                         onMarkAllComplete={() => patchItems(card.entry_id, items =>
-                            items.map(it => ({ ...it, done: 1, high_priority: 0 })))}
+                            completeAll(items, today))}
                         onItem={(item_id, patch) => patchItem(card.entry_id, item_id, patch)}
+                        onToggleItem={item => toggleItem(card.entry_id, item)}
                         onRemoveItems={ids => organizer.deleteItems(card.entry_id, ids)}
                         onArchiveItems={ids => organizer.archiveItems(card.entry_id, ids)}
                         onBlockedArchiveItem={() => showToast?.(t('notes.item_archive_blocked'))}
@@ -424,6 +444,7 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
             <DateSheet
                 open={dateSheet != null}
                 entry={sheetEntry}
+                occ={dateSheet?.row ? timeOf(dateSheet.row) : undefined}
                 house={houseSheet}
                 others={notesHere?.others}
                 startDate={dateSheet?.day}
@@ -433,7 +454,7 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
                     : undefined}
                 defaultNotice={settings?.default_notice_days}
                 today={today}
-                {...snoozeOf(houseSheet?.subject_cid ?? sheetEntry?.entry_id, houseSheet)}
+                {...snoozeOf(houseSheet?.subject_cid ?? sheetEntry?.entry_id, houseSheet ?? dateSheet?.row)}
                 onCreate={fields => organizer.addEntry('date', fields)}
                 onChange={fields => patchEntry(sheetEntry.entry_id, fields)}
                 onDelete={() => organizer.deleteEntry(sheetEntry.entry_id)}
@@ -448,6 +469,9 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
                 onClose={() => setDateSheet(null)}
             />
 
+            <ScopeSheet title={t('dates.scope_delete')} scopes={deleting?.scopes ?? null}
+                        onPick={scope => deleteRow(deleting.R_, scope)} onClose={() => setDeleting(null)} />
+
             {/* A to-do item's due date */}
             <ItemDueSheet
                 open={dueItem != null}
@@ -456,7 +480,6 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
                 today={today}
                 {...snoozeOf(dueItem?.item_id)}
                 onSave={fields => patchItem(dueFor.entry_id, dueFor.item_id, fields)}
-                onRemove={() => patchItem(dueFor.entry_id, dueFor.item_id, { due_date: null, due_time: null, notice_days: null })}
                 onClose={() => setDueFor(null)}
             />
 

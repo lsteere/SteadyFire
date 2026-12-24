@@ -7,7 +7,10 @@ import { buildCid, log } from '../../../../shared/Utils.js';
 import { ENTITY } from '../../../../shared/cid.js';
 import { CATEGORY_COLORS, MAX_CATEGORY_NAME } from '../../../../shared/Categories.js';
 import { canSeeEntry } from '../../../../shared/EntryAccess.js';
-import { dateProblem, ymdOf, parseYmd, isClock, isMoment, NOTICE_DAYS, DEFAULT_HOUSE_NOTICE_DAYS } from '../../../../shared/DateRules.js';
+import {
+    dateProblem, ymdOf, parseYmd, isClock, isMoment, NOTICE_DAYS, DEFAULT_HOUSE_NOTICE_DAYS,
+    repeatFields, isRepeating, NO_REPEAT,
+} from '../../../../shared/DateRules.js';
 
 // ============================================================================
 // ORGANIZER HANDLERS — local-first organizer entries (text notes, to-do lists);
@@ -47,11 +50,19 @@ export function organizerHandlers(app) {
             end_date:       text(src.end_date),
             end_time:       text(src.end_time),
             notice_days:    src.notice_days != null ? Number(src.notice_days) : null,
-            repeats_yearly: src.repeats_yearly ? 1 : 0,
+            ...repeatFields(src),
             // A note on one year of a holiday or special date (migration 5035).
             special_date_cid: text(src.special_date_cid),
             category_cid:     text(src.category_cid),
         };
+    }
+
+    // Those same columns, for the statement that writes them.
+    const _DATE_COLUMNS = Object.keys(_dateFields({}));
+
+    // The skipped days of a repeating reminder, as real days in order.
+    function _skipDays(list) {
+        return [...new Set((Array.isArray(list) ? list : []).filter(parseYmd))].sort();
     }
 
     // The stored TEXT back to the wire's null | 'all' | id[].
@@ -80,7 +91,7 @@ export function organizerHandlers(app) {
             archived_at:   row.archived_at != null ? Number(row.archived_at) : null,
             archived_by:   row.archived_by ?? null,
             conflict:      row.conflict ? 1 : 0,                      // server-set: unresolved merged sections
-            ...(row.type === 'date' ? _dateFields(row) : {}),
+            ...(row.type === 'date' ? { ..._dateFields(row), skip_days: [] } : {}),
         };
     }
 
@@ -88,7 +99,7 @@ export function organizerHandlers(app) {
     // reminder on a date the server has (any date, a set switched off
     // included — Calendar.dateOf), on a day it falls in that year.
     function _fallsOn(c) {
-        if (c.repeats_yearly || c.end_date || c.start_time) return false;
+        if (isRepeating(c) || c.end_date || c.start_time) return false;
         const year = Number(String(c.start_date ?? '').slice(0, 4));
         const day  = year ? app.Calendar.dateOf(c.special_date_cid, year) : null;
         return !!day && ymdOf(day) === c.start_date;
@@ -185,18 +196,28 @@ export function organizerHandlers(app) {
     // An item's due date (migration 5036), as stored: a real day or none; a
     // time only with a day; a notice only one of those offered. Something
     // malformed is dropped rather than refused — the item itself still syncs.
+    // Its repeat goes with it (migration 5055): checking a repeating item off
+    // moves the date and says when it was done, in one change.
     function _dueFields(it) {
         const due_date = parseYmd(it.due_date) ? it.due_date : null;
+        const Repeat_  = due_date ? repeatFields(it) : { ...NO_REPEAT };
+        const repeats  = Repeat_.repeat_unit != null;
         return {
             due_date,
             due_time:    due_date && isClock(it.due_time) ? it.due_time : null,
             notice_days: due_date && NOTICE_DAYS.includes(Number(it.notice_days)) ? Number(it.notice_days) : null,
+            ...Repeat_,
+            repeat_from:  !repeats ? null : it.repeat_from === 'done' ? 'done' : 'due',
+            repeat_start: !repeats ? null : parseYmd(it.repeat_start) ? it.repeat_start : due_date,
+            last_done_on: repeats && parseYmd(it.last_done_on) ? it.last_done_on : null,
         };
     }
-    // Has the due date changed between two copies of an item?
+    // Those same columns, for every statement that reads or writes them.
+    const _DUE_COLUMNS = Object.keys(_dueFields({}));
+    // Has the due date, or its repeat, changed between two copies of an item?
     function _dueChanged(a, b) {
         const A_ = _dueFields(a), B_ = _dueFields(b);
-        return A_.due_date !== B_.due_date || A_.due_time !== B_.due_time || A_.notice_days !== B_.notice_days;
+        return Object.keys(A_).some(k => A_[k] !== B_[k]);
     }
     // The due date merges on its own: whichever side changed it wins, mine when
     // both did — a date is not worth a duplicate row. `out` is the copy chosen
@@ -204,6 +225,13 @@ export function organizerHandlers(app) {
     function _withDue(out, b, m, t) {
         const src = b && !_dueChanged(b, m) ? t : m;
         return { ...out, ..._dueFields(src) };
+    }
+    // A client from before repeats sends an item without them, which must not
+    // clear them: they are the stored copy's.
+    function _knownRepeat(m, t) {
+        if (m.repeat_unit !== undefined || !t) return m;
+        const { due_date, due_time, notice_days, ...Repeat_ } = _dueFields(t);
+        return { ...m, ...Repeat_ };
     }
     // Short shared tag linking the two copies of a conflict.
     function _shortId() {
@@ -259,12 +287,13 @@ export function organizerHandlers(app) {
     // theirs and adds mine as a duplicate row (tagged); edit-vs-delete keeps the
     // edit.
     function _mergeItems(base, mineItems, theirsItems, mineUser, mineNewer) {
-        const mine   = Array.isArray(mineItems)   ? mineItems   : [];
         const theirs = Array.isArray(theirsItems) ? theirsItems : [];
+        const theirsMap = new Map(theirs.map(it => [it.item_id, it]));
+        const known  = it => _knownRepeat(it, theirsMap.get(it.item_id));
+        const mine   = (Array.isArray(mineItems) ? mineItems : []).map(known);
         if (!base) return { items: mine.map(it => _mineItem(it, mineUser)), conflict: 0 };
 
-        const baseMap   = new Map((base.items || []).map(it => [it.item_id, it]));
-        const theirsMap = new Map(theirs.map(it => [it.item_id, it]));
+        const baseMap   = new Map((base.items || []).map(it => [it.item_id, known(it)]));
         const out  = [];
         const seen = new Set();
 
@@ -358,7 +387,7 @@ export function organizerHandlers(app) {
             body = r.body; conflict = r.conflict;
         } else if (!c.deleted && c.type === 'todo' && c.base) {
             const theirsItems = await app.Database.all(
-                `SELECT item_id, text, done, high_priority, conflict, edited_by, conflict_group, due_date, due_time, notice_days
+                `SELECT item_id, text, done, high_priority, conflict, edited_by, conflict_group, ${_DUE_COLUMNS.join(', ')}
                    FROM organizer_item WHERE entry_id = ? AND archived = 0 ORDER BY sort`,
                 [c.entry_id]);
             const r = _mergeItems(c.base, c.items, theirsItems, user_id, mineNewer);
@@ -382,6 +411,28 @@ export function organizerHandlers(app) {
         };
     }
 
+    // A repeating reminder's skipped days, merged as a SET: what this client added
+    // and put back since it last synced (`base`), over what is stored — so two
+    // people skipping different days keep both. One that does not send them (a
+    // client from before repeats) changes nothing; one that no longer repeats has
+    // none.
+    async function _writeSkips(c, m) {
+        const entry_id = c.entry_id;
+        if (m.repeat_unit == null || m.deleted) {
+            await app.Database.run(`DELETE FROM organizer_date_skip WHERE entry_id = ?`, [entry_id]);
+            return;
+        }
+        if (c.skip_days === undefined) return;
+        const mine = _skipDays(c.skip_days), base = _skipDays(c.base?.skip_days);
+        for (const day of base.filter(d => !mine.includes(d))) {
+            await app.Database.run(`DELETE FROM organizer_date_skip WHERE entry_id = ? AND skip_day = ?`, [entry_id, day]);
+        }
+        for (const day of mine.filter(d => !base.includes(d))) {
+            await app.Database.run(
+                `INSERT INTO organizer_date_skip (entry_id, skip_day) VALUES (?, ?) ON CONFLICT DO NOTHING`, [entry_id, day]);
+        }
+    }
+
     // Reconcile an entry's organizer_item rows to the merged item set. Upserts each
     // (carrying conflict / edited_by) and prunes active rows no longer present —
     // archived rows are never pruned, preserving per-item archive history.
@@ -393,8 +444,8 @@ export function organizerHandlers(app) {
             if (!it.item_id) continue;
             await app.Database.run(
                 `INSERT INTO organizer_item (item_id, entry_id, text, done, high_priority, sort, updated_at, conflict, edited_by, conflict_group,
-                                             due_date, due_time, notice_days)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                             ${_DUE_COLUMNS.join(', ')})
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${_DUE_COLUMNS.map(() => '?').join(', ')})
                  ON CONFLICT (item_id) DO UPDATE SET
                      entry_id        = EXCLUDED.entry_id,
                      text           = EXCLUDED.text,
@@ -405,12 +456,10 @@ export function organizerHandlers(app) {
                      conflict       = EXCLUDED.conflict,
                      edited_by      = EXCLUDED.edited_by,
                      conflict_group = EXCLUDED.conflict_group,
-                     due_date       = EXCLUDED.due_date,
-                     due_time       = EXCLUDED.due_time,
-                     notice_days    = EXCLUDED.notice_days`,
+                     ${_DUE_COLUMNS.map(c => `${c} = EXCLUDED.${c}`).join(', ')}`,
                 [it.item_id, entry_id, it.text ?? null, it.done ? 1 : 0, it.high_priority ? 1 : 0,
                  i, updated_at, it.conflict ? 1 : 0, it.edited_by ?? null, it.conflict_group ?? null,
-                 ...(D_ => [D_.due_date, D_.due_time, D_.notice_days])(_dueFields(it))]
+                 ...(D_ => _DUE_COLUMNS.map(c => D_[c]))(_dueFields(it))]
             );
         }
         // removed-names: (both deletes) only a person's own snooze names an item,
@@ -471,13 +520,22 @@ export function organizerHandlers(app) {
     // Phase 2 read cutover: source each to-do entry's items from organizer_item rows
     // (active, archived = 0) in sort order, replacing the JSON-derived items.
     // One batched query for all the entries. Mutates the entry objects in place.
+    // A reminder's skipped days are rows of their own too, and come the same way.
     async function _attachItems(entries) {
+        const repeating = entries.filter(c => c.type === 'date' && c.repeat_unit != null);
+        if (repeating.length) {
+            const skips = await app.Database.all(
+                `SELECT entry_id, skip_day FROM organizer_date_skip
+                  WHERE entry_id IN (${repeating.map(() => '?').join(', ')}) ORDER BY skip_day`,
+                repeating.map(c => c.entry_id));
+            for (const c of repeating) c.skip_days = skips.filter(S_ => S_.entry_id === c.entry_id).map(S_ => S_.skip_day);
+        }
         const todoIds = entries.filter(c => c.type === 'todo').map(c => c.entry_id);
         if (todoIds.length === 0) return entries;
         const ph   = todoIds.map(() => '?').join(', ');
         const rows = await app.Database.all(
             `SELECT item_id, entry_id, text, done, high_priority, sort, conflict, edited_by, conflict_group,
-                    due_date, due_time, notice_days
+                    ${_DUE_COLUMNS.join(', ')}
                FROM organizer_item
               WHERE archived = 0 AND entry_id IN (${ph})
               ORDER BY entry_id, sort`,
@@ -567,6 +625,12 @@ export function organizerHandlers(app) {
             if (c.category_cid === undefined) c = { ...c, category_cid: existing?.category_cid ?? null };
             else if (c.category_cid && !await _category(c.category_cid)) c = { ...c, category_cid: null };
         }
+        // One from before repeats says `repeats_yearly` instead. That can still
+        // turn every year on or off, and leaves any other repeat alone.
+        if (c.type === 'date' && c.repeat_unit === undefined && existing?.repeat_unit
+            && !(existing.repeat_unit === 'year' && Number(existing.repeat_every) === 1)) {
+            c = { ...c, ...repeatFields(existing) };
+        }
         // A date the editor would refuse never syncs in (the editor asks the same
         // dateProblem). Skipped like the refusals above; the client keeps it.
         if (c.type === 'date' && !c.deleted) {
@@ -580,9 +644,8 @@ export function organizerHandlers(app) {
 
         await app.Database.run(
             `INSERT INTO organizer_entry (entry_id, owner_user_id, type, title, body, shared_with, sort, updated_at, deleted, archived, archived_at, archived_by, edited_by, conflict,
-                                          start_date, start_time, end_date, end_time, notice_days, repeats_yearly,
-                                          special_date_cid, category_cid)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                          ${_DATE_COLUMNS.join(', ')})
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${_DATE_COLUMNS.map(() => '?').join(', ')})
              ON CONFLICT (entry_id) DO UPDATE SET
                  type        = EXCLUDED.type,
                  title       = EXCLUDED.title,
@@ -596,23 +659,17 @@ export function organizerHandlers(app) {
                  archived_by = EXCLUDED.archived_by,
                  edited_by   = EXCLUDED.edited_by,
                  conflict    = EXCLUDED.conflict,
-                 start_date     = EXCLUDED.start_date,
-                 start_time     = EXCLUDED.start_time,
-                 end_date       = EXCLUDED.end_date,
-                 end_time       = EXCLUDED.end_time,
-                 notice_days    = EXCLUDED.notice_days,
-                 repeats_yearly = EXCLUDED.repeats_yearly,
-                 special_date_cid = EXCLUDED.special_date_cid,
-                 category_cid   = EXCLUDED.category_cid`,
+                 ${_DATE_COLUMNS.map(k => `${k} = EXCLUDED.${k}`).join(', ')}`,
             [
                 c.entry_id, user_id, m.type, m.title,
                 m.body, m.shared_with_ser, m.sort,
                 m.updated_at, m.deleted,
                 m.archived, m.archived_at, m.archived_by, m.edited_by, m.conflict,
-                m.start_date, m.start_time, m.end_date, m.end_time, m.notice_days, m.repeats_yearly,
-                m.special_date_cid, m.category_cid,
+                ..._DATE_COLUMNS.map(k => m[k]),
             ]
         );
+
+        if (m.type === 'date') await _writeSkips(c, m);
 
         // Write the merged items to organizer_item (authoritative store after
         // cutover); a text note or deleted entry clears its active rows.
@@ -853,6 +910,7 @@ export function organizerHandlers(app) {
             }
             await app.Database.run(`UPDATE organizer_entry SET deleted = 1, updated_at = ? WHERE entry_id = ?`,
                 [Date.now(), params.entry_id]);
+            await app.Database.run(`DELETE FROM organizer_date_skip WHERE entry_id = ?`, [params.entry_id]);
             // removed-names: only a person's own snooze names an item (_writeItems).
             await app.Database.run(`DELETE FROM organizer_item WHERE entry_id = ? AND archived = 0`, [params.entry_id]);
             return { ok: true };

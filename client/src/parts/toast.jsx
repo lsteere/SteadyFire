@@ -10,8 +10,9 @@
 // A sticky toast is therefore the only one that can outlive its own reason,
 // which is why it is also the only one that takes a tap to dismiss.
 //
-// `action` ({ label, onPress }) puts one button under the message — Stop, for a
-// run skipped because another is stuck. Its tap is its own, not a dismiss.
+// `action` ({ label, onPress, danger? }) puts one button under the message —
+// Stop, for a run skipped because another is stuck; Undo, for a repeating to-do
+// checked off. Its tap is its own, not a dismiss.
 // ============================================================================
 
 import { useT } from '../context/I18nContext.jsx';
@@ -27,7 +28,7 @@ export default function Toast({ message, visible, sticky = false, action = null,
         >
             {message}
             {action && (
-                <button type="button" className={`btn btn-danger ${styles.action}`}
+                <button type="button" className={`btn${action.danger ? ' btn-danger' : ''} ${styles.action}`}
                         onClick={e => { e.stopPropagation(); action.onPress(); }}>
                     {action.label}
                 </button>
