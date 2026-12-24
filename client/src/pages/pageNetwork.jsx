@@ -144,7 +144,6 @@ function wrapName(name) {
 
 export default function NetworkPage({ open, send, devices = null, onClose, onOpenCid }) {
     const { t } = useT();
-    const { settings } = useUser();
     const [result, setResult] = useState(null);   // { nodes, links, mesh_captured_at, errors }
     const [busy,   setBusy]   = useState(false);
     const [error,  setError]  = useState(null);
@@ -192,16 +191,7 @@ export default function NetworkPage({ open, send, devices = null, onClose, onOpe
             title={t('network.title')}
             onClose={onClose}
             needsServer
-            actions={(
-                <span className="row-inline gap-sm">
-                    {result?.mesh_captured_at && (
-                        <span className="dim font-sm">
-                            {t('network.mesh_mapped_at', { when: formatTime(result.mesh_captured_at, settings) })}
-                        </span>
-                    )}
-                    <NetworkHelp t={t} />
-                </span>
-            )}
+            actions={<NetworkHelp t={t} />}
         >
             <main className="col gap-sm p-md">
                 {error && <div className="text-warning font-sm">{error}</div>}
@@ -230,6 +220,7 @@ export default function NetworkPage({ open, send, devices = null, onClose, onOpe
 
 // The filters, the map, its key, and the measured links in words.
 function NetworkView({ Network, filters, onSelectFilter, devices, onOpenCid, t }) {
+    const { settings } = useUser();
     const [filterOpen, setFilterOpen] = useState(false);
     const connectionLabel = c => (c ? t(`matter.connection_${c}`) : t('network.connection_unknown'));
 
@@ -317,7 +308,7 @@ function NetworkView({ Network, filters, onSelectFilter, devices, onOpenCid, t }
 
     return (
         <div className="col gap-sm pt-sm">
-            <span className="row-inline gap-md">
+            <div className="row gap-md wrap">
                 <FilterButton count={filters.length} className={`drawer-toggle${filters.length > 0 ? ' active' : ''}`}
                               onClick={() => setFilterOpen(true)} />
                 <button className="drawer-toggle" title={t('network.zoom_out')} aria-label={t('network.zoom_out')}
@@ -332,7 +323,12 @@ function NetworkView({ Network, filters, onSelectFilter, devices, onOpenCid, t }
                         onClick={() => zoomTo(fitScale())}>
                     {t('network.zoom_fit')}
                 </button>
-            </span>
+                {Network.mesh_captured_at && (
+                    <span className="dim font-sm ml-auto">
+                        {t('network.mesh_mapped_at', { when: formatTime(Network.mesh_captured_at, settings) })}
+                    </span>
+                )}
+            </div>
             <Sheet
                 open={filterOpen}
                 title={t('common.filter')}
