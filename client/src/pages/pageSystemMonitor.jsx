@@ -164,11 +164,6 @@ export default function SystemMonitorPage({ open, send, onClose, onOpenSubsystem
                     </div>
                 )}
 
-                {/* ── Server Update ── install a newer release, or say why
-                    this server is updated another way. The System card keeps
-                    the version and its badge. ── */}
-                <ServerUpdateCard open={open} send={send} focus={focusTokenFor('server_update')} />
-
                 {/* ── System Monitor ───────────────────────────────────────── */}
                 {/* The same component Home can show; the icons deep-link to
                     whatever configures them through the app's one route table. */}
@@ -184,6 +179,10 @@ export default function SystemMonitorPage({ open, send, onClose, onOpenSubsystem
                     afterServiceStatus={<>
                         {/* ── Backup ── bootable copy to a removable disk ── */}
                         <BackupCard open={open} send={send} focus={focusTokenFor('backup')} />
+                        {/* ── Server Update ── install a newer release, or say why
+                            this server is updated another way. The System card
+                            keeps the version and its badge. ── */}
+                        <ServerUpdateCard open={open} send={send} focus={focusTokenFor('server_update')} />
                         {/* ── Operating System Updates ── after each scheduled backup ── */}
                         <OsUpdatesCard open={open} send={send} focus={focusTokenFor('os_updates')} />
                     </>}

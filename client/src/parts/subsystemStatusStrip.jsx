@@ -80,8 +80,9 @@
 //
 // Props:
 //   open            — whether the parent page is visible
-//   afterServiceStatus — a host page's own card, drawn right after Service
-//                     Status (the System Monitor's Backup). Home passes none.
+//   afterServiceStatus — a host page's own cards, drawn right after Service
+//                     Status (System Maintenance's Backup, Server Update and
+//                     OS Updates). Home passes none.
 //   focusTokenFor   — (section) => a deep link's token or null, from a page that
 //                     takes them: 'service_status' and 'firmware' are here.
 //   onlyWhenNeeded  — each card renders only if it is surfacing something, and
