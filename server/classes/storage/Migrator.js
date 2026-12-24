@@ -372,7 +372,10 @@ export class Migrator {
      * baseline: it reproduces, from scratch, everything the stream did up to v N.
      * That makes it right for exactly two databases and wrong for a third.
      *
-     *   - Empty ledger (fresh install) — RUN it. That is what it is for.
+     *   - Nothing in the ledger from v N or before (fresh install) — RUN it. That
+     *     is what it is for. Not "an empty ledger": a first start cut off between
+     *     the baseline and the seed leaves the baseline's own row, and recording
+     *     the seed then would start the server with an empty catalog.
      *   - Ledger already at or past v N — RECORD it. Those tables exist and hold
      *     data; re-running CREATE TABLE would fail, and re-running a seed that
      *     reloads catalog tables would trample curated rows. The database is
@@ -391,10 +394,8 @@ export class Migrator {
      */
     _planPending(pending, applied) {
         // The REFUSE case never reaches here — upgradeRefusal() threw first.
-        return pending.map((m) => {
-            if (m.supersedes === null || applied.size === 0) return { m, run: true };
-            return { m, run: false };
-        });
+        const oldest = Math.min(...applied.keys());   // Infinity when empty
+        return pending.map(m => ({ m, run: m.supersedes === null || oldest > m.supersedes }));
     }
 
     // Highest applied migration version (0 when none).
