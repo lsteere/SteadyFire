@@ -125,7 +125,11 @@ async function main() {
             return 1;
         }
         if (_CHECK_ONLY) {
-            say(refusal.message);
+            // Shown on the Server Update card. One line: the runner keeps the
+            // last. Runners through 0.18.1 add "Update from a terminal." after
+            // it, so the command is quoted and never comes last.
+            say(`This update has to go through ${refusal.release} first, which can't be done from the app. ` +
+                `On the server, run "sudo bash ${PREFIX_}/current/deploy/update.sh" — it installs everything needed.`);
             return _EXIT_STEPPING_STONE;
         }
         say(`${refusal.why} Updating to ${refusal.release} first, then on to this release.`);

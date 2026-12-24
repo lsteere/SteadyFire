@@ -937,7 +937,7 @@ check_database() {
     [ -z "$out" ] || printf '%s\n' "$out"
     case "$rc" in
         0) ;;
-        2) abort stepping_stone_needed "$(printf '%s\n' "$out" | tail -n1 | sed 's/^\[SchemaCheck\] //') Update from a terminal." ;;
+        2) abort stepping_stone_needed "$(printf '%s\n' "$out" | tail -n1 | sed 's/^\[SchemaCheck\] //')" ;;
         *) abort database_refused "$(printf '%s\n' "$out" | tail -n1 | sed 's/^\[SchemaCheck\] //')" ;;
     esac
 }
