@@ -32,10 +32,14 @@
 // wire, a bridge, the internet. Those draw as a thin plain line, never in a
 // weak band's dash, or the map would call a wired device a bad link.
 //
-// ★ ATTACHED IS NOT A CONNECTION. Equipment that is part of the machine it
-// joins — the border router running on this server, its radio plugged in — is
-// joined by a PIPE, a hollow tube no signal line can be mistaken for, and sits
-// beside the server (networkLayout.js).
+// ★ A BORDER ROUTER WEARS THE RADIO TOWER, wherever it runs. When that is this
+// server, the server's own mark wears it and there is no second node: they are
+// one machine (user decision).
+//
+// ★ ONE LINE PER DEVICE: ITS PATH HOME. Repeaters all hear each other, and a
+// line for every pair made a web (user decision). Devices on the mesh that are
+// not ours are one mark per repeater with their number in it, on the line of
+// the weakest of them.
 //
 // ★ A LINE SHOWS ITS WEAKER END. Two Thread repeaters each report how well
 // they hear the other, and the figures differ by a few dB. A link is only as
@@ -51,7 +55,7 @@ import { useUser } from '../context/UserContext.js';
 import { useT } from '../context/I18nContext.jsx';
 import { formatTime } from '../utils/display.js';
 import { loadFilters, saveFilters, loadString, saveString } from '../utils/localPrefs.js';
-import { rssiQuality, getGenericServiceIcon, IncreaseIcon, DecreaseIcon, VendorCloudIcon } from '../utils/Icons.jsx';
+import { rssiQuality, getGenericServiceIcon, IncreaseIcon, DecreaseIcon, VendorCloudIcon, BorderRouterIcon, RouterIcon } from '../utils/Icons.jsx';
 import { useServiceImage } from '../parts/deviceComponents.jsx';
 import Sheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from '../parts/sheet.jsx';
 import FilterButton from '../parts/buttonFilter.jsx';
@@ -72,6 +76,9 @@ const IMAGE = 40;
 // size it replaced. Its stroke is given in the glyph's own units.
 const CLOUD = 56;
 const GLYPH_UNITS = 24;
+
+// The router glyph's box, in viewBox units.
+const ROUTER = 48;
 
 // One unit of the map's viewBox, in CSS pixels, before anyone zooms. Not
 // fitted, so a big house gives a bigger map to scroll and its names stay
@@ -98,9 +105,6 @@ const BAND = {
     null: { width: 1.5, dash: '2 6' },
 };
 const UNMEASURED = { width: 1.25, dash: null, opacity: 0.35 };
-
-// The pipe: a wide stroke with a page-coloured core, so it reads as a tube.
-const PIPE = { outer: 12, inner: 6, opacity: 0.45 };
 
 // The quality a link is drawn at: Thread's own link quality, or a Wi-Fi /
 // LoRa reading put in the same band its device's badge shows.
@@ -255,17 +259,20 @@ function NetworkView({ Network, filters, onSelectFilter, devices, onOpenCid, t }
         if (N.role === 'access_point') return t('network.role_access_point');
         if (N.role === 'cloud')        return t('network.role_cloud', { name: N.name });
         if (N.missing_network)         return t('mesh.border_router_not_found', { network: N.missing_network });
-        return N.name ?? t(`mesh.unknown_${N.role}`);
+        return N.name ?? t(`mesh.unknown_${N.role}`, { count: N.count ?? 1 });
     };
     // The list under the map names a border router by its mesh too: the map's
     // label stays short to fit under its mark, but a list line has to say
     // WHICH border router once a house has more than one.
     const fullNameOf = id => {
         const N = byId.get(id);
+        if (N?.count) return t('mesh.unknown_count', { count: N.count });
         return N?.role === 'border_router' && N.detail ? `${nameOf(id)} · ${N.detail}` : nameOf(id);
     };
 
-    const attachedIds = new Set(Shown.links.filter(L => L.kind === 'attached').map(L => L.to));
+    const borderRouterText = BR => (BR.network
+        ? t('network.border_router_for', { network: BR.network })
+        : t('mesh.unknown_border_router'));
 
     const { positions, box } = layoutNetwork({
         devices: Shown.nodes.map(N => ({ ...N, name: nameOf(N.id) })),
@@ -345,9 +352,6 @@ function NetworkView({ Network, filters, onSelectFilter, devices, onOpenCid, t }
                     {Shown.links.map(L => {
                         const A = positions.get(L.from), B = positions.get(L.to);
                         if (!A || !B) return null;
-                        if (L.kind === 'attached') {
-                            return <Pipe key={`${L.from}-${L.to}`} x1={A.x} y1={A.y} x2={B.x} y2={B.y} />;
-                        }
                         const { width, dash, opacity } = lineOf(L);
                         return (
                             <line key={`${L.from}-${L.to}`} x1={A.x} y1={A.y} x2={B.x} y2={B.y}
@@ -362,10 +366,10 @@ function NetworkView({ Network, filters, onSelectFilter, devices, onOpenCid, t }
                         const name = nameOf(N.id);
                         const open = N.open_cid && onOpenCid ? () => onOpenCid(N.open_cid) : null;
                         const what = [
-                            name,
+                            N.count ? fullNameOf(N.id) : name,
                             N.connection && !N.infra ? connectionLabel(N.connection) : null,
                             N.detail,
-                            attachedIds.has(N.id) ? t('network.attached') : null,
+                            N.role === 'server' && N.border_router ? borderRouterText(N.border_router) : null,
                             N.sleepy ? t('mesh.role_sleepy') : null,
                             N.online === false ? t('network.not_answering') : null,
                         ].filter(Boolean).join(' — ');
@@ -380,7 +384,8 @@ function NetworkView({ Network, filters, onSelectFilter, devices, onOpenCid, t }
                                }) : undefined}
                                style={{ cursor: open ? 'pointer' : 'default' }}>
                                 <title>{what}</title>
-                                <NodeMark role={N.role} silent={N.online === false} x={P.x} y={P.y}
+                                <NodeMark role={N.role} silent={N.online === false} x={P.x} y={P.y} count={N.count}
+                                          borderRouter={!!N.border_router}
                                           svc={serviceOf.get(N.id) ?? null} />
                                 <text x={P.x} y={P.y + 38} fontSize="15" textAnchor="middle"
                                       fill="currentColor" stroke="var(--bg)" strokeWidth="5" paintOrder="stroke">
@@ -407,7 +412,7 @@ function NetworkView({ Network, filters, onSelectFilter, devices, onOpenCid, t }
                         <span className="dim font-sm">
                             {L.rssi == null
                                 ? t('mesh.no_reading')
-                                : t('mesh.link_line', { rssi: L.rssi, quality: t(`mesh.quality_${qualityOf(L) ?? 'none'}`) })}
+                                : t(byId.get(L.to)?.count > 1 ? 'mesh.link_line_weakest' : 'mesh.link_line', { rssi: L.rssi, quality: t(`mesh.quality_${qualityOf(L) ?? 'none'}`) })}
                         </span>
                         {L.readings.length > 1 && (
                             <span className="dim font-sm">
@@ -426,13 +431,20 @@ function NetworkView({ Network, filters, onSelectFilter, devices, onOpenCid, t }
 // is no service of ours is a dot. A plain ring is something that carries other
 // devices; a dashed one is not answering. Never hue.
 const RELAYS = new Set(['router', 'hub', 'bridge']);
-function NodeMark({ role, silent, x, y, svc = null }) {
+function NodeMark({ role, silent, x, y, svc = null, count = null, borderRouter = false }) {
     const outline = {
         style: { fill: 'var(--accent)', stroke: 'var(--accent)' },
         strokeWidth: 3,
         strokeDasharray: silent ? '4 3' : undefined,
     };
-    if (role === 'server') return <rect x={x - 20} y={y - 20} width="40" height="40" rx="7" {...outline} />;
+    if (role === 'server') {
+        return (
+            <>
+                <rect x={x - 20} y={y - 20} width="40" height="40" rx="7" {...outline} />
+                {borderRouter && <Tower x={x} y={y} size={28} />}
+            </>
+        );
+    }
     if (role === 'cloud') {
         const per = GLYPH_UNITS / CLOUD;
         return (
@@ -442,8 +454,33 @@ function NodeMark({ role, silent, x, y, svc = null }) {
                              strokeDasharray={silent ? `${4 * per} ${3 * per}` : undefined} />
         );
     }
-    if (role === 'border_router' || role === 'access_point') {
-        return <rect x={x - 16} y={y - 16} width="32" height="32" rx="6" {...outline} />;
+    // The router and its Wi-Fi, on a disc of page colour like a device's picture.
+    if (role === 'access_point') {
+        return (
+            <>
+                <circle cx={x} cy={y} r={ROUTER / 2} style={{ fill: 'var(--bg)' }} />
+                <RouterIcon x={x - ROUTER / 2} y={y - ROUTER / 2} size={ROUTER} style={{ stroke: 'var(--accent)' }} />
+            </>
+        );
+    }
+    if (role === 'border_router') {
+        return (
+            <>
+                <rect x={x - 16} y={y - 16} width="32" height="32" rx="6" {...outline} />
+                <Tower x={x} y={y} size={23} />
+            </>
+        );
+    }
+
+    // Devices that are not ours, as one: a dot with room for their number.
+    if (count) {
+        return (
+            <>
+                <circle cx={x} cy={y} r="16" style={outline.style} />
+                <text x={x} y={y} fontSize="16" fontWeight="600" textAnchor="middle" dominantBaseline="central"
+                      style={{ fill: 'var(--text-on-accent)' }}>{count}</text>
+            </>
+        );
     }
 
     // A dot gets the same ring a picture does, so being a relay never rests
@@ -488,15 +525,9 @@ function DevicePicture({ svc, x, y, relay, silent }) {
     );
 }
 
-// Equipment joined to the machine it is part of. Never a signal line.
-function Pipe({ x1, y1, x2, y2 }) {
-    return (
-        <g>
-            <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="currentColor"
-                  strokeOpacity={PIPE.opacity} strokeWidth={PIPE.outer} />
-            <line x1={x1} y1={y1} x2={x2} y2={y2} style={{ stroke: 'var(--bg)' }} strokeWidth={PIPE.inner} />
-        </g>
-    );
+// The mark of a border router, on the square it sits in.
+function Tower({ x, y, size }) {
+    return <BorderRouterIcon x={x - size / 2} y={y - size / 2} size={size} style={{ stroke: 'var(--text-on-accent)' }} />;
 }
 
 // One key for both questions a reader has: what the shapes are and what the
@@ -524,9 +555,11 @@ function Legend({ t }) {
         <div className="col gap-xs dim font-sm">
             <span className="row-inline gap-md wrap">
                 {mark('server', t('network.role_server'),    <NodeMark role="server"       x={0} y={0} />)}
-                {mark('equip',  t('network.role_equipment'), <NodeMark role="access_point" x={0} y={0} />)}
+                {mark('router', t('network.role_access_point'), <NodeMark role="access_point" x={0} y={0} />)}
+                {mark('br',     t('mesh.unknown_border_router'), <NodeMark role="border_router" x={0} y={0} />)}
                 {mark('cloud',  t('network.role_cloud_any'), <NodeMark role="cloud"        x={0} y={0} />)}
                 {mark('relay',  t('network.role_relay'),     ring(undefined))}
+                {mark('unknown', t('mesh.unknown_end_device_plural'), <NodeMark role="end_device" count="#" x={0} y={0} />)}
                 {mark('silent', t('network.legend_not_answering'), ring('7 5'))}
             </span>
             <span className="row-inline gap-md wrap">
@@ -535,12 +568,6 @@ function Legend({ t }) {
                 {swatch('q1', { ...BAND[1], opacity: 0.6 }, t('mesh.quality_1'))}
                 {swatch('q0', { ...BAND[0], opacity: 0.6 }, t('mesh.quality_0'))}
                 {swatch('un', UNMEASURED, t('network.not_measured'))}
-                <span className="row-inline gap-xs">
-                    <svg viewBox="0 0 28 14" width="28" height="14" aria-hidden="true" style={{ color: 'var(--text)' }}>
-                        <Pipe x1={0} y1={7} x2={28} y2={7} />
-                    </svg>
-                    {t('network.attached')}
-                </span>
             </span>
         </div>
     );

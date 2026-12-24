@@ -23,7 +23,9 @@ export function NetworkHelp({ t }) {
                 <HelpItem term={t('mesh.legend_lines')}      desc={t('help.network.lines')} />
                 <HelpItem term={t('network.not_measured')}   desc={t('help.network.not_measured')} />
                 <HelpItem term={t('network.role_cloud_any')} desc={t('help.network.cloud')} />
+                <HelpItem term={t('mesh.unknown_border_router')} desc={t('help.mesh.border_router')} />
                 <HelpItem term={t('mesh.role_router')}       desc={t('help.mesh.repeater')} />
+                <HelpItem term={t('mesh.unknown_end_device_plural')} desc={t('help.mesh.unknown')} />
                 <HelpItem term={t('mesh.weaker_end')}        desc={t('help.mesh.weaker_end')} />
                 <HelpItem term={t('network.filters')}        desc={t('help.network.filters')} />
             </HelpBody>

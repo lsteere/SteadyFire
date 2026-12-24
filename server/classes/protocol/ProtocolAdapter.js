@@ -793,18 +793,21 @@ export class ProtocolAdapter {
      *                            quality, weakest } with the lowest-signal hop
      *                            marked weakest. [] for the border router, null
      *                            when a router on the way did not answer
-     *   links        { from, to, kind, rssi, quality, readings[] }
+     *   links        { from, to, kind, rssi, quality, on_path, readings[] }
      *                  kind      'router' (two relays) | 'child' (a device and
      *                            its parent)
      *                  rssi      dBm, the WEAKER end's average
      *                  quality   0–3, the weaker end's link quality
+     *                  on_path   it carries a device to the border router;
+     *                            every device has exactly one such way home
      *                  readings  one per end that reported: { heard_by,
      *                            average_rssi, last_rssi, link_margin,
      *                            frame_error_rate }
      *   network_id   the mesh's own unique id (Thread: extended PAN id, hex), or null
      *   border_routers  every border router heard on the LAN, ours included,
      *                whatever mesh it runs: { network_id, network, id, name,
-     *                address } — what a device on ANOTHER mesh reaches us through
+     *                address, server } — `server` the name of the server of
+     *                ours it runs on, or null. What a device on ANOTHER mesh reaches us through
      *
      * Throws when the mesh cannot be read at all; a router that does not answer
      * is reported on the map, not thrown.
@@ -1144,11 +1147,15 @@ export class ProtocolAdapter {
      * Given the protocol's own device rows (bridged devices excluded — the map
      * hangs those off their bridge itself), answer with:
      *   nodes    equipment this protocol puts between its devices and the
-     *            server: { id, role, name?, detail? }. Ids are this protocol's
-     *            own. Two are reserved and defined by the map, never here:
-     *            'server', and 'lan' — the house's router and Wi-Fi, which
-     *            every protocol on the LAN and the internet itself hang off.
-     *            Return { id: 'lan', detail } to add what you know of it.
+     *            server: { id, role, name?, detail?, count? }. Ids are this
+     *            protocol's own. `count` makes the node that many devices that
+     *            are not ours, drawn as one.
+     *            Two ids are reserved and defined by the map: 'server', and
+     *            'lan' — the house's router and Wi-Fi, which every protocol on
+     *            the LAN and the internet itself hang off. Return one only to
+     *            add what you know of it: { id: 'lan', detail }, or
+     *            { id: 'server', border_router: { network } } when this server
+     *            is itself the border router, which is then not a node.
      *   devices  { [device_cid]: { role?, sleepy? } } — what the map cannot
      *            know: a Thread repeater, a hub, a sleeping device
      *   links    { from, to, kind, radio?, rssi?, quality?, measured?,
@@ -1156,9 +1163,6 @@ export class ProtocolAdapter {
      *            signal band table ('WiFi' | 'LoRa' | 'Thread'); `measured`
      *            false is a connection with no signal reading; `placement`
      *            false is drawn but does not decide where a node sits.
-     *            `kind: 'attached'` is equipment physically part of what it
-     *            links to — a radio plugged into the server — drawn as a pipe
-     *            with the node pinned beside its parent.
      *
      * The default hangs every device straight off the server, unmeasured — true
      * of a protocol whose devices are the server itself (Local).

@@ -1161,11 +1161,14 @@ export class MatterAdapter extends ProtocolAdapter {
     /**
      * Matter's part of the network map (ProtocolAdapter.networkSegment).
      *
-     *   Thread    the last mesh walk, re-keyed onto our devices: every link
-     *             with its link quality, and our border router attached to
-     *             the server when it runs on it, else under the LAN. A radio that is not one of our devices stays on the
-     *             map, named when it is another border router announcing
-     *             itself. A Thread device the walk did not place hangs off the
+     *   Thread    the last mesh walk, re-keyed onto our devices: each device's
+     *             path home with its link quality (never every repeater to every
+     *             other, which draws a web). Our border router IS the server's
+     *             node when it runs on it, marked as one, else it is under the LAN. A repeater
+     *             that is not one of our devices stays on the map, since ours may
+     *             go through it, named when it is another border router announcing
+     *             itself. End devices that are not ours are one counted node
+     *             under each repeater. A Thread device the walk did not place hangs off the
      *             border router of the mesh it says it is ON (networkOf `own`):
      *             ours when that is ours or it cannot say (asleep through the
      *             walk, offline, no walk yet), else that mesh's own border
@@ -1184,38 +1187,60 @@ export class MatterAdapter extends ProtocolAdapter {
 
         const Mesh = this.app.DeviceService.getLastMesh(this.protocol);
         const Announced_ = Mesh?.border_routers ?? [];
-        const borderRouterName = BR => [BR.name, BR.network, BR.address].filter(Boolean).join(' · ');
+        // Named as the Thread card names it: the server it runs on, else its
+        // address. What it announces itself as is too long to sit on the map.
+        const borderRouterLabel = BR => {
+            const name = BR.server ?? BR.address ?? BR.name;
+            return { name, detail: [BR.name, BR.network, BR.address].filter(v => v && v !== name).join(' · ') };
+        };
+        const is_local = this._BorderRouter.is_local;
 
-        const id_of = new Map();   // extended address -> map id
+        const id_of   = new Map();   // extended address -> map id
+        const unknown = new Set();   // extended address of each end device that is not ours
         let border_router = null;
         for (const Radio of Mesh?.devices ?? []) {
             const device_cid = Radio.node_cid ? device_of.get(Radio.node_cid) : null;
-            const id = device_cid ?? `${this.protocol}.thread.${Radio.id}`;
+            const id = is_local && Radio.role === 'border_router' ? 'server'
+                : device_cid ?? `${this.protocol}.thread.${Radio.id}`;
             id_of.set(Radio.id, id);
             const Announced = Announced_.find(BR => BR.id === Radio.id);
-            if (device_cid) devices[device_cid] = { role: Radio.role, sleepy: Radio.sleepy };
+            if (id === 'server') nodes.push({ id, border_router: { network: Mesh.network } });
+            else if (device_cid) devices[device_cid] = { role: Radio.role, sleepy: Radio.sleepy };
             // Our border router is equipment; any other radio is a device on
             // the mesh that is not ours, filtered with Thread like ours are —
             // another hub's border router named as it announces itself.
-            else if (Radio.role === 'border_router') nodes.push({ id, role: Radio.role, online: Radio.answered, detail: Mesh.network });
-            else if (Announced) nodes.push({ id, role: 'border_router', name: borderRouterName(Announced), online: Radio.answered, infra: false, connection: 'thread' });
+            else if (Radio.role === 'border_router') nodes.push({ id, role: Radio.role, online: Radio.answered, detail: Mesh.network, ...(Announced && borderRouterLabel(Announced)) });
+            else if (Announced) nodes.push({ id, role: 'border_router', ...borderRouterLabel(Announced), online: Radio.answered, infra: false, connection: 'thread' });
+            else if (Radio.role === 'end_device') unknown.add(Radio.id);
             else nodes.push({ id, role: Radio.role, sleepy: Radio.sleepy, online: Radio.answered, infra: false, connection: 'thread' });
             if (Radio.role === 'border_router') border_router = id;
         }
+        const addMeshLink = (Link, to = id_of.get(Link.to)) => links.push({
+            ...Link,
+            from:     id_of.get(Link.from),
+            to,
+            radio:    'Thread',
+            measured: Link.rssi != null,
+            readings: (Link.readings ?? []).map(R => ({ ...R, heard_by: id_of.get(R.heard_by) ?? R.heard_by })),
+        });
+        const Unknown_Links = new Map();   // parent's extended address -> links to its unknown devices
         for (const Link of Mesh?.links ?? []) {
-            links.push({
-                ...Link,
-                from:     id_of.get(Link.from),
-                to:       id_of.get(Link.to),
-                radio:    'Thread',
-                measured: Link.rssi != null,
-                readings: (Link.readings ?? []).map(R => ({ ...R, heard_by: id_of.get(R.heard_by) ?? R.heard_by })),
-            });
+            if (!Link.on_path) continue;
+            if (!unknown.has(Link.to)) { addMeshLink(Link); continue; }
+            if (!Unknown_Links.has(Link.from)) Unknown_Links.set(Link.from, []);
+            Unknown_Links.get(Link.from).push(Link);
+        }
+        // One node per parent, on the line of its weakest device.
+        for (const [parent, Links_] of Unknown_Links) {
+            const id = `${id_of.get(parent)}.unknown`;
+            nodes.push({ id, role: 'end_device', count: Links_.length, infra: false, connection: 'thread' });
+            addMeshLink(Links_.reduce((W, L) => ((L.rssi ?? Infinity) < (W.rssi ?? Infinity) ? L : W)), id);
         }
 
         // No walk yet: the Thread devices still need somewhere to hang.
         const thread_parent = () => {
             if (border_router) return border_router;
+            if (is_local) return 'server';
             border_router = `${this.protocol}.thread`;
             nodes.push({ id: border_router, role: 'border_router' });
             return border_router;
@@ -1227,7 +1252,7 @@ export class MatterAdapter extends ProtocolAdapter {
             if (!nodes.some(N => N.id === id)) {
                 const Announced = Announced_.find(BR => BR.network_id === Network_.network_id);
                 nodes.push(Announced
-                    ? { id, role: 'border_router', name: borderRouterName(Announced), online: true }
+                    ? { id, role: 'border_router', ...borderRouterLabel(Announced), online: true }
                     : { id, role: 'border_router', missing_network: Network_.network ?? Network_.network_id, online: false });
                 links.push({ from: 'lan', to: id, kind: 'ip' });
             }
@@ -1252,12 +1277,9 @@ export class MatterAdapter extends ProtocolAdapter {
             }
         }
 
-        // Our border router runs on this machine (the radio plugged into it)
-        // or is another box reached over the LAN.
-        if (border_router) {
-            links.push(this._BorderRouter.is_local
-                ? { from: 'server', to: border_router, kind: 'attached' }
-                : { from: 'lan',    to: border_router, kind: 'ip' });
+        // Our border router is another box, reached over the LAN.
+        if (border_router && border_router !== 'server') {
+            links.push({ from: 'lan', to: border_router, kind: 'ip' });
         }
         if (bssids.size) nodes.push({ id: 'lan', detail: [...bssids].sort().join(', ') });
         return { nodes, devices, links };
@@ -1290,6 +1312,8 @@ export class MatterAdapter extends ProtocolAdapter {
      */
     async getMeshTopology() {
         const Mesh = await this._BorderRouter.getTopology();
+        const SERVERS = await this._BorderRouter.serverNames(Mesh.border_routers.map(BR => BR.address));
+        for (const BR of Mesh.border_routers) BR.server = SERVERS.get(BR.address) ?? null;
 
         // A radio is matched by its extended address, else by its mesh-local
         // address — some devices report their factory EUI-64 as the interface's

@@ -223,6 +223,8 @@ const _FILE_MAP = {
     Circle:              'circle',
     CircleCheck:         'circle-check-big',     // variant: only the "big" file present
     Cloud:               'cloud',
+    RadioTower:          'radio-tower',
+    Router:              'router',
     CloudOff:            'cloud-off',
     // Battery / wifi indicators (value-driven)
     BatteryFull:         'battery-full',
@@ -436,6 +438,10 @@ export const CircleCheckIcon      = (props) => <Glyph d={_d('CircleCheck')} {...
 // is a note's checkbox.
 export const CheckIcon            = (props) => <Glyph d={_d('Check')} {...props} />;
 export const UnsyncedIcon         = (props) => <Glyph d={_d('CloudOff')} {...props} />;
+// A border router on the network map: this server's own mark when it is one.
+export const BorderRouterIcon     = (props) => <Glyph d={_d('RadioTower')} {...props} />;
+// The router and its Wi-Fi on the network map.
+export const RouterIcon           = (props) => <Glyph d={_d('Router')} {...props} />;
 // A vendor's cloud on the network map.
 export const VendorCloudIcon      = (props) => <Glyph d={_d('Cloud')} {...props} />;
 export const TodoListIcon         = (props) => <Glyph d={_d('ListTodo')} {...props} />;

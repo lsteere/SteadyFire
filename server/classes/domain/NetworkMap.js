@@ -23,7 +23,8 @@
 
 import { cidName } from '../../../shared/Utils.js';
 
-// The map's centre. Reserved: an adapter links to it and never defines it.
+// The map's centre. Reserved: an adapter links to it, and adds to it only that
+// this server is a border router.
 export const SERVER_ID = 'server';
 
 // The house's own network — its router and Wi-Fi, one node because nothing
@@ -73,12 +74,14 @@ export async function deviceConnections(app) {
  * @param {object} app
  * @returns {Promise<{nodes: object[], links: object[]}>}
  *   nodes  { id, name, role, infra, protocol, connection, online, sleepy,
- *            open_cid, detail }
+ *            open_cid, detail, count }
  *            role: 'server' | 'access_point' | 'cloud' | 'border_router' |
  *                  'router' | 'end_device' | 'hub' | 'bridge' | 'device'
  *            infra: equipment the devices hang off rather than a device — a
  *                  filter never hides it directly, it goes when nothing it
  *                  carries is left
+ *            border_router: { network } on the server, when it is one itself
+ *            count: this many devices that are not ours, drawn as one node
  *   links  { from, to, kind, radio, rssi, quality, measured, readings, placement }
  *            measured: false for a connection nobody reports a signal for —
  *                  drawn plainly, never as a weak link

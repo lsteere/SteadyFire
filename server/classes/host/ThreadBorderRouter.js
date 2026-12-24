@@ -483,7 +483,7 @@ export class ThreadBorderRouter {
      *   devices:Array<{id:string, ml_eid_iid:string|null, role:string, sleepy:boolean,
      *                  answered:boolean, path:Array<object>|null}>,
      *   links:Array<{from:string, to:string, kind:string, rssi:number|null,
-     *                quality:number|null, readings:Array<object>}>}>}
+     *                quality:number|null, on_path:boolean, readings:Array<object>}>}>}
      */
     async getTopology() {
         const Self_ = await this._get('/node');
@@ -551,6 +551,7 @@ export class ThreadBorderRouter {
         for (const D of Devices.values()) {
             D.path = this._pathOf(D, Self_.extAddress, br_id, Devices, Links, Routes);
         }
+        this._markPaths(Devices, Links);
 
         const ML_EID_IID = await this._readMlEids();
         for (const D of Devices.values()) {
@@ -615,13 +616,13 @@ export class ThreadBorderRouter {
      * The server name of each address that is another of our servers with a
      * name set: Map address -> name. A border router announces only a generic
      * name ("OpenThread BorderRouter #D798", and a host name made from its
-     * radio's address), so the Thread card names one by the server it runs
-     * on, read from the web app manifest that server serves to anyone, on
+     * radio's address), so the Thread card and the network map name one by
+     * the server it runs on, read from the web app manifest that server serves to anyone, on
      * this server's own web port. Anything else (an Apple or Google border
      * router, a server with no name, one on another port or on HTTPS, no
-     * answer) is simply absent, and the card shows the address.
+     * answer) is simply absent, and its address is shown.
      *
-     * ★ For the Thread card only — never inside browseBorderRouters, which
+     * ★ For the Thread card and a mesh walk — never inside browseBorderRouters, which
      * HealthMonitor runs every 30 seconds. Answers kept _PEER_NAME_KEEP_MS,
      * misses too, so a card opened twice does not ask twice. Display only: the
      * name is what that server says of itself.
@@ -693,6 +694,36 @@ export class ThreadBorderRouter {
         const weakest = hops.reduce((W, H) => (H.rssi != null && (W == null || H.rssi < W.rssi) ? H : W), null);
         if (weakest) weakest.weakest = true;
         return hops;
+    }
+
+    /**
+     * Mark the links that carry a device to the border router (`on_path`), so
+     * that every device has exactly one way home. Repeaters all hear each
+     * other, and most of those links carry nothing.
+     *
+     * A device whose path could not be read still gets one: its strongest link
+     * to something that already has a way home.
+     */
+    _markPaths(Devices, Links) {
+        const on_path = new Set();
+        const home    = new Set();
+        for (const D of Devices.values()) {
+            if (!D.path) continue;
+            home.add(D.id);
+            for (const H of D.path) on_path.add([H.from, H.to].sort().join('|'));
+        }
+        for (const [key, L] of Links) L.on_path = on_path.has(key);
+
+        for (;;) {
+            let best = null;
+            for (const L of Links.values()) {
+                if (home.has(L.from) === home.has(L.to)) continue;
+                if (!best || (L.rssi ?? -Infinity) > (best.rssi ?? -Infinity)) best = L;
+            }
+            if (!best) return;
+            best.on_path = true;
+            home.add(best.from).add(best.to);
+        }
     }
 
     _hop(from, to, Link) {
