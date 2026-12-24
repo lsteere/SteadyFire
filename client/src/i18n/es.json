@@ -2093,7 +2093,6 @@
   "monitor.db_compact_tonight": "se compacta esta noche",
   "monitor.db_self_compacting": "Lo devuelve la propia base de datos",
   "monitor.db_compacted": "Última compactación",
-  "monitor.db_compacted_value": "{when} · {freed} liberados",
   "monitor.db_never_compacted": "Todavía no: solo cuando una cuarta parte es espacio libre",
   "monitor.db_compact_failed": "No compactada: {message}",
   "monitor.db_checked": "Última comprobación",

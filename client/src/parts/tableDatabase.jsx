@@ -71,7 +71,7 @@ export default function DatabaseTable({ database }) {
                             <td>{t('monitor.db_compacted')}</td>
                             <td colSpan={2}>
                                 {Check_?.compacted_at
-                                    ? t('monitor.db_compacted_value', { when: when(Check_.compacted_at), freed: formatBytes(Check_.reclaimed_bytes ?? 0) })
+                                    ? when(Check_.compacted_at)
                                     : <span className="dim">{t('monitor.db_never_compacted')}</span>}
                                 {Check_?.compact_error && (
                                     <div className="dim">{t('monitor.db_compact_failed', { message: Check_.compact_error })}</div>

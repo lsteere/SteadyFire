@@ -2092,7 +2092,6 @@
   "monitor.db_compact_tonight": "compacted tonight",
   "monitor.db_self_compacting": "Given back by the database itself",
   "monitor.db_compacted": "Last compacted",
-  "monitor.db_compacted_value": "{when} · {freed} freed",
   "monitor.db_never_compacted": "Not yet — only once a quarter of it is free space",
   "monitor.db_compact_failed": "Not compacted: {message}",
   "monitor.db_checked": "Last checked",
