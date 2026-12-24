@@ -191,8 +191,13 @@ export class Notification {
         // Repeat-suppression: dedup key → last-fired ms. See isRepeatSuppressed.
         this._recentNotices = new Map();
 
-        // Run problems already announced: key → last seen ms. See closeRunReport.
-        this._runProblemsSeen = new Map();
+        // Run problems already announced: id → { key, lasting, said_at, lines }.
+        // See closeRunReport.
+        this._announcedProblems = new Map();
+
+        // The last app notice being written; the next one waits for it. See
+        // postAppNotification.
+        this._posting = Promise.resolve();
 
         // Offline/online bundling: system routine key → { Members, timer }.
         // See fireOffline.
@@ -357,7 +362,9 @@ export class Notification {
 
         // ⚠ Scoped to THIS action, not the routine — see isRepeatSuppressed.
         // Suppressing the routine would skip the valve close on a repeat leak.
-        if (this.isRepeatSuppressed({
+        // The Notifications card is not asked: it counts a repeat instead of
+        // showing it again (postAppNotification).
+        if (channel !== 'app_notification' && this.isRepeatSuppressed({
             source_cid:       Notice_.source_cid,
             name:             Notice_.name,
             message_template: Notice_.message_template,
@@ -370,11 +377,12 @@ export class Notification {
     }
 
     /**
-     * Repeat-suppression gate for SYSTEM notices (event_type 'system'): the same
-     * notice with the same resolved message within the cooldown window fires
-     * once, then goes log-only. Stops error/flap storms (a failing component
-     * logging ERROR every few seconds) from sending an email per occurrence.
-     * Routine-fired notices are exempt — repeats there are intentional.
+     * Repeat-suppression gate for SYSTEM notices (event_type 'system') on the
+     * email and speaker channels: the same notice with the same resolved message
+     * within the cooldown window goes out once, then is log-only. Stops
+     * error/flap storms (a failing component logging ERROR every few seconds)
+     * from sending an email per occurrence. Routine-fired notices are exempt —
+     * repeats there are intentional.
      *
      * Window: config notification_defaults.repeat_suppress_seconds (default 300).
      *
@@ -387,7 +395,7 @@ export class Notification {
      *
      * So the gate lives in notify(), which is already per-action, and
      * `discriminator` keeps two channels of the same routine from suppressing
-     * each other (the app row would otherwise silence the email).
+     * each other (the email would otherwise silence the speaker).
      *
      * ★★ IT IS PUBLIC BECAUSE THE SPEAKER IS NOT A SENDER, and that is the whole
      * reason it escaped. An alert dispatched `audio` through _senders alongside
@@ -414,7 +422,7 @@ export class Notification {
     isRepeatSuppressed({ source_cid, name, message_template, context = {}, discriminator = '' }) {
         if (context.event_type !== EVENT_TYPE.SYSTEM) return false;
 
-        const window_ms = (this.App.config?.notification_defaults?.repeat_suppress_seconds ?? 300) * 1000;
+        const window_ms = this._repeatWindowMs();
         if (window_ms <= 0) return false;
 
         const now = Date.now();
@@ -433,6 +441,11 @@ export class Notification {
             }
         }
         return false;
+    }
+
+    /** config notification_defaults.repeat_suppress_seconds, in ms. 0 = no limits. */
+    _repeatWindowMs() {
+        return (this.App.config?.notification_defaults?.repeat_suppress_seconds ?? 300) * 1000;
     }
 
     /**
@@ -474,6 +487,8 @@ export class Notification {
      *
      * @param {string} key
      * @param {object} [context]
+     * @returns {Promise<object|undefined>} the run's report; undefined when no
+     *          routine has that key
      */
     async fireSystem(key, context = {}) {
         const routine_cid = this.SYSTEM_ROUTINES.get(key);
@@ -481,7 +496,7 @@ export class Notification {
             log(this.App, 'WARN', 'Notification', `System routine key not found: "${key}"`);
             return;
         }
-        await this.App.Routine.executeRoutine(routine_cid, {
+        return await this.App.Routine.executeRoutine(routine_cid, {
             routine_cid,
             depth:      0,
             run_by:     'system',
@@ -783,7 +798,7 @@ export class Notification {
      *
      * ★★ ONE RUN, ONE NOTICE. A failed step, a verification that failed or could
      * not confirm, a safety interlock refusing, a device offline or deleted, an
-     * If that could not check, a stop with error, a routine missing or disabled —
+     * If that could not check, a stop with error, a routine that is missing —
      * everything a run could not do arrives here as a report entry
      * (RunReport.addProblem) and leaves as a single notice. Two jammed doors in
      * "lock all" are one event, not two alerts in two formats.
@@ -805,12 +820,14 @@ export class Notification {
      * verification gave up on has arrived by the time the run closes, the entry
      * is dropped — for the toast too. Passive: nothing is read from the device.
      *
-     * ★ REPEATS. A cause that PERSISTS (offline, deleted, interlock refusing,
-     * unreadable) is quiet for as long as it keeps recurring and speaks again
-     * once it has been absent for the repeat window — so a watch retrying every
-     * thirty seconds against an open door says it once, while a routine that
-     * fails the same way every night says it every night. A one-off failure (a
-     * jam, a rejected command) keeps the plain window from its last notice.
+     * ★★ REPEATS ARE COUNTED ON THE CARD, NOT SENT AGAIN (user, 2026-12-23). A
+     * problem already announced runs no notice routine: the line it put on the
+     * Notifications card goes up by one and nothing is emailed or spoken.
+     *   · A cause that LASTS (offline, deleted, interlock refusing, unreadable)
+     *     is announced again at most once a day while it lasts. The step working
+     *     ends it (report.worked), so the next failure is announced at once.
+     *   · A one-off failure (a jam, a rejected command) is announced again once
+     *     the repeat window has passed since its last notice.
      *
      * @param {object}      report
      * @param {object}      [meta]
@@ -822,15 +839,33 @@ export class Notification {
         if (!report?.problems) return;
         report.problems = report.problems.filter(P_ => !this._confirmedSince(P_));
 
+        // Whoever started the run: a step that works under a person's own Run
+        // has ended its problem just as much. One that also failed in this run
+        // (a Repeat's other pass) has not.
+        for (const worked of report.worked) {
+            if (!report.problems.some(P_ => P_.key === worked)) this.runProblemEnded(worked);
+        }
+
         if (context?.run_by === 'system') return;
         if (report.watched && !undelivered) return;
 
-        const Due_ = report.problems.filter(P_ => P_.notify && !this._runProblemSuppressed(P_));
+        // Problems announced together share one `lines`, so a run that fails the
+        // same way in two places counts their one line once.
+        const Due_   = [];
+        const Again_ = new Set();
+        for (const P_ of report.problems) {
+            if (!P_.notify) continue;
+            const lines = this._linesIfAnnounced(P_);
+            if (lines) Again_.add(lines);
+            else       Due_.push(P_);
+        }
+        for (const lines of Again_) await this._countAgain(lines);
         if (Due_.length === 0) return;
 
         const response = inheritResponse(Due_.map(P_ => this._problemResponse(P_)));
         if (!this._route([SITUATIONS.RUN_FAILED], response)) return;
         const key = RUN_FAILED_ALERT_KEY[response] ?? RUN_FAILED_ALERT_KEY[RESPONSE.NOTIFY];
+        const lines = this._rememberAnnounced(Due_);
 
         const cids     = [...new Set(Due_.flatMap(P_ => P_.cids.map(baseCid)))];
         const subjects = [];
@@ -846,8 +881,16 @@ export class Notification {
             message:            Due_.map(P_ => P_.text).join('; '),
             subjects,
             routine_name:       source_cid ? await cidName(this.App, source_cid) : null,
-        }).catch(error => log(this.App, 'ERROR', 'Notification',
-            `Could not announce a run that failed: ${error.message}`));
+            card_lines:         lines,
+        }).then(Notice_ => {
+            // Skipped because the last such notice is still going out: nobody
+            // heard this one, so it is still due.
+            if (Notice_?.problems.some(P_ => P_.running_cid)) this._forgetAnnounced(lines);
+        }).catch(error => {
+            this._forgetAnnounced(lines);
+            log(this.App, 'ERROR', 'Notification',
+                `Could not announce a run that failed: ${error.message}`);
+        });
     }
 
     /**
@@ -889,34 +932,88 @@ export class Notification {
         return inheritResponse(responses);
     }
 
-    /** The repeat rule for run problems — see closeRunReport. Records the sighting. */
-    _runProblemSuppressed(Problem_) {
-        const window_ms = (this.App.config?.notification_defaults?.repeat_suppress_seconds ?? 300) * 1000;
-        if (window_ms <= 0) return false;
+    // How long a lasting problem waits before it is emailed or spoken again,
+    // when notification_defaults.run_failed_remind_hours does not say. An hour
+    // short of a day, so a nightly run a little earlier than last night's still
+    // counts as the next day.
+    static RUN_FAILED_REMIND_HOURS_DEFAULT = 23;
 
-        const now = Date.now();
-        let suppressed;
-        if (Problem_.cause) {
-            const key  = `standing|${Problem_.key}|${Problem_.cause}`;
-            const last = this._runProblemsSeen.get(key);
-            this._runProblemsSeen.set(key, now);    // every sighting extends the quiet
-            suppressed = last !== undefined && now - last < window_ms;
-        } else {
-            const key  = `once|${Problem_.key}|${Problem_.text}`;
-            const last = this._runProblemsSeen.get(key);
-            suppressed = last !== undefined && now - last < window_ms;
-            if (!suppressed) this._runProblemsSeen.set(key, now);
+    /** How long one kind of run problem stays unannounced after its notice, in ms. */
+    _problemQuietMs(lasting) {
+        const window_ms = this._repeatWindowMs();
+        if (!lasting || window_ms <= 0) return window_ms;
+        const hours = Number(this.App.config?.notification_defaults?.run_failed_remind_hours
+            ?? Notification.RUN_FAILED_REMIND_HOURS_DEFAULT);
+        return hours * 3_600_000;
+    }
+
+    /** What makes two run problems the same one: where, and why (or its words). */
+    _problemId(Problem_) {
+        return `${Problem_.key}|${Problem_.cause ?? Problem_.text}`;
+    }
+
+    /**
+     * The card lines a problem already put up, or null when it is due a notice —
+     * see closeRunReport for the rule.
+     */
+    _linesIfAnnounced(Problem_) {
+        const Announced_ = this._announcedProblems.get(this._problemId(Problem_));
+        if (!Announced_) return null;
+        return Date.now() - Announced_.said_at < this._problemQuietMs(Announced_.lasting)
+            ? Announced_.lines : null;
+    }
+
+    /**
+     * Record that these problems are being announced together, now.
+     *
+     * @returns {string[]} empty; _sendAppNotification adds the log_id of each
+     *          line the notice puts on the card
+     */
+    _rememberAnnounced(Problems_) {
+        const said_at = Date.now();
+        const lines   = [];
+        for (const P_ of Problems_) {
+            this._announcedProblems.set(this._problemId(P_),
+                { key: P_.key, lasting: !!P_.cause, said_at, lines });
         }
-
-        if (this._runProblemsSeen.size > 500) {
-            for (const [k, t] of this._runProblemsSeen) {
-                if (now - t >= window_ms) this._runProblemsSeen.delete(k);
+        if (this._announcedProblems.size > 500) {
+            for (const [id, A_] of this._announcedProblems) {
+                if (said_at - A_.said_at >= this._problemQuietMs(A_.lasting)) this._announcedProblems.delete(id);
             }
         }
-        if (suppressed) {
-            log(this.App, 'INFO', 'Notification', `Suppressed repeat of run problem: ${Problem_.text}`);
+        return lines;
+    }
+
+    /** These were not announced after all, so they are due the next time. */
+    _forgetAnnounced(lines) {
+        for (const [id, A_] of this._announcedProblems) {
+            if (A_.lines === lines) this._announcedProblems.delete(id);
         }
-        return suppressed;
+    }
+
+    /**
+     * What was failing works again: its lasting problems are over, so the next
+     * one is announced at once.
+     *
+     * @param {string} key  the problems' own key — a step, a routine, a service
+     */
+    runProblemEnded(key) {
+        for (const [id, A_] of this._announcedProblems) {
+            if (A_.lasting && A_.key === key) this._announcedProblems.delete(id);
+        }
+    }
+
+    /**
+     * Count one more on the lines a notice put on the card. An acknowledged one
+     * comes back as a new line — postAppNotification decides, as for any notice.
+     */
+    async _countAgain(lines) {
+        for (const [i, log_id] of lines.entries()) {
+            const Line_ = await this.App.Database.get(
+                `SELECT title, message, level, event_type, source_cid, target_cid
+                 FROM notification_log WHERE log_id = ?`, [log_id]);
+            if (Line_) lines[i] = await this.postAppNotification(Line_) ?? log_id;
+        }
     }
 
     // How long a looping sound plays as a sample when config.sound_sample_seconds
@@ -1710,7 +1807,7 @@ export class Notification {
      */
     async _sendAppNotification(action, Notice_, context) {
         const message = await this.renderText(Notice_.message_template || Notice_.name || '', context);
-        await this.postAppNotification({
+        const log_id  = await this.postAppNotification({
             title:      await this.renderText(Notice_.name || '', context),
             message,
             level:      Notice_.level,
@@ -1718,6 +1815,8 @@ export class Notification {
             source_cid: Notice_.source_cid ?? null,
             target_cid: this._targetCidFromContext(context),
         });
+        // A failed run counts its repeats on this line — see closeRunReport.
+        if (log_id) context.card_lines?.push(log_id);
     }
 
     /**
@@ -1748,18 +1847,67 @@ export class Notification {
     /**
      * Persist an in-app notification and broadcast it to connected clients.
      *
+     * ★★ ONE LINE PER THING TO KNOW. A notice in the same words about the same
+     * thing as one still waiting is COUNTED on it: seen_count goes up, sent_at
+     * becomes now and first_at keeps the start. Acknowledging ends the line and
+     * its count, so the next one starts a new line — for a SYSTEM notice only
+     * after the repeat window, or a problem recurring every few seconds could
+     * not be acknowledged at all. Somebody's own routine is never held back.
+     *
+     * ⚠ ONE AT A TIME: two identical notices arriving together would both find
+     * no line waiting and put up two.
+     *
      * ⚠ NO user_id PARAMETER, ON PURPOSE — see _sendAppNotification. The inbox
      * is one shared board; the row belongs to the server, so `notification_log
      * .user_id` stays NULL here. It is the EMAIL path that fills that column,
      * because email is the channel that genuinely addresses one person.
      */
-    async postAppNotification({ title, message, level = LEVEL.SERIOUS, event_type = DEFAULT_EVENT_TYPE, source_cid = null, target_cid = null }) {
+    async postAppNotification(Notice_) {
+        const Post_ = this._posting.then(() => this._postLine(Notice_));
+        this._posting = Post_.catch(() => {});
+        try {
+            return await Post_;
+        } catch (error) {
+            log(this.App, 'ERROR', 'Notification', 'Failed to post an app notification', error);
+            return null;
+        }
+    }
+
+    /**
+     * postAppNotification's body, run one at a time.
+     *
+     * @returns {Promise<string|null>} log_id of the line that now says it
+     */
+    async _postLine({ title, message, level = LEVEL.SERIOUS, event_type = DEFAULT_EVENT_TYPE, source_cid = null, target_cid = null }) {
+        title = title || 'Notification';
+
+        // The line waiting with these words, else the last one acknowledged.
+        const Same_ = await this.App.Database.get(
+            `SELECT log_id, acked_at FROM notification_log
+             WHERE channel_type = 'app_notification' AND event_type = ? AND title = ?
+               AND COALESCE(message, '') = ? AND COALESCE(source_cid, '') = ? AND COALESCE(target_cid, '') = ?
+             ORDER BY CASE WHEN acked_at IS NULL THEN 0 ELSE 1 END, sent_at DESC
+             LIMIT 1`,
+            [event_type, title, message ?? '', source_cid ?? '', target_cid ?? '']);
+
+        if (Same_ && !Same_.acked_at) {
+            await this.App.Database.run(
+                `UPDATE notification_log
+                    SET seen_count = seen_count + 1, first_at = COALESCE(first_at, sent_at), sent_at = ?
+                  WHERE log_id = ?`,
+                [new Date().toISOString(), Same_.log_id]);
+            this.App.broadcastEvent(EVENTS.NOTIFICATION_POSTED, { log_id: Same_.log_id });
+            return Same_.log_id;
+        }
+        if (Same_ && event_type === EVENT_TYPE.SYSTEM
+            && Date.now() - Date.parse(Same_.acked_at) < this._repeatWindowMs()) return Same_.log_id;
+
         const log_id = await this._log({
             user_id: null,
             source_cid,
             channel_type: 'app_notification',
             event_type,
-            title:        title || 'Notification',
+            title,
             message,
             level,
             status:       'delivered',
@@ -1788,7 +1936,8 @@ export class Notification {
     async getInbox(user) {
         const isAdmin = this._userHasRole(user?.user_id, 'admin');
         const Rows_ = await this.App.Database.all(
-            `SELECT log_id, source_cid, event_type, title, message, level, sent_at, target_cid
+            `SELECT log_id, source_cid, event_type, title, message, level, sent_at, target_cid,
+                    seen_count, first_at
              FROM notification_log
              WHERE channel_type = 'app_notification' AND acked_at IS NULL
                ${isAdmin ? '' : "AND event_type <> 'system'"}

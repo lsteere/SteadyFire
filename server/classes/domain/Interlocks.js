@@ -291,7 +291,11 @@ export class Interlocks {
         const verdict = evaluateInterlocks(rules, R_ => R_.target_cid == null ? []
             : DS.readConditionValues(R_.target_cid, R_.target_type)
                 .map(X_ => ({ cid: X_.cid, value: X_.value ?? null })));
-        if (!verdict.blocked) return null;
+        if (!verdict.blocked) {
+            // Allowed again, so the next refusal is news (see reportInterlock).
+            this.app.Notification?.runProblemEnded(cluster_cid);
+            return null;
+        }
 
         // A kit's rule names the state it was asked to reach — "Closed on" a
         // door reads as nonsense, "to Closed" does not.

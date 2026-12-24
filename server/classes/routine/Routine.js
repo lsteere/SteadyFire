@@ -217,8 +217,10 @@ export class Routine {
             if (!routine.enabled) {
                 log(this.app, 'INFO', 'Routine',
                     `Routine "${routine.name}" is disabled - skipping`);
+                // Not a failure: a person switched it off. Whoever pressed Run is
+                // still told; a watch or a schedule reaching it sends no notice.
                 this._report(context, { text: `"${routine.name}" is disabled, so it did not run`,
-                                        key: routine_cid, cause: 'disabled' });
+                                        key: routine_cid, notify: false });
                 return report;
             }
 
@@ -282,6 +284,7 @@ export class Routine {
                     text: `"${routine.name}" did not run: ${BLOCK_PROBLEM_WORDS[block_problem]}` });
                 return report;
             }
+            report.worked.add(routine_cid);
 
             // The value is recorded beside the name because without it the
             // history of a parameterized routine reads "Cool To ?" for every
@@ -425,6 +428,7 @@ export class Routine {
                     const { answer, tokens } = decided;
                     // Both branches quote the If — see _decideIf.
                     if (tokens) Object.assign(context, tokens);
+                    if (answer === true || answer === false) this._stepWorked(context, action);
                     if (answer === true) continue;
                     if (answer === false) {
                         // A HELD Else holds its branch: false then runs nothing.
@@ -539,6 +543,7 @@ export class Routine {
                         actionsSkipped++;
                     } else {
                         actionsRun++;
+                        this._stepWorked(context, action);
                     }
                 } catch (error) {
                     // ★ ONE LINE PER STEP, even when it also stops the routine —
@@ -685,6 +690,7 @@ export class Routine {
                 Tally_.skipped++;
             } else {
                 Tally_.run++;
+                this._stepWorked(context, D_.action);
             }
         }
         Detached_.length = 0;
@@ -1219,8 +1225,18 @@ export class Routine {
         this._report(context, {
             ...fields,
             text: `"${context.routine_name}" step ${action.step}: ${text}`,
-            key:  `${context.routine_cid}|${action.step}`,
+            key:  this._stepKey(context, action),
         });
+    }
+
+    /** A step did what it was asked, which ends any problem it was having. */
+    _stepWorked(context, action) {
+        context.report.worked.add(this._stepKey(context, action));
+    }
+
+    /** Which step of which routine — what a problem and its end are matched on. */
+    _stepKey(context, action) {
+        return `${context.routine_cid}|${action.step}`;
     }
 
     /** A problem against a whole routine that has not loaded, named by its cid. */

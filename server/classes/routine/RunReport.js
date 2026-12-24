@@ -42,11 +42,15 @@ import { COMMAND_STATUS, isStepFailure, REQUEST_TIMEOUT_MS } from '../../../shar
  * chain's stop flag: every routine in it, and a mode switch it is making, reads
  * it here.
  *
+ * ★ `worked` HOLDS THE KEYS OF WHAT DID SUCCEED — the same keys problems carry.
+ * It is what ends a lasting problem: the step that kept failing has now worked,
+ * so failing again is news (Notification.closeRunReport).
+ *
  * @param {{watched?: boolean}} [options]
- * @returns {{problems: object[], watched: boolean, stopped: boolean}}
+ * @returns {{problems: object[], worked: Set<string>, watched: boolean, stopped: boolean}}
  */
 export function newRunReport({ watched = false } = {}) {
-    return { problems: [], watched, stopped: false };
+    return { problems: [], worked: new Set(), watched, stopped: false };
 }
 
 /**
@@ -63,7 +67,8 @@ export function newRunReport({ watched = false } = {}) {
  * @param {string[]} [entry.cids]      devices whose importance sets how loud
  * @param {boolean}  [entry.interlock] a safety interlock refused — never below Notify
  * @param {string}   [entry.cause]     set for a cause that PERSISTS (offline,
- *                                     deleted, refused): quiet while it recurs
+ *                                     deleted, refused): emailed and spoken at
+ *                                     most once a day while it lasts
  * @param {object[]} [entry.confirm]   {cid, expected} — an unconfirmed state; the
  *                                     entry is dropped if it has arrived by close
  */

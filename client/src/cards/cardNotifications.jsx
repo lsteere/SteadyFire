@@ -9,6 +9,9 @@
 // carries a SYSTEM tag — the server has already filtered those to admins, so
 // reaching this list is the whole permission check.
 //
+// A notice that repeats while it waits is ONE line: a pill says how many times
+// it has arrived, and the time shown is the latest, with the first beside it.
+//
 // A tap opens what the notice is about: the device, group or routine it names
 // (`target_cid`), or the part of the server it is about (`subsystem`, through
 // utils/subsystemRoutes.js).
@@ -63,15 +66,33 @@ export default function NotificationsCard({ notifications, onAck, onAckAll, onOp
                             onClick={open ?? undefined}
                             onKeyDown={canOpen ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } } : undefined}
                         >
-                            <span className="font-md">
-                                {n.event_type === EVENT_TYPE.SYSTEM && (
-                                    <span className="font-xs text-attention mr-sm">{t('home.system_tag')}</span>
+                            <span className="row">
+                                <span className="font-md">
+                                    {n.event_type === EVENT_TYPE.SYSTEM && (
+                                        <span className="font-xs text-attention mr-sm">{t('home.system_tag')}</span>
+                                    )}
+                                    {n.title}
+                                    {canOpen && <span className="font-xs dim ml-sm" aria-hidden="true">›</span>}
+                                </span>
+                                {n.seen_count > 1 && (
+                                    <span className="count-badge" role="img"
+                                        title={t('home.notification_times', { count: n.seen_count })}
+                                        aria-label={t('home.notification_times', { count: n.seen_count })}
+                                    >
+                                        ×{n.seen_count}
+                                    </span>
                                 )}
-                                {n.title}
-                                {canOpen && <span className="font-xs dim ml-sm" aria-hidden="true">›</span>}
                             </span>
                             {n.message && <span className="font-sm dim">{n.message}</span>}
-                            {n.sent_at && <span className="font-xs dim">{formatDateTime(n.sent_at, settings)}</span>}
+                            {n.sent_at && (
+                                <span className="font-xs dim">
+                                    {n.first_at
+                                        ? t('home.notification_last_first', {
+                                            last:  formatDateTime(n.sent_at, settings),
+                                            first: formatDateTime(n.first_at, settings) })
+                                        : formatDateTime(n.sent_at, settings)}
+                                </span>
+                            )}
                         </div>
                         <button
                             className="btn btn-secondary font-sm py-xs px-md"
