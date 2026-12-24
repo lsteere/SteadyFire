@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams } from './_shared.js';
+import { CommandError, requireParams, nodeOfflineSince } from './_shared.js';
 import { COMMANDS, ERRORS, retentionDays } from '../../../../shared/Shared.js';
-import { parseId } from '../../../../shared/cid.js';
+import { parseId, nodeCidOf } from '../../../../shared/cid.js';
 import { shownValue } from '../../../../shared/ShownValue.js';
 import { log } from '../../../../shared/Utils.js';
 
@@ -26,6 +26,50 @@ export function timerHandlers(app) {
         const { protocol, cluster_id, attribute_id, cluster_cid } = parseId(target_cid);
         const attrDef = app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id];
         return { attrDef, unit: attrDef ? app.ValueResolver.unitOf(attrDef, cluster_cid) : null };
+    };
+
+    // ★ A READING IS STORED ONLY WHEN IT CHANGES, so a stretch with no rows is
+    // a value that HELD, not a sensor that stopped. The two answers below are
+    // what Sensor History needs to say so at each end of a range: what the value
+    // already was when the range began, and how long the newest one is known to
+    // have held. Without them a sensor steady at 0 for a day drew "No data yet".
+
+    // The value in force at a moment: { value, at } of the newest reading by
+    // then, or null. Raw keeps the one in force at its cutoff (Maintenance's
+    // `last_per`); before that, an hour's average is all there is.
+    const readingAt = async (target_cid, when) => {
+        const Raw = await app.Database.get(
+            `SELECT value, recorded_at FROM telemetry
+              WHERE target_cid = ? AND recorded_at <= ?
+              ORDER BY recorded_at DESC LIMIT 1`,
+            [target_cid, when]);
+        if (Raw) return { value: Number(Raw.value), at: Raw.recorded_at };
+        const Rolled = await app.Database.get(
+            `SELECT avg_value, bucket FROM telemetry_rollup
+              WHERE target_cid = ? AND granularity = 'hour' AND bucket <= ?
+              ORDER BY bucket DESC LIMIT 1`,
+            [target_cid, when]);
+        return Rolled ? { value: Number(Rolled.avg_value), at: Rolled.bucket } : null;
+    };
+
+    // When the newest reading (recorded at `last_at`) stopped being known to
+    // hold — null while it still does, which is while the server has a live value
+    // for it. An offline device's holds to when it went offline, the time its
+    // card shows; a calculated one's to when the first of its inputs did. Any
+    // other (a sensor answering "no reading", a signal sampled on a timer) is
+    // known no further than the reading itself.
+    const heldUntil = async (target_cid, last_at) => {
+        if (app.Range.valueNow(target_cid) != null) return null;
+        const inputs = app.Calc.inputsOf(target_cid);
+        const nodes  = new Set((inputs.length ? inputs : [target_cid]).map(nodeCidOf).filter(Boolean));
+        const offline = [];
+        for (const node_cid of nodes) {
+            if (app.DeviceService.getNode(node_cid)?.status === 1) continue;
+            const since = await nodeOfflineSince(app, node_cid);
+            if (since) offline.push(since);
+        }
+        const first = offline.sort()[0];
+        return first > last_at ? first : last_at;
     };
 
     return {
@@ -216,6 +260,16 @@ export function timerHandlers(app) {
                 row.sample_count = Number(row.sample_count);
             }
 
+            // The value at each end of the range, which the buckets alone cannot
+            // say — the last with `since`, when it took hold. Neither is given
+            // when the last one stopped holding before the range began: nothing
+            // is known inside it.
+            const Last_      = await readingAt(target_cid, to);
+            const held_until = Last_ ? await heldUntil(target_cid, Last_.at) : null;
+            const end_at     = held_until && held_until < to ? held_until : to;
+            const in_range   = !!Last_ && end_at > from;
+            const Start_     = in_range ? await readingAt(target_cid, from) : null;
+
             const { attrDef, unit } = unitOf(target_cid);
             return {
                 target_cid,
@@ -225,6 +279,8 @@ export function timerHandlers(app) {
                 unit,
                 name: attrDef?.name ?? null,
                 series,
+                start: Start_   ? { at: from,   value: Start_.value } : null,
+                end:   in_range ? { at: end_at, value: Last_.value, since: Last_.at } : null,
             };
         },
 
@@ -238,8 +294,11 @@ export function timerHandlers(app) {
         // a calculated attribute moving in its fifth decimal, lists once.
         // `type` comes from the client because it decides only how the value
         // is rounded, and the client prints it with that same type.
-        // The oldest change in the range is always listed: it is the value at
-        // the start, and a steady sensor would otherwise list nothing.
+        // The last one listed is the value in force when the range began, dated
+        // when it really changed — usually before the range. A sensor steady all
+        // through it lists that one row, and how long it has held.
+        // `held_until` is when the newest one stopped being known to hold, null
+        // while it still does; one that stopped before the range lists nothing.
         //
         // ★ Filtered here, not in the client, so a page holds `limit` CHANGES
         // rather than `limit` reports that might collapse to none. Raw rows
@@ -259,25 +318,32 @@ export function timerHandlers(app) {
                                     _READINGS_PAGE_MAX);
             const shown  = v => shownValue(v, params.type ?? null, params.temperature);
 
+            let cursor  = params.before || params.to || new Date().toISOString();
+
+            // Asked once, with the first page: later pages are older changes.
+            const Last_      = params.before ? null : await readingAt(target_cid, cursor);
+            const held_until = Last_ ? await heldUntil(target_cid, Last_.at) : null;
+            const ended      = held_until != null && held_until < from;
+
             // `pending` is the newest row not yet decided: it is a change only
             // if the row older than it shows differently.
             const readings = [];
-            let cursor  = params.before || params.to || new Date().toISOString();
             let pending = null;
             let more    = false;
-            scan: for (;;) {
+            scan: while (!ended) {
                 const batch = await app.Database.all(
                     `SELECT recorded_at, value
                      FROM telemetry
-                     WHERE target_cid = ? AND recorded_at >= ? AND recorded_at < ?
+                     WHERE target_cid = ? AND recorded_at < ?
                      ORDER BY recorded_at DESC
                      LIMIT ?`,
-                    [target_cid, from, cursor, _READINGS_SCAN_BATCH]
+                    [target_cid, cursor, _READINGS_SCAN_BATCH]
                 );
                 for (const row of batch) {
                     const value = Number(row.value);
                     if (pending && shown(pending.value) !== shown(value)) {
                         readings.push(pending);
+                        if (pending.recorded_at <= from) { pending = null; break scan; }   // in force at the start
                         if (readings.length === limit) { more = true; pending = null; break scan; }
                     }
                     pending = { recorded_at: row.recorded_at, value };
@@ -285,7 +351,7 @@ export function timerHandlers(app) {
                 if (batch.length < _READINGS_SCAN_BATCH) break;
                 cursor = batch[batch.length - 1].recorded_at;
             }
-            if (pending) readings.push(pending);   // the value at the start of the range
+            if (pending) readings.push(pending);   // the oldest kept
 
             return {
                 target_cid,
@@ -293,6 +359,7 @@ export function timerHandlers(app) {
                 kept_days: retentionDays(app.config?.retention_days).telemetry,
                 readings,
                 more,
+                held_until,
             };
         },
 

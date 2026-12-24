@@ -42,11 +42,18 @@ import { sweepCidReferences } from './CidReferences.js';
 // Every table the sweep ages out, and the column that dates its rows. `keep`
 // names rows that are never purged whatever their age: a pending timer is a
 // promise to act, not history.
+//
+// ★ `last_per` keeps, for each value of that column, the newest row past the
+// cutoff. A reading is stored only when it CHANGES, so that row is what the
+// attribute has read ever since: without it, a value steady for longer than raw
+// retention would be known nowhere and Sensor History would have nothing to
+// draw. It goes when the hourly history does (telemetry_rollup's days), so a
+// removed device's last rows still age out.
 const _LOG_TABLES = [
     { table: 'system_log',       ts_column: 'timestamp'   },
     { table: 'event_log',        ts_column: 'timestamp'   },
     { table: 'notification_log', ts_column: 'sent_at'     },
-    { table: 'telemetry',        ts_column: 'recorded_at' },
+    { table: 'telemetry',        ts_column: 'recorded_at', last_per: 'target_cid' },
     { table: 'telemetry_rollup', ts_column: 'bucket'      },
     { table: 'timer',            ts_column: 'created_at', keep: "status = 'active'" },
 ];
@@ -151,7 +158,7 @@ export class Maintenance {
         const days    = retentionDays(this.App.config?.retention_days);
         const summary = [];
         for (const Log_ of _LOG_TABLES) {
-            const purged = await this._pruneTable(Log_, days[Log_.table]);
+            const purged = await this._pruneTable(Log_, days);
             if (purged) summary.push(`${Log_.table} -${purged}`);
         }
 
@@ -345,13 +352,23 @@ export class Maintenance {
         }
     }
 
-    // Delete one table's rows older than `days`. Returns rows purged.
-    async _pruneTable({ table, ts_column, keep }, days) {
-        const cutoff = new Date(Date.now() - days * 86_400_000).toISOString();
-        const spared = keep ? ` AND NOT (${keep})` : '';
+    // Delete one table's rows older than its days in `days`. Returns rows purged.
+    async _pruneTable({ table, ts_column, keep, last_per }, days) {
+        const cutoffOf = (name) => new Date(Date.now() - days[name] * 86_400_000).toISOString();
+        const cutoff   = cutoffOf(table);
+        const params   = [cutoff];
+        let where = `${ts_column} < ?`;
+        if (keep) where += ` AND NOT (${keep})`;
+        if (last_per) {
+            where += ` AND (${ts_column} < ? OR EXISTS (
+                SELECT 1 FROM ${table} newer
+                 WHERE newer.${last_per} = ${table}.${last_per}
+                   AND newer.${ts_column} > ${table}.${ts_column}
+                   AND newer.${ts_column} < ?))`;
+            params.push(cutoffOf('telemetry_rollup'), cutoff);
+        }
         try {
-            const res = await this.App.Database.run(
-                `DELETE FROM ${table} WHERE ${ts_column} < ?${spared}`, [cutoff]);
+            const res = await this.App.Database.run(`DELETE FROM ${table} WHERE ${where}`, params);
             return res?.changes ?? 0;
         } catch (error) {
             log(this.App, 'ERROR', 'Maintenance', `Prune failed for ${table}`, error);

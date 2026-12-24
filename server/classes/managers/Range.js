@@ -254,7 +254,11 @@ export class Range {
         };
     }
 
-    _valueNow(value_cid) {
+    /**
+     * A reading's live value in system units, sent or calculated — null when it
+     * has none now (its device offline, or answering "no reading").
+     */
+    valueNow(value_cid) {
         return parseId(value_cid).type_id === ENTITY.CALC
             ? this.App.Calc?.valueOf(value_cid) ?? null
             : this.App.DeviceService?.readNumber(value_cid) ?? null;
@@ -321,7 +325,7 @@ export class Range {
         const Range_ = this._inForce(value_cid);
         const State_ = this.STATE.get(value_cid);
         if (!Range_) return;
-        const value  = toRangeUnit(this._valueNow(value_cid), this.readingOf(value_cid), Range_.unit);
+        const value  = toRangeUnit(this.valueNow(value_cid), this.readingOf(value_cid), Range_.unit);
 
         if (value == null) { this._offline(value_cid); return; }
 
@@ -354,7 +358,7 @@ export class Range {
         const Range_ = this._inForce(value_cid);
         if (!Range_) return;
         const reading = this.readingOf(value_cid);
-        const value   = toRangeUnit(this._valueNow(value_cid), reading, Range_.unit);
+        const value   = toRangeUnit(this.valueNow(value_cid), reading, Range_.unit);
         if (value == null) { this._offline(value_cid); return; }
 
         this._establishing.add(value_cid);
@@ -427,7 +431,7 @@ export class Range {
         if (logged) {
             // The value in the SYSTEM's unit, like every other logged reading,
             // so the timeline formats it the way it formats the reading itself.
-            const quote = { value: this._valueNow(value_cid) };
+            const quote = { value: this.valueNow(value_cid) };
             event_id = buildCid(ENTITY.EVENT);
             this.App.EventLog?.record({
                 event_id,

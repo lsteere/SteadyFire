@@ -13,12 +13,16 @@
 // report only when they change, so a quiet night is hours with no bucket at
 // all; spaced by index, those hours vanished and the day was stretched over
 // them. The line still runs across a quiet stretch — no report means the value
-// held — so it is never broken there.
+// held — so it is never broken there. The same goes for each END: the server
+// sends the value already in force when the range began and how far the newest
+// one is known to hold (`start`, `end`), so a sensor steady all day draws a
+// flat line to now, and an offline one's stops when it went offline.
 //
 // TelemetryReadings is the same reading as a table: each time the value
 // changed AS SHOWN in the range, newest first, with how long it held, a page at
 // a time (TELEMETRY_GET_READINGS; the rounding rule is shared/ShownValue.js, so
-// the server's "changed" and the printed value agree). Raw readings are kept
+// the server's "changed" and the printed value agree). The last one listed is
+// the value already in force when the range began. Raw readings are kept
 // only retention_days.telemetry days, so a longer range lists those and says
 // why it stops.
 //
@@ -142,8 +146,22 @@ function TelemetryChart({ target_cid, unit, type, rangeKey, send, range = null, 
         return () => { cancelled = true; };
     }, [target_cid, rangeKey, send]);
 
-    const series = data?.series ?? [];
-    const n      = series.length;
+    // What is drawn: the buckets, with the value held at each end of the range.
+    // A bucket is labelled by its START, so one that already covers `from`
+    // leaves the start point nothing to add. The last value is drawn from when
+    // it took hold: straight from its hour's average, the line would drift
+    // toward it all through the quiet stretch.
+    const buckets = (data?.series ?? []).map(p => ({ ...p, time: Date.parse(p.bucket) }));
+    const heldAt  = (at, value) => ({ time: Date.parse(at), min_value: value, max_value: value, avg_value: value });
+    const { start, end } = data ?? {};
+    const series  = [];
+    if (start && !(buckets[0]?.time <= Date.parse(start.at))) series.push(heldAt(start.at, start.value));
+    series.push(...buckets);
+    for (const at of end ? [end.since, end.at] : []) {
+        const after = series.at(-1)?.time ?? Date.parse(data.from);
+        if (Date.parse(at) > after) series.push(heldAt(at, end.value));
+    }
+    const n = series.length;
 
     // Y domain across the min/max envelope; guard a flat series.
     let yMin = Infinity, yMax = -Infinity;
@@ -168,10 +186,9 @@ function TelemetryChart({ target_cid, unit, type, rangeKey, send, range = null, 
         if (below && yMin - below.v <= span) yMin = below.v;
     }
 
-    // X domain: the range asked for, in time. A bucket is labelled by its
-    // START, so the first can begin a little before `from` — widen to it
-    // rather than draw it off the left edge.
-    const times = series.map(p => Date.parse(p.bucket));
+    // X domain: the range asked for, in time. The first bucket can begin a
+    // little before `from` — widen to it rather than draw it off the left edge.
+    const times = series.map(p => p.time);
     let tMin = Math.min(Date.parse(data?.from), times[0]);
     let tMax = Math.max(Date.parse(data?.to),   times[n - 1]);
     if (!Number.isFinite(tMin) || !Number.isFinite(tMax)) { tMin = times[0]; tMax = times[n - 1]; }
@@ -305,7 +322,8 @@ function readingTime(d, settings) {
  *
  * How long a value held runs to the change listed above it; the newest one is
  * still holding, so it reads "so far" (counted when the table was drawn — no
- * ticking clock).
+ * ticking clock). Unless the server says when it stopped being known to hold
+ * (`held_until`: the device went offline), which is then where it ends.
  *
  * The band is the one the VALUE lies in, by the Range's edges — not a replay
  * of settle and waits, which decide when the live band moved, not where a
@@ -316,7 +334,7 @@ function TelemetryReadings({ target_cid, unit, type, rangeKey, send, range = nul
     const { settings } = useUser();
     // A change is judged in the unit the user reads it in.
     const temperature = settings?.temperature;
-    // { from, readings, more, unit, kept_days }
+    // { from, readings, more, unit, kept_days, held_until }
     const [page,    setPage]    = useState(null);
     const [loading, setLoading] = useState(false);
 
@@ -376,8 +394,10 @@ function TelemetryReadings({ target_cid, unit, type, rangeKey, send, range = nul
     let lastDay = null;
     readings.forEach((r, i) => {
         const d   = new Date(r.recorded_at);
-        const until = i === 0 ? drawnAt : Date.parse(readings[i - 1].recorded_at);
-        const held  = durationText((until - d.getTime()) / 1000, t);
+        const until = i > 0           ? Date.parse(readings[i - 1].recorded_at)
+                    : page.held_until ? Date.parse(page.held_until)
+                    : drawnAt;
+        const held  = until > d.getTime() ? durationText((until - d.getTime()) / 1000, t) : '—';
         const day = dayLabel(d, settings, t);
         if (day !== lastDay) {
             rows.push(
@@ -391,7 +411,7 @@ function TelemetryReadings({ target_cid, unit, type, rangeKey, send, range = nul
             <tr key={i}>
                 <td>{readingTime(d, settings)}</td>
                 <td className="text-right">{valueText(r.value, type, settings)}</td>
-                <td className="text-right">{i === 0 ? t('telemetry.held_so_far', { duration: held }) : held}</td>
+                <td className="text-right">{i === 0 && !page.held_until ? t('telemetry.held_so_far', { duration: held }) : held}</td>
                 {range && <td className="text-right">{bandName(r.value)}</td>}
             </tr>
         );

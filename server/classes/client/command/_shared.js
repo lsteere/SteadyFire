@@ -1647,3 +1647,19 @@ export async function nodeLastSeen(app, node_cid) {
     );
     return Row?.ts ?? null;
 }
+
+/**
+ * When did this node last go offline? Meaningful only while it IS offline — the
+ * caller asks that first. DeviceProjection.getAll() reads the same for every
+ * offline node in one grouped query.
+ *
+ * @returns {Promise<string|null>} ISO timestamp, or null if none is logged
+ */
+export async function nodeOfflineSince(app, node_cid) {
+    const Row = await app.Database.get(
+        `SELECT MAX(timestamp) AS ts FROM event_log
+          WHERE event_type = ? AND new_value = 'offline' AND target_cid = ?`,
+        [LOG_EVENT.NODE_STATUS, node_cid]
+    );
+    return Row?.ts ?? null;
+}

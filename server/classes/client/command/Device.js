@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, eventSubjectWhere, tidyEventWhere, warmEventFieldChoices } from './_shared.js';
+import { CommandError, requireParams, eventSubjectWhere, tidyEventWhere, warmEventFieldChoices, nodeOfflineSince } from './_shared.js';
 // Beside buildServicePojo, which is the shape these columns exist to feed.
 import { SERVICE_POJO_COLUMNS } from '../../managers/DeviceProjection.js';
 import { referencesTo } from '../../storage/CidReferences.js';
@@ -158,10 +158,7 @@ export function deviceHandlers(app) {
             `SELECT importance, date_commissioned, offline_acked_since, commission_acked_at, network_acked
                FROM node WHERE node_cid = ?`, [dev.node_cid]);
         const offline_since = (node?.status !== 1)
-            ? (await app.Database.get(
-                `SELECT MAX(timestamp) AS ts FROM event_log
-                  WHERE event_type = ? AND new_value = 'offline' AND target_cid = ?`,
-                [LOG_EVENT.NODE_STATUS, dev.node_cid]))?.ts ?? null
+            ? await nodeOfflineSince(app, dev.node_cid)
             : null;
 
         // Shared builder — keeps this single-device shape identical to DeviceProjection.getAll().
@@ -333,10 +330,7 @@ export function deviceHandlers(app) {
 
             // The current episode's offline_since — the same value the device list
             // derives and compares against, so the ack lines up exactly.
-            const offline_since = (await app.Database.get(
-                `SELECT MAX(timestamp) AS ts FROM event_log
-                  WHERE event_type = ? AND new_value = 'offline' AND target_cid = ?`,
-                [LOG_EVENT.NODE_STATUS, params.node_cid]))?.ts ?? null;
+            const offline_since = await nodeOfflineSince(app, params.node_cid);
             if (!offline_since) return { ok: false };
 
             await app.Database.run(

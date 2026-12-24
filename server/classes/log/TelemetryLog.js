@@ -20,9 +20,8 @@
 // the telemetry store is the only place that knows the difference.
 //
 // And it samples every answering battery once a day (start()). A reading is
-// recorded when it CHANGES, and a battery can hold one level for months — a
-// chart window with no change in it would be empty although the level is
-// known, and a battery that never changed would have no history at all.
+// recorded when it CHANGES, and a battery can hold one level for months — one
+// that never changed would have no history at all.
 // ============================================================================
 
 import { log } from '../../../shared/Utils.js';
