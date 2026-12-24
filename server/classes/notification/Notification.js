@@ -487,8 +487,6 @@ export class Notification {
      *
      * @param {string} key
      * @param {object} [context]
-     * @returns {Promise<object|undefined>} the run's report; undefined when no
-     *          routine has that key
      */
     async fireSystem(key, context = {}) {
         const routine_cid = this.SYSTEM_ROUTINES.get(key);
@@ -496,7 +494,7 @@ export class Notification {
             log(this.App, 'WARN', 'Notification', `System routine key not found: "${key}"`);
             return;
         }
-        return await this.App.Routine.executeRoutine(routine_cid, {
+        await this.App.Routine.executeRoutine(routine_cid, {
             routine_cid,
             depth:      0,
             run_by:     'system',
@@ -882,10 +880,6 @@ export class Notification {
             subjects,
             routine_name:       source_cid ? await cidName(this.App, source_cid) : null,
             card_lines:         lines,
-        }).then(Notice_ => {
-            // Skipped because the last such notice is still going out: nobody
-            // heard this one, so it is still due.
-            if (Notice_?.problems.some(P_ => P_.running_cid)) this._forgetAnnounced(lines);
         }).catch(error => {
             this._forgetAnnounced(lines);
             log(this.App, 'ERROR', 'Notification',

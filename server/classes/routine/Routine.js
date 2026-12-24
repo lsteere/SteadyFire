@@ -96,7 +96,8 @@ export class Routine {
         // guard. Keyed by runKey() rather than routine_cid, because the same
         // parameterized routine run at two different values is two different
         // pieces of work — one Do schedule setting 72 at 08:00 and 73 at 11:30
-        // would otherwise have one of them silently dropped.
+        // would otherwise have one of them silently dropped. A NOTICE is keyed by
+        // its own report instead, so each one runs — see _runRoutine.
         //
         // run_key -> { routine_cid, report, started_at, action }. A MAP rather
         // than a set so a skipped run can say how long the one already going
@@ -177,8 +178,17 @@ export class Routine {
             return report;
         }
 
-        const run_key = runKey(routine_cid, param_value);
-        const Other_  = this._runningRoutines.get(run_key);
+        // ★★ EVERY NOTICE RUNS, beside any other still going out. Two routines
+        // failing at the same moment are two pieces of news said by one notice
+        // routine, and the second was skipped as "already running": nobody ever
+        // heard it. Repeats are held back where they are sent
+        // (Notification.isRepeatSuppressed), and a speaker plays one at a time.
+        const run_key = context.run_by === 'system' ? report : runKey(routine_cid, param_value);
+        // A notice routine calling itself is still a cycle: the notice this
+        // chain belongs to is the entry under its report.
+        const Notice_ = this._runningRoutines.get(report);
+        const Other_  = this._runningRoutines.get(run_key)
+            ?? (Notice_?.routine_cid === routine_cid ? Notice_ : null);
         if (Other_) {
             // ★ SAY WHAT THE OTHER RUN IS DOING. "Already running" alone reads
             // the same for a siren two seconds in and a run hung for fifteen
@@ -942,11 +952,17 @@ export class Routine {
      * ★ ONCE PER RUN. It says so, and the Stop is on the routine's page; saying
      * it again every poll would train the reader to ignore it. It never stops
      * anything itself — that would be the timeout that hides the next cause.
+     *
+     * ★ AND ONCE PER ROUTINE while a stuck run of it is still there: its Stop
+     * ends them all. Without this a hung speaker would hang the stuck notice
+     * too, which would then be announced by another, forever.
      */
     reportStuckRuns() {
         const minutes = Number(this.app.config?.routines?.stuck_minutes);
         const floor_ms = (minutes > 0 ? minutes : STUCK_MINUTES_DEFAULT) * 60_000;
         const now = Date.now();
+        const Told_ = new Set([...this._runningRoutines.values()]
+            .filter(Run_ => Run_.stuck_reported).map(Run_ => Run_.routine_cid));
 
         for (const Run_ of this._runningRoutines.values()) {
             if (Run_.stuck_reported || !Run_.action || Run_.report.stopped) continue;
@@ -955,6 +971,8 @@ export class Routine {
             if (on_step_ms <= floor_ms + this._stepAllowanceMs(Run_.action)) continue;
 
             Run_.stuck_reported = true;
+            if (Told_.has(Run_.routine_cid)) continue;
+            Told_.add(Run_.routine_cid);
             // ⚠ NOT AWAITED. The notice is a routine run like any other, and the
             // health poll that asks this must never wait on one.
             this._announceStuck(Run_, on_step_ms).catch(err =>
