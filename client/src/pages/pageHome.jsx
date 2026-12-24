@@ -25,7 +25,7 @@ import NoteCard from '../cards/cardNote.jsx';
 import SheetNoteShare from '../parts/sheetNoteShare.jsx';
 import HighPriorityCard, { HP_COLLAPSE_KEY } from '../cards/cardHighPriority.jsx';
 import ComingUpCard, { COMING_UP_COLLAPSE_KEY } from '../cards/cardComingUp.jsx';
-import { dateRows, comingUpRows, overlapPairs, overlapNotes, nextReminderEdge, momentText } from '../utils/dates.js';
+import { dateRows, comingUpRows, overlapPairs, overlapNotes, nextReminderEdge, momentText, SNOOZE_DISMISS } from '../utils/dates.js';
 import { useWakeAt } from '../hooks/useWakeAt.js';
 import { FavoriteIcon, FavoriteFilledIcon, DragIcon, RunIcon, ForwardIcon, getIconUrl, ICON_SIZE_XS } from '../utils/Icons.jsx';
 import { useDragReorder } from '../hooks/useDragReorder.js';
@@ -310,13 +310,15 @@ export default function HomePage({
     const comingUp   = useMemo(() => comingUpRows(allDates, now), [allDates, now]);
     const overlaps   = overlapNotes(overlapPairs(allDates, now), comingUp);
     useWakeAt(nextReminderEdge(allDates, now), now);
-    // Put a Coming Up line away until later. Saying when it is back matters: the
+    // Put a Coming Up line away until later, or for good. Saying when it is back matters: the
     // line is gone the moment this lands, and the card with it if it was the last.
     async function snooze(R_, until_at) {
         if (!connected) { showToast?.(t('dates.notice_offline')); return; }
         try {
             await organizer.setSnooze(R_, until_at);
-            showToast?.(t('dates.snoozed_until', { when: momentText(until_at, today, settings) }));
+            showToast?.(until_at === SNOOZE_DISMISS
+                ? t('dates.dismissed')
+                : t('dates.snoozed_until', { when: momentText(until_at, today, settings) }));
         } catch (err) {
             showToast?.(tError(err));
         }

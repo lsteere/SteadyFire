@@ -34,7 +34,7 @@ import {
     makeEntry, makeItem, now, archiveEntry, unarchiveEntry, hydrateEntries,
     ORGANIZER_COLLAPSED_KEY, loadDateNotices, saveDateNotices,
 } from '../utils/organizer.js';
-import { snoozeStart } from '../utils/dates.js';
+import { snoozeStart, SNOOZE_DISMISS } from '../utils/dates.js';
 import { loadCollapsed, saveCollapsed } from '../utils/localPrefs.js';
 
 const OrganizerContext = createContext(null);
@@ -91,15 +91,16 @@ export function OrganizerProvider({ send, connected, children }) {
         await refreshDateNotices();
     }
 
-    // Put a Coming Up line away until `until_at` ('YYYY-MM-DD HH:MM'), or bring
-    // it back (null). Kept on the server, so every device of this person's
+    // Put a Coming Up line away until `until_at` ('YYYY-MM-DD HH:MM'), or for
+    // good (SNOOZE_DISMISS), or bring it back (null). Kept on the server, so every device of this person's
     // agrees; needs a connection, and throws so the caller can say so. The sync
     // first: a reminder made a moment ago is not on the server yet, and one
     // that is not there cannot be snoozed.
     async function setSnooze(R_, until_at) {
         if (until_at) await sync();
         await send(COMMANDS.ORGANIZER_SET_SNOOZE, {
-            subject_cid: R_.subject_cid, until_at, starts_at: snoozeStart(R_),
+            subject_cid: R_.subject_cid, starts_at: snoozeStart(R_),
+            ...(until_at === SNOOZE_DISMISS ? { dismissed: true } : { until_at }),
         });
         await refreshDateNotices();
     }

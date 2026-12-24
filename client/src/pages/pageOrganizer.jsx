@@ -50,7 +50,7 @@ import RemindersSection  from '../parts/sectionReminders.jsx';
 import DateSheet         from '../parts/sheetDate.jsx';
 import ItemDueSheet      from '../parts/sheetItemDue.jsx';
 import CategoriesSheet   from '../parts/sheetCategories.jsx';
-import { dateRows, nextReminderEdge, snoozedUntil, noticeOptions, rowNoticeValue, houseNotes, rowDetails,
+import { dateRows, nextReminderEdge, activeSnooze, noticeOptions, rowNoticeValue, houseNotes, rowDetails,
          NOTICE_HIDDEN } from '../utils/dates.js';
 import { houseNow }      from '../utils/display.js';
 import { useWakeAt }     from '../hooks/useWakeAt.js';
@@ -142,15 +142,16 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
             ? (userName(users, E_.owner_user_id) || t('dates.someone')) : null,
     }));
 
-    // The row an open sheet is about, when it is snoozed on Coming Up — with the
+    // The row an open sheet is about, when it is snoozed on Coming Up or
+    // dismissed from it — with the
     // way to bring it back, since nothing on Home shows it. A holiday's sheet is
     // about the day it was opened at, and only that year's can be snoozed.
     function snoozeOf(subject_cid, R_ = null) {
         const live = dateList.find(r => r.subject_cid === subject_cid);
         const row  = live && R_ ? { ...R_, snooze: live.snooze } : live;
         return {
-            snoozedUntil: snoozedUntil(row, now),
-            onShowNow:    async () => {
+            snooze:    activeSnooze(row, now),
+            onShowNow: async () => {
                 if (!connected) { showToast?.(t('dates.notice_offline')); return; }
                 try { await organizer.setSnooze(row, null); }
                 catch (err) { showToast?.(tError(err)); }

@@ -42,7 +42,7 @@ import { formatClock, formatClockShort, formatWallDate } from './display.js';
  *                   not chosen one (settings.house_notice_days)
  * @returns {object[]} rows: { key, kind: 'own'|'shared'|'house'|'todo', subject_cid,
  *          name, entry?, rule?, item?, list?, done?, occ, observed?, notice, hidden,
- *          start_time, end_time, snooze: { until_at, starts_at }|null,
+ *          start_time, end_time, snooze: { until_at|null, starts_at }|null,
  *          category: { category_cid, name, color, kind }|null }
  */
 export function dateRows({ dates, dateNotices, user_id, today, houseNotice, todos }) {
@@ -227,12 +227,12 @@ export function byOccurrence(a, b) {
 
 /**
  * The rows on Coming Up at `now` ('YYYY-MM-DD HH:MM'; D5, D21), soonest first.
- * A hidden one never is, nor a snoozed one until its time; a due to-do is from
+ * A hidden one never is, nor a dismissed one, nor a snoozed one until its time; a due to-do is from
  * its notice day until it is DONE, however overdue.
  */
 export function comingUpRows(rows, now) {
     const today = now.slice(0, 10);
-    return rows.filter(R_ => !R_.hidden && !snoozedUntil(R_, now) && (R_.kind === 'todo'
+    return rows.filter(R_ => !R_.hidden && !activeSnooze(R_, now) && (R_.kind === 'todo'
         ? !R_.done && today >= addDays(R_.occ.start, -Number(R_.notice || 0))
         : isComingUp(R_.occ, R_.notice, today))).sort(byOccurrence);
 }
@@ -325,6 +325,13 @@ export function reminderPhase(R_, now) {
 // person's, on this card only — the date, its notice and the Calendar are as
 // they were. A snooze is of one time at one start (migration 5048), so moving
 // the reminder brings it back.
+//
+// Dismiss is a snooze with no time to come back (user, 2026-12-24; migration
+// 5054): this time only, so a repeating one's next time is back by itself. It is
+// always offered, which is what lets a line starting within the hour, or already
+// over, be cleared.
+export const SNOOZE_DISMISS = '__dismiss__';
+
 const SNOOZE_HOURS   = [1, 3];
 const SNOOZE_DAYS    = [3, 7];
 const SNOOZE_EVENING = '18:00';
@@ -336,10 +343,11 @@ export function snoozeStart(R_) {
     return start && R_.start_time != null ? _at(start, R_.start_time) : start;
 }
 
-/** When a snoozed row comes back, or null when it is not snoozed at `now`. */
-export function snoozedUntil(R_, now) {
+/** The snooze keeping a row off Coming Up at `now` (until_at null: dismissed), or null. */
+export function activeSnooze(R_, now) {
     const S_ = R_?.snooze;
-    return S_ && S_.until_at > now && S_.starts_at === snoozeStart(R_) ? S_.until_at : null;
+    if (!S_ || S_.starts_at !== snoozeStart(R_)) return null;
+    return S_.until_at == null || S_.until_at > now ? S_ : null;
 }
 
 // The latest moment a row may come back: a snooze must never carry it past the
@@ -355,8 +363,8 @@ function _snoozeLimit(R_, now) {
 
 /**
  * The times a row can be snoozed until, as a pick list's rows (`value` a
- * moment). Only those before the reminder is due — so none at all for one that
- * starts within the hour.
+ * moment), then Dismiss (`value` SNOOZE_DISMISS). Only times before the reminder
+ * is due — so for one that starts within the hour, Dismiss alone.
  */
 export function snoozeOptions(R_, now, t, settings) {
     if (!_edges(R_)) return [];
@@ -378,7 +386,11 @@ export function snoozeOptions(R_, now, t, settings) {
         options.push({ value: at, label: n === 7 ? t('dates.snooze_week') : t('dates.snooze_days', { n }),
                        detail: momentText(at, today, settings) });
     }
-    return options.filter(O_ => limit == null || O_.value < limit);
+    return [
+        ...options.filter(O_ => limit == null || O_.value < limit),
+        { value: SNOOZE_DISMISS, label: t('dates.dismiss'),
+          detail: t(R_.kind === 'todo' ? 'dates.dismiss_todo_hint' : 'dates.dismiss_hint') },
+    ];
 }
 
 /** A moment in words: "Fri, Dec 25 · 8:00 AM", or the time alone when it is today. */
@@ -474,7 +486,7 @@ export function nextReminderEdge(rows, now) {
         // the next change is the next minute.
         const counting = E_.startAt && now >= E_.dueAt && now < E_.startAt;
         const nextMin  = counting ? _shift(now.slice(0, 10), now.slice(11), 1) : null;
-        for (const at of [E_.soonAt, E_.dueAt, E_.startAt, E_.endAt, E_.endedAt, nextMin, snoozedUntil(R_, now)]) {
+        for (const at of [E_.soonAt, E_.dueAt, E_.startAt, E_.endAt, E_.endedAt, nextMin, activeSnooze(R_, now)?.until_at]) {
             if (at && at > now && (next == null || at < next)) next = at;
         }
     }

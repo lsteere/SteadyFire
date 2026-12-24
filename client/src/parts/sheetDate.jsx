@@ -126,13 +126,13 @@ function _houseFields(D_, house) {
  *                                          note on it, if any; `myNotice` unused)
  * @param {object[]} [props.others]         notes on that day shared with you
  * @param {Function} [props.onDelete]       remove your note (Details emptied)
- * @param {string}   [props.snoozedUntil]   when it is back on Coming Up, while snoozed
- * @param {Function} [props.onShowNow]      end the snooze now
+ * @param {object}   [props.snooze]         what keeps it off Coming Up now (utils/dates.js activeSnooze)
+ * @param {Function} [props.onShowNow]      put it back on Coming Up now
  * @param {Function} props.onClose
  */
 export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotice, today, startDate,
                                     onCreate, onChange, onMyNotice, shareOptions, users, onClose,
-                                    house, others, onDelete, snoozedUntil, onShowNow }) {
+                                    house, others, onDelete, snooze, onShowNow }) {
     const { t } = useT();
     const { settings } = useUser();
     // Your Show on Coming Up as the sheet opens: a recipient's own notice, or a
@@ -303,7 +303,7 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
                               value={noticeShown} canHide={!!house}
                               onChange={n => { if (ownNotice) setMine(n); else set({ notice_days: n }); }} />
                 {!house && <CategoryPicker value={D_.category_cid} onChange={v => set({ category_cid: v })} />}
-                <SnoozedRow until={snoozedUntil} today={today} onShowNow={onShowNow} />
+                <SnoozedRow snooze={snooze} today={today} onShowNow={onShowNow} />
 
                 {!house && (
                 <label className="row pointer">

@@ -976,24 +976,27 @@ export function organizerHandlers(app) {
             return { ok: true };
         },
 
-        // Put one line of this person's Coming Up away until `until_at`, or bring
-        // it back (until_at: null). `starts_at` is the start they saw, so moving
+        // Put one line of this person's Coming Up away until `until_at`, or for good
+        // (dismissed: true, kept with no until_at — migration 5054), or bring it
+        // back (neither). `starts_at` is the start they saw, so moving
         // the reminder ends the snooze (migration 5048). Which times are offered
         // is the app's (utils/dates.js snoozeOptions).
         [COMMANDS.ORGANIZER_SET_SNOOZE]: async (params, user) => {
             requireParams(params, ['subject_cid']);
             const user_id     = actingUserId(params, user);
             const subject_cid = String(params.subject_cid);
+            const dismissing  = params.dismissed === true;
 
-            if (params.until_at == null) {
+            if (!dismissing && params.until_at == null) {
                 await app.Database.run(
                     `DELETE FROM organizer_snooze WHERE user_id = ? AND subject_cid = ?`, [user_id, subject_cid]);
                 _tellChoicesChanged(user_id);
                 return { ok: true };
             }
 
-            const { until_at, starts_at } = params;
-            if (!isMoment(until_at) || !(parseYmd(starts_at) || isMoment(starts_at))) {
+            const { starts_at } = params;
+            const until_at = dismissing ? null : params.until_at;
+            if (!(dismissing || isMoment(until_at)) || !(parseYmd(starts_at) || isMoment(starts_at))) {
                 throw new CommandError(ERRORS.INVALID_REQUEST, 'Not a time to snooze until');
             }
             if (subject_cid.startsWith(`${ENTITY.ITEM}.`)) {

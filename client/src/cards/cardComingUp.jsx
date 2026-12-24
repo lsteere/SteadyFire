@@ -11,8 +11,9 @@
 // draws it only while it has rows (hidden when empty).
 //
 // A line's alarm clock puts it away until a time picked here (user,
-// 2026-12-22). One that starts within the hour has none: every time offered
-// would bring it back too late.
+// 2026-12-22), or dismisses it (user, 2026-12-24). One that starts within the
+// hour, or is over, can only be dismissed: every time offered would bring it back
+// too late.
 //
 // Tapping a line opens that date on the Organizer's Reminders tab — a due to-do
 // opens its list, where it is checked off: its line has no circle here (user,
@@ -39,7 +40,8 @@ export default function ComingUpCard({ rows, overlaps, now, collapsed, onToggleC
     const { settings } = useUser();
     // The row being snoozed, or null.
     const [snoozing, setSnoozing] = useState(null);
-    const timesFor = R_ => snoozeOptions(R_, now, t, settings);
+    const options = snoozing ? snoozeOptions(snoozing, now, t, settings) : [];
+    const name    = snoozing?.name || t('dates.untitled');
     return (
         <div className={`card ${styles.noteCard}`}>
             <div className={`card-header--sticky row pointer ${styles.noteHeader}`}
@@ -60,12 +62,12 @@ export default function ComingUpCard({ rows, overlaps, now, collapsed, onToggleC
                 <div className="card-body">
                     <DateRowList rows={rows} notes={overlaps}
                                  renderRow={(R_, inRow) => <DateRow row={R_} now={now} overlaps={inRow} onClick={() => onOpenDate(R_)}
-                                                  onSnooze={timesFor(R_).length > 0 ? () => setSnoozing(R_) : undefined} />} />
+                                                  onSnooze={() => setSnoozing(R_)} />} />
                 </div>
             )}
             <Sheet open={snoozing != null}
-                   title={t('dates.snooze_title', { name: snoozing?.name || t('dates.untitled') })}
-                   options={snoozing ? timesFor(snoozing) : []}
+                   title={t(options.length > 1 ? 'dates.snooze_title' : 'dates.dismiss_title', { name })}
+                   options={options}
                    onSelect={until_at => onSnooze(snoozing, until_at)}
                    onClose={() => setSnoozing(null)} />
         </div>

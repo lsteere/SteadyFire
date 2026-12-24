@@ -54,7 +54,7 @@
 // from the Calendar; Coming Up draws no circle (user, 2026-12-22). Not done past its time, it says "Overdue".
 //
 // `onSnooze` draws the alarm clock at the row's right edge, which puts the line
-// away until later — Coming Up's alone (user, 2026-12-22): a button rather than
+// away until later or dismisses it — Coming Up's alone (user, 2026-12-22): a button rather than
 // a slide, because sliding a reminder right already means archive.
 //
 // A reminder whose time crosses another's says so with the warning glyph AND
@@ -138,7 +138,7 @@ export default function DateRow({ row, now, day, overlaps, details, onNotice, on
             </span>
             {onSnooze && (
                 <button type="button" className="btn btn-icon btn-icon--small shrink-0"
-                        title={t('dates.snooze')} aria-label={t('dates.snooze')}
+                        title={t('dates.snooze_or_dismiss')} aria-label={t('dates.snooze_or_dismiss')}
                         onClick={e => { e.stopPropagation(); onSnooze(); }}>
                     <SnoozeIcon />
                 </button>

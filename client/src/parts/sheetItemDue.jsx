@@ -38,13 +38,13 @@ function _draftOf(item, today, defaultNotice) {
  * @param {object}   [props.item]         the item whose due date this is
  * @param {number}   props.defaultNotice  a new due date's notice (config, as a reminder's)
  * @param {string}   props.today          'YYYY-MM-DD', house clock
- * @param {string}   [props.snoozedUntil] when it is back on Coming Up, while snoozed
- * @param {Function} [props.onShowNow]    end the snooze now
+ * @param {object}   [props.snooze]       what keeps it off Coming Up now (utils/dates.js activeSnooze)
+ * @param {Function} [props.onShowNow]    put it back on Coming Up now
  * @param {Function} props.onSave({ due_date, due_time, notice_days })
  * @param {Function} props.onRemove       clear the due date
  * @param {Function} props.onClose
  */
-export default function ItemDueSheet({ open, item, defaultNotice, today, snoozedUntil, onShowNow, onSave, onRemove, onClose }) {
+export default function ItemDueSheet({ open, item, defaultNotice, today, snooze, onShowNow, onSave, onRemove, onClose }) {
     const { t } = useT();
     const [D_, setD]        = useState(() => _draftOf(item, today, defaultNotice));
     const [start, setStart] = useState(null);
@@ -102,7 +102,7 @@ export default function ItemDueSheet({ open, item, defaultNotice, today, snoozed
 
                 <NoticePicker label={t('dates.notice')} value={D_.notice_days}
                               onChange={n => set({ notice_days: n })} />
-                <SnoozedRow until={snoozedUntil} today={today} onShowNow={onShowNow} />
+                <SnoozedRow snooze={snooze} today={today} onShowNow={onShowNow} />
 
                 {item?.due_date && (
                     <button type="button" className="btn" onClick={() => { onRemove(); onClose(); }}>
