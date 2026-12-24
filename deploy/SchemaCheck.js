@@ -6,7 +6,8 @@
 // ============================================================================
 // Run by update.sh from the NEW release, after unpacking it and BEFORE stopping
 // the running server: can this release's migrations be brought onto the
-// installed database?
+// installed database? A database behind by whole epochs usually can: the
+// release carries the migrations it lacks (planMigrations).
 //
 // The server asks the same question at boot and refuses — but by then update.sh
 // has stopped the old server and flipped `current`, so a refused jump (skipping
@@ -14,7 +15,7 @@
 // back by hand. Asked here, the refusal changes nothing: the old release keeps
 // running.
 //
-// The rule is Migrator's own upgradeRefusal(), so this cannot pass a database
+// The rule is Migrator's own planMigrations(), so this cannot pass a database
 // the boot would refuse. Exit 1 = refused (message printed); exit 0 = go ahead,
 // including every case this cannot judge — the boot check still stands behind
 // it.
@@ -37,7 +38,7 @@ import fs                from 'node:fs';
 import path              from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync }  from 'node:sqlite';
-import { readMigrations, upgradeRefusal } from '../server/classes/storage/Migrator.js';
+import { readStream, planMigrations } from '../server/classes/storage/Migrator.js';
 import { SLUG, REPO } from '../shared/Brand.js';
 import { stepThrough, currentRelease } from './SteppingStone.js';
 import { prefixOf } from './Install.js';
@@ -108,12 +109,12 @@ async function main() {
     const dbPath = path.resolve(SERVER, config.db.path || './data/auto.db');
     if (!fs.existsSync(dbPath)) return 0;   // nothing to migrate yet
 
-    const files = readMigrations(path.join(SERVER, 'data', 'migrations'), 'sqlite');
+    const Stream_ = readStream(path.join(SERVER, 'data', 'migrations'), 'sqlite');
     const taken = new Set();
     for (;;) {
         const versions = schemaVersions(dbPath);
         if (!versions) return 0;
-        const refusal = upgradeRefusal(files, versions);
+        const { refusal } = planMigrations(Stream_, versions);
         if (!refusal) {
             if (stepping) say(`Database ready — carrying on with this update.`);
             return 0;

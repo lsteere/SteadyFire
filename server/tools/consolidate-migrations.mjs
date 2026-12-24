@@ -13,11 +13,12 @@
 //   node server/tools/consolidate-migrations.mjs
 //   node server/tools/consolidate-migrations.mjs --check-live
 //
-// The superseded files are DELETED, always — never left beside the new ones.
-// A stream holding both would break the case it looks like it protects: a fresh
-// install would replay the old files and then run the new baseline against the
-// tables it just built. Their home is git history and the release tag, which is
-// also the stepping stone for any box too far back to adopt the consolidation.
+// The superseded files MOVE to closed/, never left beside the new ones: a fresh
+// install would replay them and then run the new baseline against the tables it
+// just built. From there Migrator runs them for a database that is behind by a
+// whole epoch, so nobody has to stop at the release before a consolidation. The
+// closed epoch's own baseline and seed are deleted: they only rebuild what the
+// epoch before ended with (design/Epoch_Crossing_Design.md §3).
 //
 // ⚠ THE SOURCE IS THE STREAM, NOT THE LIVE DATABASE.
 // The new files are generated from a scratch database built by applying the
@@ -36,6 +37,11 @@
 // content hash. Applying the new files is done exactly the way Migrator does it
 // — foreign keys ON, one transaction per file — so a fresh install cannot pass
 // here and fail on a real box.
+//
+// It also refuses unless a database at EVERY version of the epoch being closed
+// comes out of the real Migrator identical to a fresh install. An epoch closed
+// before was proven the same way then, and its files are held to the sha256s
+// written that day, so the line through all of them holds.
 // ============================================================================
 
 import fs   from 'node:fs';
@@ -44,7 +50,9 @@ import os   from 'node:os';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { MIGRATIONS_DIR, LIVE_DB, pad, lit, stampedColumns } from './migrationLib.mjs';
-import { epochOf, seqOf, encodeVersion, formatSchemaVersion, EPOCH_FINAL_RELEASE } from '../../shared/SchemaVersion.js';
+import { epochOf, seqOf, encodeVersion, formatSchemaVersion } from '../../shared/SchemaVersion.js';
+import { Migrator, readMigrations, readStream, planMigrations } from '../classes/storage/Migrator.js';
+import { Database } from '../classes/storage/SQLite.js';
 
 const argv  = process.argv.slice(2);
 const CHECK_LIVE = argv.includes('--check-live');
@@ -55,41 +63,30 @@ const DIR   = dirArg >= 0 ? argv[dirArg + 1] : MIGRATIONS_DIR;
 const LEDGER = 'schema_migrations';
 
 const say = (msg) => console.log(msg);
+
+// Every temporary folder goes when the tool ends, a refusal included.
+const _temps  = [];
+const tempDir = (label) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), `consolidate-${label}-`));
+    _temps.push(dir);
+    return dir;
+};
+process.on('exit', () => { for (const d of _temps) fs.rmSync(d, { recursive: true, force: true }); });
+
 const die = (msg) => { console.error(`\n✗ ${msg}\n`); process.exit(1); };
 
 // ============================================================================
 // STREAM
 // ============================================================================
 
-// Resolve one file per version for SQLite, mirroring Migrator._discoverMigrations.
-function discover(dir) {
-    const byVersion = new Map();
-    for (const fname of fs.readdirSync(dir)) {
-        const m = fname.match(/^(\d+)_(.+?)(?:\.(sqlite|postgres))?\.sql$/);
-        if (!m) continue;
-        const version = parseInt(m[1], 10);
-        const entry   = byVersion.get(version) || { version, name: m[2] };
-        entry[m[3] || 'generic'] = fname;
-        byVersion.set(version, entry);
-    }
-    const out = [];
-    for (const e of [...byVersion.values()].sort((a, b) => a.version - b.version)) {
-        const file = e.sqlite || e.generic;
-        if (!file) { say(`  · skipping v${e.version} (${e.name}) — postgres-only`); continue; }
-        out.push({ version: e.version, name: e.name, file });
-    }
-    return out;
-}
-
 // Apply files to a database the way Migrator does: FKs on, one transaction each.
 // Anything that fails here would have failed on a real fresh install.
-function applyStream(db, dir, migrations) {
+function applyStream(db, migrations) {
     db.exec('PRAGMA foreign_keys = ON');
     for (const m of migrations) {
-        const sql = fs.readFileSync(path.join(dir, m.file), 'utf8');
         try {
             db.exec('BEGIN');
-            db.exec(sql);
+            db.exec(m.sql);
             db.exec('COMMIT');
         } catch (err) {
             try { db.exec('ROLLBACK'); } catch { /* already unwound */ }
@@ -99,8 +96,7 @@ function applyStream(db, dir, migrations) {
 }
 
 function openScratch(label) {
-    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), `consolidate-${label}-`)), 'scratch.db');
-    return { db: new DatabaseSync(file), file };
+    return new DatabaseSync(path.join(tempDir(label), 'scratch.db'));
 }
 
 // ============================================================================
@@ -204,8 +200,8 @@ function banner(version, slug, title, supersedes) {
          + `-- @supersedes ${supersedes}\n`
          + `--\n`
          + `-- The line above is read by Migrator: a database already at or past\n`
-         + `-- v${formatSchemaVersion(supersedes)} records this file without executing it. A database short of\n`
-         + `-- v${formatSchemaVersion(supersedes)} is refused, and told to install the last epoch-${epochOf(supersedes)} release first.\n`
+         + `-- v${formatSchemaVersion(supersedes)} records this file without executing it. One short of it runs\n`
+         + `-- what it lacks from closed/ first (Migrator.planMigrations).\n`
          + `-- IMMUTABLE once applied — ship further changes as a NEW numbered migration.\n\n`;
 }
 
@@ -270,33 +266,104 @@ function buildSeed(db, version, supersedes) {
 // Prove the generated files rebuild `expected` exactly. Any difference here is a
 // bug in this tool, and shipping it would mean fresh installs silently diverging
 // from upgraded ones — the single failure mode a consolidation can introduce.
-function verify(expected, files, tmpDir) {
-    const { db: actual, file } = openScratch('verify');
-    applyStream(actual, tmpDir, files);
+function verify(expected, files) {
+    const actual = openScratch('verify');
+    applyStream(actual, files);
+    const tables = compare(expected, actual, 'generated');
+    actual.close();
+    say(`  ✓ verified: ${tables} table(s) reproduce the stream exactly`);
+}
 
+// Stop at the first difference between two databases; the number of tables when there is none.
+function compare(expected, actual, what) {
     const fmt  = (rows) => rows.map(o => `${o.type} ${o.name}\n${o.sql.trim()}`).join('\n\n');
     const want = fmt(schemaObjects(expected));
     const got  = fmt(schemaObjects(actual));
     if (want !== got) {
         const w = want.split('\n'), g = got.split('\n');
         const at = w.findIndex((l, i) => l !== g[i]);
-        die(`Schema mismatch at line ${at + 1}:\n  stream:   ${w[at] ?? '(end)'}\n  generated: ${g[at] ?? '(end)'}`);
+        die(`Schema mismatch at line ${at + 1}:\n  stream:   ${w[at] ?? '(end)'}\n  ${what}: ${g[at] ?? '(end)'}`);
     }
 
     const wantTables = tableNames(expected), gotTables = tableNames(actual);
-    if (wantTables.join() !== gotTables.join()) die('Table list differs between stream and generated output.');
+    if (wantTables.join() !== gotTables.join()) die(`Table list differs between stream and ${what}.`);
 
     for (const t of wantTables) {
         const a = tableHash(expected, t), b = tableHash(actual, t);
         if (a.hash !== b.hash) {
-            die(`Table "${t}" differs: stream has ${a.count} row(s), generated has ${b.count}. ` +
+            die(`Table "${t}" differs: stream has ${a.count} row(s), ${what} has ${b.count}. ` +
                 `Content hashes do not match.`);
         }
     }
 
-    actual.close();
-    fs.rmSync(path.dirname(file), { recursive: true, force: true });
-    say(`  ✓ verified: ${wantTables.length} table(s) reproduce the stream exactly`);
+    return wantTables.length;
+}
+
+// ============================================================================
+// PROVE THE CROSSING
+// ============================================================================
+
+// Run the real Migrator, from the staged release, on one database file. Its
+// ordinary log lines are held back: one per migration, for every start.
+async function migrateWith(dir, file) {
+    const App   = {};
+    const print = console.log;
+    const db    = new Database(App, { path: file });
+    console.log = () => {};
+    try {
+        await db.connect();
+        await new Migrator(App, db, { dir, appVersion: 'consolidate' }).migrate();
+    } finally {
+        if (db.connected) await db.close();
+        console.log = print;
+    }
+}
+
+/**
+ * Take a database from every version of the epoch being closed into the new one
+ * and compare each with the stream's own. `From_` — the end of the epoch before —
+ * is the baseline and seed's own content, with only that version recorded.
+ */
+async function proveCrossing(expected, dir, stream, { From_, opens }) {
+    const tmp     = tempDir('cross');
+    const growing = new DatabaseSync(path.join(tmp, 'growing.db'));
+    growing.exec(`CREATE TABLE ${LEDGER} (version integer PRIMARY KEY, name text NOT NULL,
+                  checksum text NOT NULL, applied_at text NOT NULL, app_version text)`);
+
+    const cross = async (label, ledger) => {
+        const file = path.join(tmp, 'start.db');
+        // A plain copy: VACUUM would reorder sqlite_master, which is compared.
+        fs.copyFileSync(path.join(tmp, 'growing.db'), file);
+        const start  = new DatabaseSync(file);
+        const record = start.prepare(`INSERT INTO ${LEDGER} VALUES (?, ?, ?, '', NULL)`);
+        for (const m of ledger) record.run(m.version, m.name, m.checksum);
+        start.close();
+        try {
+            await migrateWith(dir, file);
+        } catch (err) {
+            die(`A database at v${label} cannot cross into the new epoch: ${err.message}`);
+        }
+        const crossed = new DatabaseSync(file, { readOnly: true });
+        compare(expected, crossed, `a database from v${label}`);
+        crossed.close();
+        for (const f of fs.readdirSync(tmp)) if (f.startsWith('start.db')) fs.rmSync(path.join(tmp, f));
+    };
+
+    let starts = 0;
+    for (const m of stream) {
+        applyStream(growing, [m]);
+        if (m.version < opens) continue;
+        if (m.version === opens) {
+            await cross(formatSchemaVersion(From_.version), [From_]);
+            starts++;
+        }
+        await cross(formatSchemaVersion(m.version), stream.filter(x => x.version <= m.version));
+        starts++;
+    }
+
+    growing.close();
+    say(`  ✓ ${starts} starting version(s), v${formatSchemaVersion(From_.version)} … v${formatSchemaVersion(stream[stream.length - 1].version)}, ` +
+        `all identical to a fresh install`);
 }
 
 // Report (never adopt) schema drift between the stream and the live database —
@@ -325,8 +392,10 @@ function checkLive(expected) {
 // MAIN
 // ============================================================================
 
-const stream = discover(DIR);
+const { files: stream, closed, problem } = readStream(DIR, 'sqlite',
+    (version, name) => say(`  · skipping v${version} (${name}) — postgres-only`));
 if (!stream.length) die(`No migrations found in ${DIR}`);
+if (problem) die(`The epochs closed before are damaged — ${problem}. Restore them from git first.`);
 
 const supersedes = stream[stream.length - 1].version;
 const oldEpoch   = epochOf(supersedes);
@@ -338,19 +407,18 @@ if (stream.length <= 2 && seqOf(supersedes) <= 2) {
     die(`Epoch ${oldEpoch} is already consolidated (${stream.length} file(s)) — nothing to do.`);
 }
 
-// A box left inside this epoch is refused and told which release to update to
-// first. That release must be on record before the files it needs are deleted.
-if (!EPOCH_FINAL_RELEASE[oldEpoch]) {
-    die(`No stepping-stone release on record for epoch ${oldEpoch}. Publish the last epoch-${oldEpoch} ` +
-        `release first, then add it to EPOCH_FINAL_RELEASE in shared/SchemaVersion.js.`);
-}
+// Where the epoch being closed began: what its baseline replaced, and its seed.
+const opening = stream.filter(m => m.supersedes !== null);
+if (!opening.length) die(`Epoch ${oldEpoch} has no baseline that says what it replaced ("-- @supersedes").`);
+const from  = opening[0].supersedes;
+const opens = opening[opening.length - 1].version;
 
 say(`\nConsolidating epoch ${oldEpoch} → ${newEpoch}`);
 say(`  ${stream.length} file(s), v${formatSchemaVersion(stream[0].version)} … v${formatSchemaVersion(supersedes)}`);
 
 say('\nBuilding a fresh install from the current stream…');
-const { db: scratch, file: scratchFile } = openScratch('stream');
-applyStream(scratch, DIR, stream);
+const scratch = openScratch('stream');
+applyStream(scratch, stream);
 say(`  ✓ ${tableNames(scratch).length} table(s) built from empty`);
 
 if (CHECK_LIVE) { say('\nComparing against the live database…'); checkLive(scratch); }
@@ -361,37 +429,53 @@ const seedName     = `${pad(vSeed)}_seed.sqlite.sql`;
 const baselineSql  = buildBaseline(scratch, vBaseline, supersedes);
 const seedSql      = buildSeed(scratch, vSeed, supersedes);
 
-// Stage to a temp dir first: verification has to pass before anything lands in
-// the repo, or a failed run leaves a half-consolidated stream behind.
-const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'consolidate-stage-'));
+// Stage the whole new directory first: every check has to pass before anything
+// lands in the repo, or a failed run leaves a half-consolidated stream behind.
+const stage       = tempDir('stage');
+const stageClosed = path.join(stage, 'closed');
+const oldClosed   = path.join(DIR, 'closed');
+if (fs.existsSync(oldClosed)) fs.cpSync(oldClosed, stageClosed, { recursive: true });
+else fs.mkdirSync(stageClosed);
+
 fs.writeFileSync(path.join(stage, baselineName), baselineSql);
 fs.writeFileSync(path.join(stage, seedName), seedSql);
 
-say('\nVerifying the generated files rebuild the stream exactly…');
-verify(scratch, [
-    { version: vBaseline, name: 'baseline', file: baselineName },
-    { version: vSeed,     name: 'seed',     file: seedName },
-], stage);
+// Every file of the closed epoch, the postgres-only variants included. Those
+// after the seed are carried; the baseline and seed are not.
+const old     = fs.readdirSync(DIR).filter(f => /^\d+_.*\.sql$/.test(f) && parseInt(f, 10) <= supersedes);
+const carried = old.filter(f => parseInt(f, 10) > opens).sort();
+const sums    = {};
+for (const f of carried) {
+    const bytes = fs.readFileSync(path.join(DIR, f));
+    sums[f] = crypto.createHash('sha256').update(bytes).digest('hex');
+    fs.writeFileSync(path.join(stageClosed, f), bytes);
+}
+const manifest = path.join(stageClosed, 'epochs.json');
+const Epochs_  = fs.existsSync(manifest) ? JSON.parse(fs.readFileSync(manifest, 'utf8')) : [];
+Epochs_.push({ epoch: oldEpoch, from, opens, through: supersedes, files: sums });
+fs.writeFileSync(manifest, JSON.stringify(Epochs_, null, 2) + '\n');
 
-fs.writeFileSync(path.join(DIR, baselineName), baselineSql);
-fs.writeFileSync(path.join(DIR, seedName), seedSql);
+say('\nVerifying the generated files rebuild the stream exactly…');
+verify(scratch, readMigrations(stage, 'sqlite'));
+
+say('\nTaking a database from every version of this epoch into the new one…');
+const Staged_ = readStream(stage, 'sqlite');
+if (Staged_.problem) die(Staged_.problem);
+// Its own checksum when an earlier epoch is carried; nothing holds one otherwise.
+const From_ = closed.flatMap(E_ => E_.files).find(m => m.version === from) ?? { version: from, name: 'before', checksum: '' };
+await proveCrossing(scratch, stage, stream, { From_, opens });
+const before = Epochs_[0].from - 1;
+if (!planMigrations(Staged_, [before]).refusal) die(`A database at v${formatSchemaVersion(before)} should be refused, and is not.`);
+
+fs.cpSync(stage, DIR, { recursive: true });
+for (const f of old) fs.rmSync(path.join(DIR, f));
+
 say(`\n  wrote ${baselineName}  (${(baselineSql.length / 1024).toFixed(0)} KB)`);
 say(`  wrote ${seedName}      (${(seedSql.length / 1024).toFixed(0)} KB)`);
+say(`  moved ${carried.length} file(s) to closed/, deleted ${old.length - carried.length}`);
 
 scratch.close();
-fs.rmSync(path.dirname(scratchFile), { recursive: true, force: true });
-fs.rmSync(stage, { recursive: true, force: true });
-
-// Every file at or below the superseded head goes, including postgres-only
-// variants that `discover` skipped — they belong to the same closed epoch.
-let pruned = 0;
-for (const f of fs.readdirSync(DIR)) {
-    const v = f.match(/^(\d+)_.*\.sql$/);
-    if (v && parseInt(v[1], 10) <= supersedes) { fs.rmSync(path.join(DIR, f)); pruned++; }
-}
-say(`  pruned ${pruned} superseded file(s)`);
 
 say(`\n✓ Epoch ${newEpoch} open at v${formatSchemaVersion(vSeed)}.`);
-say(`  A box at v${formatSchemaVersion(supersedes)} ADOPTS both files at next boot (no SQL run).`);
-say(`  A box below v${formatSchemaVersion(supersedes)} is refused, and must install a release from`);
-say(`  epoch ${oldEpoch} first — the last tag that still carries those files.\n`);
+say(`  A database from v${formatSchemaVersion(Epochs_[0].from)} on crosses into it by itself; an older one is refused`);
+say(`  and told which release to install first (EPOCH_FINAL_RELEASE).\n`);

@@ -128,7 +128,7 @@ This installs the latest **published release** on GitHub. If you already have it
 
 The update takes care of everything, including Matter, but unlike one from the app, it doesn't go back by itself if the new version has a problem.
 
-A server that has missed several updates may need to pass through an intermediate release first. The script does this by itself, restarting once for each release in between; if a step can't be done (no internet connection, say), it stops on the last release it reached and prints the commands to finish by hand. **Update now** can't do this, and tells you to update from a terminal instead.
+A server older than version 0.7.0 has to pass through 0.7.0 first. The script does this by itself, restarting once more on the way; if a step can't be done (no internet connection, say), it stops on the last release it reached and prints the commands to finish by hand.
 
 ### Going back to an earlier version
 

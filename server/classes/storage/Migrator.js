@@ -38,7 +38,9 @@
 //     as already at head instead of re-running SQL against populated tables.
 //   - Consolidation: a file declaring "-- @supersedes N" rebuilds everything up
 //     to v N in one shot. A database already past N records it WITHOUT running
-//     it; a database short of N is told which release to install first.
+//     it. One short of N runs what it lacks from closed/ first — the later
+//     migrations of the epochs consolidated away — and one from before those is
+//     told which release to install first. The rule is planMigrations().
 // ============================================================================
 
 import fs      from 'fs';
@@ -94,6 +96,12 @@ const SENTINEL_TABLE = 'node';
 // "this file reproduces everything up to and including v33". Anchored to a
 // comment at the start of a line so it can never be matched inside seed data.
 const SUPERSEDES_RE = /^--\s*@supersedes\s+(\d+)\s*$/m;
+
+// Beside the live stream, the migrations of closed epochs and what lists them.
+// ★ A FOLDER, because everything that lists the live one matches file names, so
+// nothing can run these on a fresh install by accident.
+const CLOSED_DIR      = 'closed';
+const CLOSED_MANIFEST = 'epochs.json';
 
 // How many pre-migration SQLite backups to retain (newest kept, older pruned).
 const BACKUP_KEEP = 3;
@@ -184,48 +192,138 @@ export function readMigrations(dir, dialect, onSkip = null) {
 }
 
 /**
- * Why this migration set cannot be brought onto a database whose ledger holds
- * `appliedVersions` — or null when it can. Two refusals, both explained at
- * _planPending: a downgrade (the database is past everything shipped), and a
- * consolidation the database has not reached the far side of.
+ * Everything a release ships to migrate with: the live stream, and the closed
+ * epochs it still carries (closed/, written by consolidate-migrations).
  *
- * ★ Exported for deploy/SchemaCheck.js, which asks it BEFORE update.sh stops
- * the running server — at boot, the answer arrives with the server already down.
- * One function, so the pre-check cannot pass a database the boot then refuses.
+ * `closed` is oldest first, each { epoch, from, opens, through, files }:
+ *   from     the version the epoch's baseline replaced. The files follow on from
+ *            it, so the baseline and seed themselves are not kept
+ *   opens    the epoch's seed: a database between the two never finished its
+ *            first start
+ *   through  its last version — the next epoch's `from`
+ * `problem` says what is wrong with closed/, or null. It is not thrown: only a
+ * database that needs those files is stopped by it (planMigrations).
  *
- * `release` is the stepping stone to update to first (EPOCH_FINAL_RELEASE), or
- * null for a downgrade or an epoch with none on record, and `through` the
- * schema version it brings the database to. The message is read by whoever
- * runs the update, not by a developer: it names the release, not the epoch.
- * `why` is the message without what to do about it, for a caller that does it
- * (deploy/SchemaCheck.js takes the box through the stepping stone itself).
- *
- * @returns {?{ message: string, why: string, release: ?string, through: ?number }}
+ * @returns {{ files: object[], closed: object[], problem: ?string }}
  */
-export function upgradeRefusal(files, appliedVersions) {
-    if (appliedVersions.length === 0) return null;   // fresh install, or adopted at boot
+export function readStream(dir, dialect, onSkip = null) {
+    const files = readMigrations(dir, dialect, onSkip);
+    const root  = path.join(dir, CLOSED_DIR);
+    if (!fs.existsSync(root)) return { files, closed: [], problem: null };
 
-    const applied      = new Set(appliedVersions);
-    const maxApplied   = Math.max(...appliedVersions);
-    const maxAvailable = files.length ? files[files.length - 1].version : 0;
-    if (maxApplied > maxAvailable) {
-        const why = `Database schema is at v${formatSchemaVersion(maxApplied)} but this build only ships ` +
-                    `migrations up to v${formatSchemaVersion(maxAvailable)}.`;
-        return { release: null, through: null, why,
-                 message: `${why} The server is older than the database (a downgrade) — update the server to continue.` };
+    try {
+        const Epochs_ = JSON.parse(fs.readFileSync(path.join(root, CLOSED_MANIFEST), 'utf8'));
+        const listed  = Object.assign({}, ...Epochs_.map(E_ => E_.files));
+        const found   = fs.readdirSync(root).filter(f => f.endsWith('.sql'));
+
+        for (const f of Object.keys(listed)) if (!found.includes(f)) throw new Error(`${f} is missing`);
+        for (const f of found) {
+            if (!listed[f]) throw new Error(`${f} is not in ${CLOSED_MANIFEST}`);
+            const sum = crypto.createHash('sha256').update(fs.readFileSync(path.join(root, f))).digest('hex');
+            if (sum !== listed[f]) throw new Error(`${f} has changed`);
+        }
+
+        // One unbroken line, from the oldest epoch to where the live baseline starts.
+        const next = [...Epochs_.slice(1).map(E_ => E_.from), files[0]?.supersedes];
+        Epochs_.forEach((E_, i) => {
+            if (E_.through !== next[i]) throw new Error(`epoch ${E_.epoch} ends at ${E_.through}, not ${next[i]}`);
+        });
+
+        const kept = readMigrations(root, dialect);
+        return {
+            files, problem: null,
+            closed: Epochs_.map(E_ => ({ ...E_, files: kept.filter(m => epochOf(m.version) === E_.epoch) })),
+        };
+    } catch (err) {
+        return { files, closed: [], problem: `${CLOSED_DIR}/: ${err.message}` };
+    }
+}
+
+/**
+ * What this release does to a database whose ledger holds `appliedVersions`:
+ * the steps, in order, or why it cannot.
+ *
+ * ★ THE ONE RULE, asked by the server at boot and by deploy/SchemaCheck.js
+ * BEFORE an update stops the running server — at boot, a refusal arrives with
+ * the server already down. One function, so the check cannot pass a database the
+ * boot then refuses.
+ *
+ * A consolidation file (one carrying "-- @supersedes N") is a regenerated
+ * baseline or seed: it reproduces, from scratch, everything the stream did up to
+ * v N. So, by what the ledger holds:
+ *
+ *   - Nothing from v N or before (fresh install) — RUN it. That is what it is
+ *     for. Not "an empty ledger": a first start cut off between the baseline and
+ *     the seed leaves the baseline's own row, and recording the seed then would
+ *     start the server with an empty catalog.
+ *   - At or past v N — RECORD it. Those tables exist and hold data; re-running
+ *     CREATE TABLE would fail, and re-running a seed would trample curated rows.
+ *     The database is already, by construction, in the state the file builds.
+ *   - Short of v N, inside an epoch this release still carries — run the carried
+ *     files ABOVE ITS HEAD, which brings it to v N, then record. ⚠ Above its
+ *     head, never "missing from its ledger": a database first installed in a
+ *     later epoch has none of the earlier ones' rows and must not run them.
+ *   - Short of all that — REFUSE, naming the stepping stone.
+ *
+ * ⚠ Adoption is EARNED, not assumed. The old squash was done by hand-emptying
+ * schema_migrations so the pre-migration adopt-at-head path would fire, which
+ * silently accepts whatever schema happens to be there. Requiring the ledger to
+ * prove it reached v N is the whole difference.
+ *
+ * A refusal is { message, why, release, through }. `release` is the stepping
+ * stone to update to first (EPOCH_FINAL_RELEASE), or null when no release helps,
+ * and `through` the schema version it brings the database to. The message is read
+ * by whoever runs the update, not by a developer: it names the release, not the
+ * epoch. `why` is the message without what to do about it, for a caller that
+ * does it (deploy/SchemaCheck.js).
+ *
+ * @param {object}   Stream_          - readStream()'s answer
+ * @param {number[]} appliedVersions
+ * @returns {{ refusal: ?object, steps: Array<{m: object, run: boolean}>, crosses: boolean }}
+ */
+export function planMigrations({ files, closed, problem }, appliedVersions) {
+    const refuse = (why, first = '', release = null, through = null) => ({
+        refusal: { release, through, why, message: first ? `${why} ${first}` : why }, steps: [], crosses: false });
+
+    const applied   = new Set(appliedVersions);
+    const head      = applied.size ? Math.max(...applied) : 0;
+    const oldest    = applied.size ? Math.min(...applied) : Infinity;
+    const available = files.length ? files[files.length - 1].version : 0;
+    if (head > available) {
+        return refuse(`Database schema is at v${formatSchemaVersion(head)} but this build only ships ` +
+                      `migrations up to v${formatSchemaVersion(available)}.`,
+                      `The server is older than the database (a downgrade) — update the server to continue.`);
     }
 
-    for (const m of files) {
-        if (applied.has(m.version) || m.supersedes === null || maxApplied >= m.supersedes) continue;
-        const release = EPOCH_FINAL_RELEASE[epochOf(m.supersedes)] ?? null;
-        const first   = release
-            ? `Update to ${release} first, let it start once, then update again.`
-            : `Install the final release of schema epoch ${epochOf(m.supersedes)} first, let it start once, then update again.`;
-        const why = `This database (schema v${formatSchemaVersion(maxApplied)}) is too old to update straight ` +
-                    `to this release, which starts from schema v${formatSchemaVersion(m.supersedes)}.`;
-        return { release, through: m.supersedes, why, message: `${why} ${first}` };
+    const live = files
+        .filter(m => !applied.has(m.version))
+        .map(m => ({ m, run: m.supersedes === null || oldest > m.supersedes }));
+
+    const short = applied.size ? live.find(({ m }) => m.supersedes !== null && head < m.supersedes) : null;
+    if (!short) return { refusal: null, steps: live, crosses: false };
+
+    // Damaged, so what it carries is unknown: no stepping stone can be named.
+    if (problem) return refuse(`This release cannot update this database: its older migrations are damaged (${problem}).`);
+
+    const start = closed[0]?.from ?? short.m.supersedes;
+    if (head < start) {
+        const release = EPOCH_FINAL_RELEASE[epochOf(start)] ?? null;
+        return refuse(
+            `This database (schema v${formatSchemaVersion(head)}) is too old to update straight ` +
+            `to this release, which starts from schema v${formatSchemaVersion(start)}.`,
+            release
+                ? `Update to ${release} first, let it start once, then update again.`
+                : `Install the final release of schema epoch ${epochOf(start)} first, let it start once, then update again.`,
+            release, start);
     }
-    return null;
+
+    if (closed.some(E_ => oldest > E_.from && head < E_.opens)) {
+        return refuse(`This server's first start was cut off before its database was complete, so there is ` +
+                      `nothing in it to update.`, `Uninstall it and install this release instead.`);
+    }
+
+    const kept = closed.flatMap(E_ => E_.files).filter(m => m.version > head).map(m => ({ m, run: true }));
+    return { refusal: null, steps: [...kept, ...live], crosses: true };
 }
 
 export class Migrator {
@@ -312,7 +410,8 @@ export class Migrator {
     async _runMigrations() {
         await this._ensureMigrationsTable();
 
-        const files   = this._discoverMigrations();
+        const Stream_ = this._discoverMigrations();
+        const files   = Stream_.files;
         const applied = await this._loadApplied();
 
         // First contact with a database that predates the migration system.
@@ -328,74 +427,37 @@ export class Migrator {
 
         this._verifyChecksums(applied, files);
 
-        // Downgrade protection: if the database has been migrated by a newer build
-        // than this one ships, its schema head exceeds our highest migration.
-        // Running would risk operating against a schema this code doesn't know, so
-        // fail fast rather than corrupt data.
-        // The same rule deploy/SchemaCheck.js asks before update.sh stops anything.
-        const refusal = upgradeRefusal(files, [...applied.keys()]);
+        const { refusal, steps, crosses } = planMigrations(Stream_, [...applied.keys()]);
         if (refusal) throw new Error(refusal.message);
-
-        const pending = files.filter(m => !applied.has(m.version));
-        if (pending.length === 0) {
+        if (steps.length === 0) {
             log(this.app, 'INFO', 'Migrator', `Schema up to date (${applied.size} migration(s) applied)`);
             return;
         }
-
-        const plan = this._planPending(pending, applied);
+        if (crosses) {
+            this._verifyChecksums(applied, Stream_.closed.flatMap(E_ => E_.files));
+            log(this.app, 'INFO', 'Migrator',
+                `Database is from an earlier schema epoch (v${formatSchemaVersion(Math.max(...applied.keys()))}) — ` +
+                `running what it lacks of it first`);
+        }
 
         // ★ Back up even when every step is only ADOPTED. Adopting a consolidation
         // changes no data, but it writes the new epoch into the ledger, and the
         // release before refuses that ledger as a downgrade, so going back needs
         // this copy as much as after a migration that ran SQL.
-        await this._backupIfSqlite(pending);
+        const head = steps[steps.length - 1].m.version;
+        await this._backupIfSqlite(head);
 
         let ran = 0, adopted = 0;
-        for (const { m, run } of plan) {
+        for (const { m, run } of steps) {
             if (run) { await this._apply(m);  ran++; }
             else     { await this._adopt(m);  adopted++; }
         }
 
-        const head  = pending[pending.length - 1].version;
         const parts = [];
         if (ran)     parts.push(`applied ${ran}`);
         if (adopted) parts.push(`adopted ${adopted}`);
         log(this.app, 'INFO', 'Migrator',
             `Migrations: ${parts.join(', ')}; schema now at v${formatSchemaVersion(head)}`);
-    }
-
-    /**
-     * Decide, for each pending migration, whether its SQL runs or is merely
-     * recorded — and refuse the boot outright when neither is safe.
-     *
-     * A consolidation file (one carrying "-- @supersedes N") is a regenerated
-     * baseline: it reproduces, from scratch, everything the stream did up to v N.
-     * That makes it right for exactly two databases and wrong for a third.
-     *
-     *   - Nothing in the ledger from v N or before (fresh install) — RUN it. That
-     *     is what it is for. Not "an empty ledger": a first start cut off between
-     *     the baseline and the seed leaves the baseline's own row, and recording
-     *     the seed then would start the server with an empty catalog.
-     *   - Ledger already at or past v N — RECORD it. Those tables exist and hold
-     *     data; re-running CREATE TABLE would fail, and re-running a seed that
-     *     reloads catalog tables would trample curated rows. The database is
-     *     already, by construction, in the state the file builds.
-     *   - Ledger short of v N — REFUSE. This is the case that must not be
-     *     guessed at: the database sits somewhere mid-stream, the files that
-     *     would carry it to v N have been pruned from this release, and neither
-     *     running nor skipping the baseline produces a correct schema. The
-     *     stepping stone is the last release of the previous epoch, which still
-     *     ships those files.
-     *
-     * ⚠ Adoption is EARNED, not assumed. The old squash was done by hand-emptying
-     * schema_migrations so the pre-migration adopt-at-head path would fire, which
-     * silently accepts whatever schema happens to be there. Requiring the ledger
-     * to prove it reached v N is the whole difference.
-     */
-    _planPending(pending, applied) {
-        // The REFUSE case never reaches here — upgradeRefusal() threw first.
-        const oldest = Math.min(...applied.keys());   // Infinity when empty
-        return pending.map(m => ({ m, run: m.supersedes === null || oldest > m.supersedes }));
     }
 
     // Highest applied migration version (0 when none).
@@ -411,12 +473,12 @@ export class Migrator {
 
     _discoverMigrations() {
         const skipped = [];
-        const files = readMigrations(this.dir, this.db.dialect, (v, n, d) => {
+        const Stream_ = readStream(this.dir, this.db.dialect, (v, n, d) => {
             skipped.push({ version: v, name: n });
             log(this.app, 'DEBUG', 'Migrator', `Skipping v${v} (${n}) — no ${d} or generic variant`);
         });
-        this._refuseWithoutBaseline(files, skipped);
-        return files;
+        this._refuseWithoutBaseline(Stream_.files, skipped);
+        return Stream_;
     }
 
     /**
@@ -516,7 +578,7 @@ export class Migrator {
     // BACKUP (SQLite only — the DB is a single file, so a copy is the rollback)
     // ========================================================================
 
-    async _backupIfSqlite(pending) {
+    async _backupIfSqlite(head) {
         if (this.db.dialect !== 'sqlite') return;   // Postgres backups are ops' job (pg_dump)
 
         const dbPath = this.db.config?.path;
@@ -529,7 +591,6 @@ export class Migrator {
             log(this.app, 'WARN', 'Migrator', `WAL checkpoint before backup failed (continuing): ${err.message}`);
         }
 
-        const head = pending[pending.length - 1].version;
         const last = this._backedUpAlready(dbPath, head);
         if (last) {
             log(this.app, 'INFO', 'Migrator', `Database already backed up and unchanged since: ${last}`);

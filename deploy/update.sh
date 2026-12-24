@@ -99,7 +99,7 @@ fi
 # anything is stopped: the server refuses the same jump at boot, but by then the
 # old server is down and `current` flipped, leaving the server off until a hand
 # rollback. Refused here, the running release is untouched. Same rule as the
-# boot (Migrator.upgradeRefusal) — see deploy/SchemaCheck.js.
+# boot (Migrator.planMigrations) — see deploy/SchemaCheck.js.
 if ! "$(command -v node)" --no-warnings "$RELEASE_DIR/deploy/SchemaCheck.js"; then
     if [ "$VERSION" != "$CURRENT" ]; then rm -rf "$RELEASE_DIR"; fi
     # Re-read: a stepping stone the check DID install leaves the box on it.

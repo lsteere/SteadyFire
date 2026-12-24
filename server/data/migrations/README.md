@@ -60,7 +60,7 @@ node server/tools/consolidate-migrations.mjs --check-live
 ```
 
 Generates `<N>001_baseline` + `<N>002_seed` for the next epoch, verifies them,
-and deletes the superseded files.
+and moves the epoch's own migrations to `closed/`.
 
 **The source is the stream, not the live database.** The tool builds a scratch
 database by applying the *current* stream to an empty file and reads the new
@@ -90,19 +90,46 @@ The baseline carries a marker naming what it reproduces:
 |---|---|
 | Empty (fresh install) | **Runs** it — that's what it's for |
 | At or past v33 | **Records** it, executes nothing |
-| Below v33 | **Refuses to boot**, names the release to install first |
+| Below v33, inside an epoch still carried | **Runs** the files it lacks from `closed/`, then records it |
+| Below all of those | **Refuses to boot**, names the release to install first |
 
 Adoption is *earned*. The first squash was made to work by hand-emptying
 `schema_migrations` so the pre-migration adopt-at-head path would fire — which
 accepts whatever schema happens to be there without checking. Requiring the
 ledger to prove it reached the superseded version is the whole difference.
 
-The third row is why superseded files are **always** deleted, never left beside
-the new ones: a stream holding both would break the case it looks like it
-protects, because a fresh install would replay the old files and then run the
-new baseline against the tables it just built. The superseded files live in git
-history and in the release tag, which is also the stepping stone for a box too
-far back to adopt.
+The rule is one function, `planMigrations()` in `Migrator.js`, asked by the
+server at boot and by `deploy/SchemaCheck.js` before an update stops anything.
+
+### closed/ — the epochs still carried
+
+A server that skipped the last release before a consolidation still updates in
+one step, because the release carries what it lacks:
+
+- **Only the migrations after the epoch's seed.** Its baseline and seed rebuild
+  what the epoch before ended with, so the first file kept follows on from there
+  and the two big files are deleted.
+- **A folder of their own**, never beside the live files: a fresh install would
+  replay them and then run the new baseline against the tables it just built.
+  Everything that lists this directory matches file names, so nothing sees them.
+- **Run by "above the database's head"**, never "missing from its ledger": a
+  database first installed in a later epoch lacks every one of them and must not
+  run any.
+- `epochs.json` lists each epoch's files with their sha256. A missing or changed
+  file stops a database that needs it, `make-release.sh` and the next
+  consolidation; one that is up to date still starts.
+
+The tool writes nothing until a database from **every** version of the epoch has
+come out of the real `Migrator` identical to a fresh install.
+
+Every epoch from 5 on is carried. Dropping one brings back a required stop, which
+the app's **Update now** cannot take: name its last release in
+`EPOCH_FINAL_RELEASE` (`shared/SchemaVersion.js`) in the same change. The epochs
+before 5 are gone, so anything older than v0.7.0-alpha goes through that release.
+
+★ **Code that puts old data right at boot stays as long as its epoch is carried.**
+A server can go from the oldest carried version straight to this one, without ever
+starting a release in between. Better: put the data right in a migration.
 
 ## What's seeded (three buckets)
 

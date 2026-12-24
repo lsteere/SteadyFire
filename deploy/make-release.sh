@@ -161,6 +161,13 @@ for kind in baseline seed; do
     compgen -G "$STAGE/server/data/migrations/*_$kind.sqlite.sql" >/dev/null \
         || fail "Manifest check failed: no schema $kind in server/data/migrations/."
 done
+# The migrations of closed epochs, for a server behind by more than one: each
+# file listed, there and unchanged. A server that needs them could not update.
+(cd "$STAGE" && node --no-warnings --input-type=module -e '
+    const { readStream } = await import(process.cwd() + "/server/classes/storage/Migrator.js");
+    const { problem } = readStream("server/data/migrations", "sqlite");
+    if (problem) { console.error(problem); process.exit(1); }') \
+    || fail "Manifest check failed: the closed epochs in server/data/migrations/closed/ are damaged (see above)."
 
 # YoLink device definitions are a DIRECTORY of per-type files, so a name check
 # can't cover them. Compare the staged count against the packaged ref itself —
