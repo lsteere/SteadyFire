@@ -181,6 +181,14 @@ got=$(find "$STAGE/$YOLINK_DIR" -maxdepth 1 -name '*.json' 2>/dev/null | wc -l)
 
 node --check "$STAGE/server/Server.js" || fail "server/Server.js does not parse."
 
+# --- Nothing private of this server's in it ----------------------------------
+# A published release cannot be corrected. Searches what is about to be packed for
+# the real passwords, keys, accounts and device ids of the server in THIS checkout
+# (.env, config.json, the key folders, the database). It never prints one.
+say "Looking for this server's private values..."
+node --no-warnings "$ROOT/scripts/check-release-secrets.mjs" "$STAGE" \
+    || fail "Something private is in the release, or it could not be checked (see above). Nothing was packed."
+
 # --- Pack --------------------------------------------------------------------
 OUT="$OUTDIR/$SLUG-$VERSION.tar.gz"
 # Stored as root's and writable by nobody else, not as the builder's account
