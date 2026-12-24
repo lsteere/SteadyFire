@@ -21,7 +21,7 @@ import path from 'path';
 import { log, isDebug } from '../../../../shared/Utils.js';
 import { NAME as BRAND } from '../../../../shared/Brand.js';
 import { clusterValues, fromAppValue, toAppValue } from './MatterValues.js';
-import { advertFields } from './MatterCommissioning.js';
+import { advertFields, waitingOnNetwork } from './MatterCommissioning.js';
 import { createBluetooth } from './MatterBluetooth.js';
 import { pairingSearch } from './MatterPairingSearch.js';
 import { createPhoneRadio } from './MatterPhoneRadio.js';
@@ -332,7 +332,7 @@ export class MatterFabric {
      * @returns {Promise<object[]>} advertisements, the newest of each device
      */
     async discoverCommissionable() {
-        const { Seconds, CommissioningClient } = this._Lib;
+        const { Seconds, CommissioningClient, MdnsService } = this._Lib;
         // ★★ ONLY WHAT IS HEARD DURING THIS SCAN (user, 2026-11-30): a device
         // waiting to be added is one announcing itself NOW. The library's
         // Bluetooth scanner also reports what it remembers, and forgets only
@@ -351,6 +351,12 @@ export class MatterFabric {
         for (const Peer of Found_) {
             const Descriptor_ = await Peer.act(Agent => Agent.get(CommissioningClient).descriptor);
             if (!Descriptor_) continue;
+            const Fields_ = advertFields(Descriptor_, this._Lib);
+            if (Fields_.over_bluetooth) By_Device.set(Fields_.instance_name, Fields_);
+        }
+        // One on the network is read from what it says now (see waitingOnNetwork),
+        // and wins over the same device heard over Bluetooth.
+        for (const Descriptor_ of await waitingOnNetwork(this._Node.env.get(MdnsService).names, this._Lib)) {
             const Fields_ = advertFields(Descriptor_, this._Lib);
             By_Device.set(Fields_.instance_name, Fields_);
         }

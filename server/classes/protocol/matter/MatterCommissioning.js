@@ -436,3 +436,47 @@ export function advertFields(Descriptor_, Lib_) {
         port:                Ips_[0]?.port ?? 0,
     };
 }
+
+const _WAITING_SUFFIX = '._matterc._udp.local';
+
+/**
+ * The devices on the network whose pairing window is open now, as descriptors
+ * for advertFields.
+ *
+ * ★★ READ FROM THE LIVE RECORDS, never from the library's scanner: that copies a
+ * device's announcement once and keeps the copy for as long as the device is
+ * heard. A device may go on announcing itself after its window closes, saying so
+ * (CM=0) under the same name; the scanner still reported it open, and a shared
+ * hub's card stayed on Home all night (2026-12-24, matter.js 0.18.2).
+ *
+ * @param {object} Names  the library's DnssdNames
+ * @param {object} Lib_   the library's DiscoveryData, IpService and Diagnostic
+ * @returns {Promise<object[]>}
+ */
+export async function waitingOnNetwork(Names, Lib_) {
+    const Waiting = [];
+    for (const Name of [...Names.discoveredNames]) {
+        const qname = Name.qname.toLowerCase();
+        // `_CM._sub._matterc…` and the like are lists of devices, not a device.
+        if (!qname.endsWith(_WAITING_SUFFIX) || qname.startsWith('_')) continue;
+
+        const commissioning_mode = Number(Name.parameters.get('CM'));
+        const discriminator      = Number(Name.parameters.get('D') ?? NaN);
+        if (![1, 2].includes(commissioning_mode) || !Number.isInteger(discriminator)) continue;
+
+        const Service = new Lib_.IpService(Name.qname, Lib_.Diagnostic.via('waiting-devices'), Names);
+        const addresses = [...Service.addresses].map(Address => ({ ...Address, type: 'udp' }));
+        await Service.close();
+        // No address left: it has gone quiet, and only its longest record remains.
+        if (addresses.length === 0) continue;
+
+        Waiting.push({
+            ...Lib_.DiscoveryData(Name.parameters),
+            deviceIdentifier: Name.qname.split('.')[0],
+            D:  discriminator,
+            CM: commissioning_mode,
+            addresses,
+        });
+    }
+    return Waiting;
+}
