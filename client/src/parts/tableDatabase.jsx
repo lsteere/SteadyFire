@@ -37,64 +37,78 @@ export default function DatabaseTable({ database }) {
             : null;
 
     return (
-        <table className="w-full font-md">
-            <tbody>
-                <tr>
-                    <td>{t('monitor.db_database')}</td>
-                    <td>{[_DIALECT_NAME[database.dialect] ?? database.dialect,
-                          database.size_bytes != null && formatBytes(database.size_bytes)].filter(Boolean).join(' · ')}</td>
-                    <td className="text-right">{verdict}</td>
-                </tr>
-                {Check_?.integrity === 'problem' && (
+        <>
+            <table className="w-full font-md">
+                <tbody>
                     <tr>
-                        <td className="text-danger" colSpan={3}>
-                            {t('monitor.db_integrity_problem', { detail: Check_.integrity_detail ?? '' })}
-                        </td>
+                        <td>{t('monitor.db_database')}</td>
+                        <td>{[_DIALECT_NAME[database.dialect] ?? database.dialect,
+                              database.size_bytes != null && formatBytes(database.size_bytes)].filter(Boolean).join(' · ')}</td>
+                        <td className="text-right">{verdict}</td>
                     </tr>
-                )}
-                <tr>
-                    <td>{t('monitor.db_free')}</td>
-                    <td colSpan={2}>
-                        {!database.can_compact
-                            ? <span className="dim">{t('monitor.db_self_compacting')}</span>
-                            : database.free_bytes != null && (
-                                <>
-                                    {t('monitor.db_free_value', { free: formatBytes(database.free_bytes), percent })}
-                                    {database.compact_due && <span className="dim"> · {t('monitor.db_compact_tonight')}</span>}
-                                </>
-                            )}
-                    </td>
-                </tr>
-                {database.can_compact && (
+                    {Check_?.integrity === 'problem' && (
+                        <tr>
+                            <td className="text-danger" colSpan={3}>
+                                {t('monitor.db_integrity_problem', { detail: Check_.integrity_detail ?? '' })}
+                            </td>
+                        </tr>
+                    )}
                     <tr>
-                        <td>{t('monitor.db_compacted')}</td>
+                        <td>{t('monitor.db_free')}</td>
                         <td colSpan={2}>
-                            {Check_?.compacted_at
-                                ? t('monitor.db_compacted_value', { when: when(Check_.compacted_at), freed: formatBytes(Check_.reclaimed_bytes ?? 0) })
-                                : <span className="dim">{t('monitor.db_never_compacted')}</span>}
-                            {Check_?.compact_error && (
-                                <div className="dim">{t('monitor.db_compact_failed', { message: Check_.compact_error })}</div>
-                            )}
+                            {!database.can_compact
+                                ? <span className="dim">{t('monitor.db_self_compacting')}</span>
+                                : database.free_bytes != null && (
+                                    <>
+                                        {t('monitor.db_free_value', { free: formatBytes(database.free_bytes), percent })}
+                                        {database.compact_due && <span className="dim"> · {t('monitor.db_compact_tonight')}</span>}
+                                    </>
+                                )}
                         </td>
                     </tr>
-                )}
-                <tr>
-                    <td>{t('monitor.db_checked')}</td>
-                    <td colSpan={2}>
-                        {Check_?.checked_at
-                            ? when(Check_.checked_at)
-                            : <span className="dim">{t('monitor.db_not_checked')}</span>}
-                    </td>
-                </tr>
-                {(Check_?.tables ?? []).map(Table_ => (
-                    <tr key={Table_.table}>
-                        <td className="dim">{t(`monitor.db_table_${Table_.table}`)}</td>
-                        <td className="dim" colSpan={2}>
-                            {t('monitor.db_rows', { count: Table_.rows, rows: Table_.rows.toLocaleString() })}
+                    {database.can_compact && (
+                        <tr>
+                            <td>{t('monitor.db_compacted')}</td>
+                            <td colSpan={2}>
+                                {Check_?.compacted_at
+                                    ? t('monitor.db_compacted_value', { when: when(Check_.compacted_at), freed: formatBytes(Check_.reclaimed_bytes ?? 0) })
+                                    : <span className="dim">{t('monitor.db_never_compacted')}</span>}
+                                {Check_?.compact_error && (
+                                    <div className="dim">{t('monitor.db_compact_failed', { message: Check_.compact_error })}</div>
+                                )}
+                            </td>
+                        </tr>
+                    )}
+                    <tr>
+                        <td>{t('monitor.db_checked')}</td>
+                        <td colSpan={2}>
+                            {Check_?.checked_at
+                                ? when(Check_.checked_at)
+                                : <span className="dim">{t('monitor.db_not_checked')}</span>}
                         </td>
                     </tr>
-                ))}
-            </tbody>
-        </table>
+                </tbody>
+            </table>
+            {/* A table of its own, so the long values above do not take the
+                width the names need. Headed as the device counts below are. */}
+            {Check_?.tables?.length > 0 && (
+                <table className="w-full font-md">
+                    <thead>
+                        <tr className="dim">
+                            <th className="text-left fw-normal">{t('monitor.db_col_records')}</th>
+                            <th className="text-right fw-normal">{t('monitor.db_col_rows')}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {Check_.tables.map(Table_ => (
+                            <tr key={Table_.table}>
+                                <td>{t(`monitor.db_table_${Table_.table}`)}</td>
+                                <td className="text-right">{Table_.rows.toLocaleString()}</td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            )}
+        </>
     );
 }
