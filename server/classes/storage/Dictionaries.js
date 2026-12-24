@@ -623,8 +623,8 @@ export class Dictionaries {
      * Choose the ONE type that represents an endpoint, out of the several a
      * protocol may declare for it.
      *
-     * An endpoint can conform to more than one device type: at most one
-     * APPLICATION type (class 'Simple' — what the endpoint is for), any number
+     * An endpoint can conform to more than one device type: an APPLICATION type
+     * (class 'Simple' — what the endpoint is for) and any it extends, any number
      * of UTILITY types riding alongside it, and on a root endpoint the type
      * standing for the node itself. Taking the first entry off the wire is a
      * coin flip between them, and it lands wrong: a lock listing OTARequestor
@@ -633,7 +633,9 @@ export class Dictionaries {
      * ever saw the utility type that won the toss.
      *
      * Precedence, and each rank is load-bearing:
-     *   1. 'Simple' — the application type; what the endpoint DOES
+     *   1. 'Simple' — the application type; what the endpoint DOES. Of several,
+     *                 the most specific: Matter has a wall switch declare On/Off
+     *                 Plug-in Unit too, for older clients, in either order
      *   2. 'Node'   — the root; isNodeEndpointType then excludes it as always
      *   3. first    — a utility-only endpoint (ElectricalSensor, PowerSource,
      *                 BridgedNode on their own endpoints) is a real service and
@@ -654,9 +656,24 @@ export class Dictionaries {
 
         const classOf = (c) => this.ENDPOINT_TYPE_DICT?.[protocol]?.[c.endpoint_type_id]?.class ?? null;
 
-        return candidates.find(c => classOf(c) === 'Simple')
+        const simple = candidates.filter(c => classOf(c) === 'Simple');
+
+        return simple.find(c => !simple.some(o => this._extendsType(protocol, o.endpoint_type_id, c.endpoint_type_id)))
             ?? candidates.find(c => classOf(c) === 'Node')
             ?? candidates[0];
+    }
+
+    /** Does one endpoint type extend another, directly or through the types between (endpoint_type_dict.superset)? */
+    _extendsType(protocol, endpoint_type_id, base_type_id) {
+        const seen = new Set();
+        let id = endpoint_type_id;
+        while (id != null && !seen.has(id)) {
+            seen.add(id);
+            const base = this.ENDPOINT_TYPE_DICT?.[protocol]?.[id]?.superset;
+            id = base ? this.endpointTypeId(protocol, { endpoint_type: base }) : null;
+            if (id === base_type_id) return true;
+        }
+        return false;
     }
 
     /**
