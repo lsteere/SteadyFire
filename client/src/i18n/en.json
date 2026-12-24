@@ -894,6 +894,8 @@
   "range.span_below": "Below {to} {unit}",
   "range.span_between": "{from} to below {to} {unit}",
   "range.view_now": "Now",
+  "range.view_back_at": "Back to {name} at {at} {unit}",
+  "range.view_back_below": "Back to {name} below {at} {unit}",
   "range.view_no_band": "In no band right now — it cannot be read.",
   "range.view_none": "No range is attached to this attribute.",
   "range.view_none_hint": "Attach one from Settings › Attributes on this page.",

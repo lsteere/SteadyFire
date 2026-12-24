@@ -895,6 +895,8 @@
   "range.span_below": "Menos de {to} {unit}",
   "range.span_between": "De {from} a menos de {to} {unit}",
   "range.view_now": "Ahora",
+  "range.view_back_at": "Vuelve a {name} a partir de {at} {unit}",
+  "range.view_back_below": "Vuelve a {name} por debajo de {at} {unit}",
   "range.view_no_band": "En ninguna franja ahora — no se puede leer.",
   "range.view_none": "Este atributo no tiene un rango.",
   "range.view_none_hint": "Asigne uno en Ajustes › Atributos de esta página.",

@@ -22,13 +22,15 @@
 // cards): tapping a card opens its page.
 //
 // The band in force is the SERVER's (reading.band), never worked out here —
-// the client only draws. Span edges are shown in the unit the value is shown
+// the client only draws. While Settle keeps the value in a band whose span it
+// has left, the band says where it changes back (settleHolds) — else "Now" sits
+// on a span the value above it is plainly not in. Span edges are shown in the unit the value is shown
 // in, so a °C Range under a °F reading does not read as two different scales.
 // ============================================================================
 
 import { createContext, useContext, useState, useCallback } from 'react';
 import { COMMANDS, canRun, formatDurationHMS } from '../../../shared/Shared.js';
-import { sortedBands, convertRangeUnit } from '../../../shared/Ranges.js';
+import { sortedBands, convertRangeUnit, toRangeUnit, settleHolds } from '../../../shared/Ranges.js';
 import Sheet from './sheet.jsx';
 import { readingValueText, isTemperatureType, tempUnitLabel } from '../utils/display.js';
 import { readingCid, readingLabel, readingDescriptor } from '../utils/attributes.js';
@@ -91,6 +93,9 @@ function RangeSheet({ open, reading: r, ranges, onClose }) {
         return Number.isFinite(n) ? n.toLocaleString(undefined, { maximumFractionDigits: 1 }) : '…';
     };
     const bands = Range_ ? sortedBands(Range_) : [];
+    const holds = Range_ && r.value != null && r.value !== ''
+        ? settleHolds(Range_, toRangeUnit(Number(r.value), desc, Range_.unit), held.band_id)
+        : null;
     const span  = i => i === 0
         ? t('range.span_below',   { to: edge(bands[1]?.lower_bound), unit })
         : i === bands.length - 1
@@ -134,6 +139,12 @@ function RangeSheet({ open, reading: r, ranges, onClose }) {
                                 <span className="font-md grow">{span(i)}</span>
                                 {now && <span className="font-md shrink-0">{t('range.view_now')}</span>}
                             </div>
+                            {now && holds && (
+                                <span className="font-sm dim">
+                                    {t(holds.rising ? 'range.view_back_at' : 'range.view_back_below',
+                                       { name: holds.band.name, at: edge(holds.at), unit })}
+                                </span>
+                            )}
                             {b.dwell_seconds > 0 && (
                                 <span className="font-sm dim">{t('range.dwell_label')} {formatDurationHMS(b.dwell_seconds)}</span>
                             )}

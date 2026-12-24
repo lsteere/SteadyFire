@@ -127,6 +127,34 @@ export function bandForValue(Range_, value, current_band_id = null) {
     return found;
 }
 
+/**
+ * Is SETTLE what keeps a value in the band it is in — past the real edge, not
+ * yet far enough to change back? Then where it will: `{ band, at, rising }`, the
+ * better band and the value it returns at (rising: that value or more; else
+ * below it). Null otherwise, a band kept by a wait included.
+ *
+ * @param {object}      Range_
+ * @param {number|null} value            - already in the Range's unit
+ * @param {number|null} current_band_id  - the band the server says it is in
+ */
+export function settleHolds(Range_, value, current_band_id) {
+    if (!Number.isFinite(value)) return null;
+    const bands   = sortedBands(Range_);
+    const current = bands.findIndex(b => b.band_id === current_band_id);
+    if (current < 0) return null;
+    if (current + 1 < bands.length) {
+        const edge = bands[current + 1].lower_bound;
+        const at   = edge + settleAt(Range_, current + 1).up;
+        if (value >= edge && value < at) return { band: bands[current + 1], at, rising: true };
+    }
+    if (current > 0) {
+        const edge = bands[current].lower_bound;
+        const at   = edge - settleAt(Range_, current).down;
+        if (value < edge && value >= at) return { band: bands[current - 1], at, rising: false };
+    }
+    return null;
+}
+
 /** One band of a Range by id, or null. */
 export function bandById(Range_, band_id) {
     return (Range_?.bands || []).find(b => b.band_id === band_id) ?? null;
