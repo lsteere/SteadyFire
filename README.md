@@ -36,7 +36,7 @@ A Matter device can be in more than one app at once. If yours are already in App
 
 | Component | Requirement |
 |---|---|
-| Hardware | Raspberry Pi 4/5 with 2+ GB of RAM. It runs well on a Pi 3, but with 1 GB of RAM you will need to run it headless and may want to limit optional features such as TTS. |
+| Hardware | Raspberry Pi 4/5 with 2+ GB of RAM. It also runs well on a Pi 3, but with 1 GB of RAM you will need to run it headless and may want to limit optional features such as TTS. |
 | OS | **Raspberry Pi OS, 64-bit only** — the only OS SteadyFire has been tested on. Other 64-bit Linux may work, but haven't been tested. The installer refuses to run on a 32-bit system. |
 | Node.js | Nothing to do: the installer uses a Node.js 22 or newer that is already there, and otherwise installs its own copy (Node.js 24, kept apart from the rest of the system) |
 
