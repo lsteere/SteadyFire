@@ -40,7 +40,7 @@ A Matter device can be in more than one app at once. If yours are already in App
 | OS | **Raspberry Pi OS, 64-bit only** — the only OS SteadyFire has been tested on. Other 64-bit Linux may work, but haven't been tested. The installer refuses to run on a 32-bit system. |
 | Node.js | Nothing to do: the installer uses a Node.js 22 or newer that is already there, and otherwise installs its own copy (Node.js 24, kept apart from the rest of the system) |
 
-> **⚠️ Read this one.** A Pi 3, 4, 5 or Zero 2 W is 64-bit *hardware* — but Raspberry Pi Imager will happily write the **32-bit** Raspberry Pi OS onto it, and then `uname -m` prints `armv7l` and SteadyFire won't install. Choose a **64-bit** image (in Raspberry Pi Imager, look under *Raspberry Pi OS (other)* if the 64-bit build isn't offered as the default). There is no way to convert an existing 32-bit install — it needs a fresh card.
+> **⚠️ Read this.** A Pi 3, 4, 5 or Zero 2 W is 64-bit *hardware* — but Raspberry Pi Imager will happily write the **32-bit** Raspberry Pi OS onto it, and SteadyFire won't install. Choose a **64-bit** image (in Raspberry Pi Imager, look under *Raspberry Pi OS (other)* if the 64-bit build isn't offered as the default). There is no way to convert an existing 32-bit install — it needs a fresh card.
 >
 > Older boards — the Pi 1, Pi 2, and the original Pi Zero and Zero W — are 32-bit hardware. They can't run a 64-bit OS, so SteadyFire can't be installed on them at all.
 
