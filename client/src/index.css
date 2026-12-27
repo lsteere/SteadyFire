@@ -2186,7 +2186,7 @@ h1 img {
 .status-pip {
     /* Named because the disc's diameter is derived from it (see --pip-size on
        the Thread badge): the ring is part of the box, so a pip that must hold a
-       given glyph is that glyph plus two rings. */
+       given glyph is that glyph, the color showing around it, and two rings. */
     --pip-ring-w: 2px;
     position: absolute;
     right: -5px;
@@ -2510,10 +2510,13 @@ button.reading-tag { border: none; font-family: inherit; cursor: pointer; }
    --icon-size-xs, which is the size of the repeat mark ALREADY INSIDE the disc —
    a 10px disc holding a 10px glyph behind a 2px ring shows no glyph at all, and
    color cannot carry active-vs-standby on its own. So the diameter is derived
-   instead of picked: the disc is exactly its glyph plus its two rings, which
-   lands on 14px and needs no new rung on a ladder that has no room for one.
-   Deriving it also states the real constraint — the disc exists to hold that
-   mark — where a fourth number would only have recorded the outcome.
+   instead of picked: its glyph (drawn 1px under the rung here), 1.5px of color
+   on every side of it, and its two rings, which lands on 14px and needs no new
+   rung on a ladder that has no room for one. The color around the glyph is what
+   makes the arrows readable — a disc that ended at their tips (2026-12-26) did
+   not. The ring thins to 1px to pay for it, so the disc covers no more of the
+   "Th" underneath than its glyph and two full rings would. The "!" of a device
+   on another network is one thin mark, and is just that: glyph plus rings.
 
    Scoped to this context on purpose. Everywhere else the badge appears the
    Thread mark is at the full rung, where the 18px pip is already in proportion;
@@ -2531,6 +2534,15 @@ button.reading-tag { border: none; font-family: inherit; cursor: pointer; }
 }
 .card-flow--device .thread-repeater-pip {
     --pip-size: calc(var(--icon-size-xs) + 2 * var(--pip-ring-w));
+}
+.card-flow--device .thread-repeater-pip:not(.status-pip--secondary) {
+    --pip-ring-w: 1px;
+    --pip-glyph: calc(var(--icon-size-xs) - 1px);
+    --pip-size: calc(var(--pip-glyph) + 3px + 2 * var(--pip-ring-w));
+}
+.card-flow--device .thread-repeater-pip .icon {
+    width:  var(--pip-glyph);
+    height: var(--pip-glyph);
 }
 .card-flow--device .card-flow-power .icon {
     width:  var(--icon-size);
