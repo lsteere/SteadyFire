@@ -95,7 +95,7 @@ const _STROKE = 1.5;
 const _PROTO_STROKE = 2.5;
 
 // Mirror the size constants into CSS custom properties so CSS-sized icons
-// (.card-icon, .btn-icon--small, .tile-btn-icon, .mode-card-icon)
+// (.card-icon, .btn-icon--small, .tile-btn-icon)
 // resolve to the exact same values as the JS `size` prop.
 // Called once at boot from main.jsx — no CSS-side literal exists, so there's
 // nothing to keep in sync.

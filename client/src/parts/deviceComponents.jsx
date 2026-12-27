@@ -317,7 +317,7 @@ export function PictureChip({ svc, online = true, variant = 'detail' }) {
     const text = readingValueText(r, settings);
     if (!text) return null;
     // With no Range attached it is a caption, in the card's own shade
-    // (--band-caption-*); a Range makes it a graded chip like any other.
+    // (index.css [data-caption]); a Range makes it a graded chip like any other.
     // ★ A Range on it also NAMES the band in force here — "1 lux · Dim"
     // (2026-11-29, user decision). The chips below stay word-free (the shade
     // says it), but this is the one line the picture owns, as the worst
@@ -345,7 +345,7 @@ function TagChip({ reading, open, children, ...rest }) {
 }
 
 // ReadingTags — readings as chips: a short name and the value, filled by the
-// LEVEL of the band its Range puts it in (data-level → --band-N-bg/-ink). No
+// LEVEL of the band its Range puts it in (index.css .reading-tag[data-level]). No
 // band word on the tag (design/Ranges_Design.md §1.4): the shade says it.
 // A descriptor that is not a measurement ("AC") is its value alone — its name
 // would add nothing. Which chips a service shows is its placements' question

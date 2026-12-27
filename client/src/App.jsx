@@ -167,26 +167,14 @@ export default function App() {
             body.setProperty('--text-bright',      '#000000');
             root.setProperty('--text-muted',       '#888888');
             body.setProperty('--text-muted',       '#888888');
-            root.setProperty('--online-badge-bg',  '#e8f5e9');
-            body.setProperty('--online-badge-bg',  '#e8f5e9');
-            root.setProperty('--card-online',      '#c8e6c9');
-            body.setProperty('--card-online',      '#c8e6c9');
             root.setProperty('--offline-badge-bg', '#ffebee');
             body.setProperty('--offline-badge-bg', '#ffebee');
-            root.setProperty('--card-offline',     '#ffcdd2');
-            body.setProperty('--card-offline',     '#ffcdd2');
-            root.setProperty('--endpoint-border',  '#bbdefb');
-            body.setProperty('--endpoint-border',  '#bbdefb');
             root.setProperty('--table-divider',    '#e0e0e0');
             body.setProperty('--table-divider',    '#e0e0e0');
             root.setProperty('--primary-value',    '#ff8f00');
             body.setProperty('--primary-value',    '#ff8f00');
-            root.setProperty('--wifi-bar-active',  '#888888');
-            body.setProperty('--wifi-bar-active',  '#888888');
             root.setProperty('--toggle-track',     '#888888');
             body.setProperty('--toggle-track',     '#888888');
-            root.setProperty('--svg-icon-filter',  'none');
-            body.setProperty('--svg-icon-filter',  'none');
             // The icon teal, deepened for a white page. The dark theme's #5dc6b2
             // is lightness 73 on white against a disabled glyph's 79, so the two
             // differed only in hue — which a red/green colour-impaired eye reads
@@ -198,10 +186,8 @@ export default function App() {
         } else {
             // Remove all overrides — CSS file dark defaults take over
             const props = ['--bg','--surface','--surface2','--border','--text','--text-bright',
-                '--text-muted','--online-badge-bg','--card-online','--offline-badge-bg',
-                '--card-offline','--endpoint-border','--table-divider','--primary-value',
-                '--wifi-bar-active','--toggle-track','--card-shadow','--svg-icon-filter',
-                '--icon-default'];
+                '--text-muted','--offline-badge-bg','--table-divider','--primary-value',
+                '--toggle-track','--card-shadow','--icon-default'];
             for (const p of props) { root.removeProperty(p); body.removeProperty(p); }
             // Drop the light override so the CSS `:root { color-scheme: dark }` default resumes.
             root.removeProperty('color-scheme');

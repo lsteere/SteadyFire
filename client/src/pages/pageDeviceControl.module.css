@@ -3,7 +3,7 @@
 
 /* ── Service header (endpoint type name) ── */
 .serviceHeader {
-    font-size: var(--fs-body);
+    font-size: var(--font-size-md);
     font-weight: var(--font-weight-semibold);
     color: var(--text-bright);
     padding: var(--space-md) var(--space-md) var(--space-sm);
@@ -40,7 +40,7 @@
 }
 
 .commandName {
-    font-size: var(--fs-body);
+    font-size: var(--font-size-md);
     color: var(--text);
     flex: 1;
 }
@@ -54,7 +54,7 @@
 
 .runBtn {
     min-width: 56px;
-    font-size: var(--fs-sm);
+    font-size: var(--font-size-sm);
     padding: var(--space-xs) var(--space-md);
     flex-shrink: 0;
 }
@@ -88,7 +88,7 @@
 /* ── Inline run error ── */
 .rowError {
     color: var(--danger);
-    font-size: var(--fs-sm);
+    font-size: var(--font-size-sm);
     margin-top: var(--space-xs);
 }
 
@@ -107,12 +107,12 @@
 }
 
 .attrName {
-    font-size: var(--fs-body);
+    font-size: var(--font-size-md);
     color: var(--text);
 }
 
 .attrCurrentVal {
-    font-size: var(--fs-sm);
+    font-size: var(--font-size-sm);
 }
 
 /* ── Shared input style ── */
@@ -121,7 +121,7 @@
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
     color: var(--text);
-    font-size: var(--fs-body);
+    font-size: var(--font-size-md);
     padding: var(--space-sm) var(--space-md);
     min-width: 60px;
     max-width: 260px;
