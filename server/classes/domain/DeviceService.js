@@ -485,8 +485,20 @@ export class DeviceService {
     }
 
     async _walkMesh(protocol) {
-        const Mesh = await this.app.adapterFor(protocol).getMeshTopology();
+        const Adapter = this.app.adapterFor(protocol);
+        const Mesh = await Adapter.getMeshTopology();
+
+        // The walk is what a repeater's role is read from, so a page already
+        // open hears of a change here or not until it next loads its devices.
+        const node_cids = Object.values(this.NODES).filter(N => N.protocol === protocol).map(N => N.node_cid);
+        const ROLES = new Map(node_cids.map(cid => [cid, Adapter.repeaterRole(cid)]));
         this.MESH_LAST[protocol] = Mesh;
+        for (const [node_cid, old_role] of ROLES) {
+            const repeater_role = Adapter.repeaterRole(node_cid);
+            if (repeater_role === old_role) continue;
+            log(this.app, 'INFO', 'DeviceService', `${node_cid} repeater role: ${old_role} → ${repeater_role}`);
+            this.app.broadcastEvent(EVENTS.DEVICE_UPDATED, { node_cid, repeater_role });
+        }
 
         const Of_ = new Map(Mesh.devices.map(D => [D.id, D]));
         const end = id => ({ id, node_cid: Of_.get(id)?.node_cid ?? null, role: Of_.get(id)?.role ?? null });

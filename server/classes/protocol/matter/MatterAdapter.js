@@ -1099,16 +1099,30 @@ export class MatterAdapter extends ProtocolAdapter {
     }
 
     /**
-     * From ThreadNetworkDiagnostics RoutingRole, as the catalog names it:
+     * Does it relay for the mesh, by the last mesh walk, else by its own word:
      *   'active'  — Router or Leader: actively forwarding traffic for the mesh.
      *   'standby' — REED (Router-Eligible End Device): mains-powered and capable
      *               of routing, promoted to Router by the mesh only when needed.
      *   null      — not a repeater ((Sleepy)EndDevice), or the role is unknown.
      *
-     * Captured at node sync and not pushed live, so it reflects the role as of
-     * the last sync — sufficient for a badge.
+     * ★ WHAT THE MESH SHOWS OUTRANKS WHAT THE DEVICE REPORTED, as in networkOf.
+     * A device promoted by the mesh need not report its new RoutingRole, and a
+     * restart does not correct the stored one (2026-12-26: a night light
+     * routing for the mesh still read REED). A walk calls every device that is
+     * not routing an end device, so whether that one COULD route is still the
+     * device's own word.
      */
     repeaterRole(node_cid) {
+        const reported = this._reportedRepeaterRole(node_cid);
+        const Seen = this.app.DeviceService.getLastMesh(this.protocol)
+            ?.devices.find(D => D.node_cid === node_cid);
+        if (Seen?.role === 'router')     return 'active';
+        if (Seen?.role === 'end_device') return reported && 'standby';
+        return reported;
+    }
+
+    // From ThreadNetworkDiagnostics RoutingRole, as the catalog names it.
+    _reportedRepeaterRole(node_cid) {
         for (const Cluster of this._indexedClusters(node_cid, MatterAdapter.CLUSTER.THREAD_DIAGNOSTICS)) {
             const role = Cluster.getAttribute(MatterAdapter.ATTRIBUTE.THREAD_DIAGNOSTICS.ROUTING_ROLE);
             if (role == null) continue;

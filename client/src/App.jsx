@@ -744,6 +744,11 @@ export default function App() {
                     };
                 }));
                 refetchRecords();
+            } else if (data.repeater_role !== undefined) {
+                // A mesh walk found a repeater relaying, or no longer relaying.
+                setDevices(prev => prev.map(d =>
+                    d.node_cid === data.node_cid ? { ...d, repeater_role: data.repeater_role } : d
+                ));
             } else if (data.is_new !== undefined) {
                 // A newly-commissioned device was acknowledged — patch the flag in
                 // place, keyed on node_cid, so it leaves the home page's "Newly

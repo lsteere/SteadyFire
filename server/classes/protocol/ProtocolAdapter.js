@@ -833,7 +833,8 @@ export class ProtocolAdapter {
     }
 
     /**
-     * A mesh node's part in carrying the mesh, as of its last sync:
+     * A mesh node's part in carrying the mesh, as last known. walkMesh tells
+     * clients when a walk changes the answer:
      *   'active'  — relaying traffic for the mesh now
      *   'standby' — able to relay, promoted by the mesh only when needed
      *   null      — never relays, or the role is unknown
