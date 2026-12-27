@@ -29,7 +29,7 @@ const _noFocus = (e) => e.preventDefault();
 
 export default function EditorBar({ label, children }) {
     const barRef  = useRef(null);
-    const kbInset = useKeyboardInset(true);
+    const { bottom: kbInset } = useKeyboardInset(true);
 
     useLayoutEffect(() => {
         const root = document.documentElement;

@@ -138,11 +138,12 @@ export default function Sheet({ open, title, help, options = [], value, values, 
     const [show,     setShow]     = useState(false);
     const [animOpen, setAnimOpen] = useState(false);
     const [search,   setSearch]   = useState('');
-    // Hold the sheet above the on-screen keyboard by padding the overlay by the
-    // part of the screen the keyboard covers. Not opt-in: with no keyboard up
-    // the gap is 0, so a sheet without a text field is untouched, and no caller
+    // Fit the sheet in what the on-screen keyboard leaves visible, by padding the
+    // overlay by the parts that are not (index.css .bottom-sheet stops at what is
+    // left, so its title and Save stay on screen). Not opt-in: with no keyboard
+    // up both are 0, so a sheet without a text field is untouched, and no caller
     // wants its field left underneath the keyboard.
-    const kbInset = useKeyboardInset(show);
+    const { top: hiddenTop, bottom: hiddenBottom } = useKeyboardInset(show);
     const bodyRef    = useRef(null);
     const overlayRef = useRef(null);
 
@@ -168,6 +169,22 @@ export default function Sheet({ open, title, help, options = [], value, values, 
     // page behind the sheet. Must be a native non-passive listener: React
     // registers onWheel/onTouchMove passive, where preventDefault is a no-op.
     useTouchScrollContain(overlayRef, show);
+
+    // A sheet made shorter by the keyboard can leave the field being typed in past
+    // its edge, and the browser has already done its own scrolling by then. Move
+    // the body just far enough to show it. (scrollTop, not scrollIntoView, which
+    // may also move the view behind the sheet.) A field taller than the body is
+    // left to the browser, which follows the cursor.
+    useEffect(() => {
+        const body  = bodyRef.current;
+        const field = document.activeElement;
+        if ((!hiddenTop && !hiddenBottom) || !body?.contains(field)) return;
+        const Body_  = body.getBoundingClientRect();
+        const Field_ = field.getBoundingClientRect();
+        if (Field_.height > Body_.height) return;
+        if (Field_.top < Body_.top)            body.scrollTop -= Body_.top - Field_.top;
+        else if (Field_.bottom > Body_.bottom) body.scrollTop += Field_.bottom - Body_.bottom;
+    }, [hiddenTop, hiddenBottom]);
 
     // Everything the close has to undo, in one place: both routes out of the
     // slide-down (the transition's end and the timeout below) land here.
@@ -253,7 +270,7 @@ export default function Sheet({ open, title, help, options = [], value, values, 
         <div
             ref={overlayRef}
             className={`bottom-sheet-overlay${animOpen ? ' open' : ''}`}
-            style={kbInset ? { paddingBottom: kbInset } : undefined}
+            style={hiddenTop || hiddenBottom ? { paddingTop: hiddenTop, paddingBottom: hiddenBottom } : undefined}
             onClick={requireDone ? undefined : dismiss}
         >
             <div

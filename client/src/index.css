@@ -1192,7 +1192,9 @@ h1 img {
     width: 100%;
     background: var(--surface);
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-    max-height: 70vh;
+    /* 100% is what the keyboard leaves of the overlay (sheet.jsx pads it): vh
+       does not shrink for a keyboard, and a long sheet went off the top. */
+    max-height: min(70vh, 100%);
     overflow: hidden;
     display: flex;
     flex-direction: column;
