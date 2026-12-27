@@ -73,7 +73,7 @@ export default function Header({ title, titleIcon, onClose, actions, onAdd, menu
                 <div className="row-actions">
                     <ConnectionPill />
                     {actions}
-                    {onAdd && <button className="btn btn-icon" onClick={onAdd} title={t('common.add')}><AddIcon/></button>}
+                    {onAdd && <button className="btn btn-icon btn-primary" onClick={onAdd} title={t('common.add')}><AddIcon/></button>}
                     {menu && <MenuHamburger />}
                 </div>
             </div>
@@ -94,7 +94,7 @@ export default function Header({ title, titleIcon, onClose, actions, onAdd, menu
                 glyph only ever existed on Home. */}
             <div className="row-actions">
                 <ConnectionPill />
-                {onAdd && <button className="btn btn-icon" onClick={onAdd} title={t('devices.add_device')}><AddIcon/></button>}
+                {onAdd && <button className="btn btn-icon btn-primary" onClick={onAdd} title={t('devices.add_device')}><AddIcon/></button>}
                 <MenuHamburger />
             </div>
         </header>
