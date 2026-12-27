@@ -412,6 +412,11 @@ instead of **Use for Backups**.
   insert them are fine and are handled for you; anything else must be unmounted
   first (`sudo umount /mnt/whatever`) and taken out of `/etc/fstab` if it is
   there.
+- **"can't be read"** — the server can see the disk, but reading it fails or
+  takes too long. This is usually the connection, not the disk: plug it straight
+  into the Pi instead of through a hub, or try another card reader. The disk is
+  not offered until it can be read, because it may hold a backup you want to keep.
+  A backup disk with this trouble shows as "Not plugged in".
 - **"too small"** — a backup disk must hold what the system currently uses, plus
   room to grow: 25% more, and at least 4 GB more. The card shows the size it
   needs. It doesn't count package downloads and other caches the system can

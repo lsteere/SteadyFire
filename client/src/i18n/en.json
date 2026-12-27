@@ -2396,6 +2396,7 @@
   "serverconfig.backup_use": "Use for Backups",
   "serverconfig.backup_erasing": "Erasing…",
   "serverconfig.backup_verdict_mounted": "Can't be used: it is mounted (in use). Unmount it first.",
+  "serverconfig.backup_verdict_unreadable": "Can't be read. Try another USB port or card reader, then look again.",
   "serverconfig.backup_verdict_too_small": "Can't be used: too small.",
   "serverconfig.backup_looking": "Looking…",
   "serverconfig.backup_look_again": "Look Again",

@@ -242,7 +242,7 @@ export default function BackupCard({ open, send, focus }) {
             {Found_.map(Disk => (
                 <div key={Disk.dev} className="drawer-item drawer-item--stack">
                     <span className="font-md">{diskName(Disk, t)} · {formatBytes(Disk.size)}</span>
-                    {Disk.contents && <span className="font-md dim">{contentsText(Disk, t)}</span>}
+                    {Disk.contents && Disk.verdict !== 'unreadable' && <span className="font-md dim">{contentsText(Disk, t)}</span>}
                     {Disk.verdict === 'eligible' ? (
                         <Gate run={COMMANDS.SYSTEM_BACKUP_ADOPT}>
                             <button className="btn btn-secondary font-md py-xs px-lg" style={{ alignSelf: 'flex-start' }}

@@ -74,6 +74,7 @@ readonly RUN_DIR="/run/$SLUG-backup"
 readonly LOCK_FILE="$RUN_DIR/lock"
 readonly MNT="$RUN_DIR/mnt"
 readonly HEADROOM_MIN=$((4 * 1024 * 1024 * 1024))
+readonly READ_WAIT_S=10   # long enough for a sleeping hard disk to spin up
 readonly DESKTOP_RULE="/etc/udev/rules.d/90-$SLUG-backup.rules"
 
 # Caches the system rebuilds by itself. Fixed here, not a setting: whether a
@@ -158,6 +159,42 @@ _field() {
 # serial and size alone.
 _print() {
     lsblk -bnro PTUUID,PARTUUID,FSTYPE,UUID,LABEL,SIZE "$1" 2>/dev/null | sha256sum | cut -c1-16
+}
+
+# Can the disk be read, at its start and its end? A card reader on a bad port
+# answers for the card's size and then fails every read, 30 seconds at a time:
+# its card looked like a disk with nothing on it, ready to be erased (dev Pi,
+# 2026-12-27, a good backup).
+#
+# ★ A READ THAT HANGS IS LEFT BEHIND, not waited for: it cannot be killed until
+# the kernel gives up on it. So it holds nothing of ours, the lock included.
+_readable() {
+    local dev=$1 size=$2 pid n
+    (
+        dd if="$dev" of=/dev/null bs=64K count=16 iflag=direct \
+            && dd if="$dev" of=/dev/null bs=64K count=1 skip=$((size / 65536 - 1)) iflag=direct
+    ) </dev/null >/dev/null 2>&1 9>&- &
+    pid=$!
+    for ((n = 0; n < READ_WAIT_S * 10; n++)); do
+        kill -0 "$pid" 2>/dev/null || { wait "$pid"; return; }
+        sleep 0.1
+    done
+    kill "$pid" 2>/dev/null
+    return 1
+}
+
+# Does the system know the disk by the id really on it? udev reads that once, as
+# the disk appears, and a read that failed then leaves it with none. Asked to look
+# again when they differ.
+_identified() {
+    local dev=$1 real part
+    real=$(blkid -p -s PTUUID -o value "$dev" 2>/dev/null)
+    [ "$real" = "$(_field "$dev" PTUUID)" ] && return 0
+    for part in $(lsblk -lnpo NAME "$dev"); do
+        udevadm trigger --action=change "$part" 2>/dev/null
+    done
+    udevadm settle --timeout=5 2>/dev/null
+    [ "$real" = "$(_field "$dev" PTUUID)" ]
 }
 
 # What is on a disk, for the person about to erase it, without mounting it:
@@ -353,7 +390,14 @@ phaseProbe() {
         elif [ -n "$ptuuid" ] && [[ " $* " == *" $ptuuid "* ]]; then
             verdict=adopted
         else
-            if [ "$size" -ge "$need" ]; then verdict=eligible; else verdict=too_small; fi
+            if [ "$size" -lt "$need" ]; then verdict=too_small
+            elif ! _readable "$dev" "$size" || ! _identified "$dev"; then verdict=unreadable
+            else
+                verdict=eligible
+                # Only now known for certain: it may be one of ours after all.
+                ptuuid=$(_field "$dev" PTUUID)
+                [ -n "$ptuuid" ] && [[ " $* " == *" $ptuuid "* ]] && verdict=adopted
+            fi
         fi
         # An SD card has no MODEL; its CID name (e.g. SM128) is what it has.
         model=$(_field "$dev" MODEL)
@@ -398,6 +442,8 @@ phaseMark() {
         || die identity_mismatch "$dev is no longer the disk that was chosen."
     [ "$(_field "$dev" SIZE)" = "$size" ] \
         || die identity_mismatch "$dev is no longer the disk that was chosen."
+    { _readable "$dev" "$size" && _identified "$dev"; } \
+        || die unreadable "$dev cannot be read. Try another USB port or card reader."
     [ "$(_print "$dev")" = "$print" ] \
         || die identity_mismatch "$dev is no longer the disk that was chosen."
     _requireWritable "$dev"

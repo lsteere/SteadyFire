@@ -2397,6 +2397,7 @@
   "serverconfig.backup_use": "Usar para copias",
   "serverconfig.backup_erasing": "Borrando…",
   "serverconfig.backup_verdict_mounted": "No se puede usar: está montado (en uso). Desmóntelo primero.",
+  "serverconfig.backup_verdict_unreadable": "No se puede leer. Pruebe con otro puerto USB u otro lector de tarjetas y vuelva a buscar.",
   "serverconfig.backup_verdict_too_small": "No se puede usar: es demasiado pequeño.",
   "serverconfig.backup_looking": "Buscando…",
   "serverconfig.backup_look_again": "Volver a buscar",
