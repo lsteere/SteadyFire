@@ -1257,6 +1257,7 @@
   "sounds.no_mic_http": "Grabar necesita una conexión segura. Abre la app mediante el acceso remoto para grabar aquí, o grábalo con otra app del teléfono y luego elige ese archivo.",
   "sounds.no_mic": "Este navegador no puede grabar. Grábalo en el teléfono y elige el archivo.",
   "sounds.mic_denied": "No se permitió el micrófono. Permítelo en los ajustes del navegador o elige un archivo.",
+  "sounds.mic_missing": "No se encontró ningún micrófono. Conecta uno o elige un archivo.",
   "sounds.unreadable": "Ese archivo no es un sonido que este navegador pueda leer.",
   "sounds.empty": "Ese sonido está en silencio.",
   "sounds.too_long": "Ese sonido dura {seconds} segundos; el máximo es {max}.",

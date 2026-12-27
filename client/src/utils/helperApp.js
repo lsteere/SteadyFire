@@ -22,7 +22,7 @@ import { loadFlag, removeKey, saveFlag } from './localPrefs.js';
 const _SCHEME = 'steadyfire-helper';
 
 /** Only Android has a helper. */
-export function isAndroid() {
+function isAndroid() {
     return typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent ?? '');
 }
 

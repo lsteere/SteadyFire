@@ -11,10 +11,10 @@
 // routine is chosen the moment it is saved.
 //
 // ★ THE MICROPHONE NEEDS HTTPS, and the app on the LAN is plain HTTP (an
-// accepted risk — README). Over the relay or Tailscale the sheet records
-// itself. Otherwise Android's file picker can still record — `capture` opens
-// the phone's own recorder, and the clip comes back like an upload — and
-// anything else says why it cannot, beside the file button that always works.
+// accepted risk — README). Record is offered only where the page can record
+// right now (useMicrophone.js); anywhere else the sheet says why not, beside
+// the file button that always works. A file input's `capture` is not offered in
+// its place: the page cannot tell whether the phone has a recorder to open.
 //
 // Saving keeps something, so it is the floppy (Save rules): the press writes
 // the sound to the server.
@@ -24,20 +24,19 @@ import { useState, useRef, useEffect } from 'react';
 import Sheet from './sheet.jsx';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { SOUND_HEADINGS } from '../../../shared/Audio.js';
-import { isAndroid } from '../utils/helperApp.js';
+import { useMicrophone } from '../hooks/useMicrophone.js';
 import { prepareSound, SoundPrepError } from '../utils/soundPrep.js';
 import { CancelIcon, SaveIcon, RunIcon, DeleteIcon } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
-// How the person can record here — in the page, through the phone's own
-// recorder, or not at all (with why).
-function recordMode() {
-    const can = typeof window !== 'undefined' && window.isSecureContext
-        && !!navigator.mediaDevices?.getUserMedia && typeof window.MediaRecorder === 'function';
-    if (can) return 'page';
-    if (isAndroid()) return 'phone';
-    return window.isSecureContext ? 'none' : 'needs_https';
-}
+// What the sheet says before anything is chosen, by the microphone's state.
+const HINTS = {
+    ready:       'sounds.how',
+    needs_https: 'sounds.no_mic_http',
+    unsupported: 'sounds.no_mic',
+    missing:     'sounds.mic_missing',
+    denied:      'sounds.mic_denied',
+};
 
 /** "Dinner_is_ready.m4a" → "Dinner is ready": a first guess at the name. */
 function nameFromFile(file_name) {
@@ -60,9 +59,8 @@ export default function SheetSound({ open, sound = null, maxSeconds = 30, send, 
     const [saving,   setSaving]   = useState(false);
     const recRef    = useRef(null);
     const fileRef   = useRef(null);
-    const phoneRef  = useRef(null);
     const audioRef  = useRef(null);
-    const mode = recordMode();
+    const { state: mic, recheck: recheckMic } = useMicrophone(open && isNew);
 
     // A fresh sheet every time it opens — never last time's recording.
     useEffect(() => {
@@ -99,8 +97,11 @@ export default function SheetSound({ open, sound = null, maxSeconds = 30, send, 
         let stream;
         try {
             stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        } catch {
-            setProblem(t('sounds.mic_denied'));
+        } catch (err) {
+            setProblem(err?.name === 'NotAllowedError' ? t('sounds.mic_denied')
+                : err?.name === 'NotFoundError' ? t('sounds.mic_missing')
+                : t('common.error', { error: err?.message ?? '' }));
+            recheckMic();
             return;
         }
         const chunks = [];
@@ -178,18 +179,13 @@ export default function SheetSound({ open, sound = null, maxSeconds = 30, send, 
                 {isNew && (
                     <div className="col gap-sm">
                         <div className="row wrap gap-sm">
-                            {mode === 'page' && phase !== 'recording' && (
+                            {mic === 'ready' && phase !== 'recording' && (
                                 <button className="btn btn-primary" onClick={startRecording} disabled={phase === 'preparing'}>
                                     {t('sounds.record')}
                                 </button>
                             )}
                             {phase === 'recording' && (
                                 <button className="btn btn-primary" onClick={() => stopRecording()}>{t('sounds.stop')}</button>
-                            )}
-                            {mode === 'phone' && (
-                                <button className="btn btn-primary" onClick={() => phoneRef.current?.click()} disabled={phase === 'preparing'}>
-                                    {t('sounds.record')}
-                                </button>
                             )}
                             <button className="btn btn-secondary" onClick={() => fileRef.current?.click()}
                                     disabled={phase === 'recording' || phase === 'preparing'}>
@@ -204,16 +200,11 @@ export default function SheetSound({ open, sound = null, maxSeconds = 30, send, 
                         )}
                         {phase === 'preparing' && <p className="font-sm dim">{t('sounds.preparing')}</p>}
                         {phase === 'ready' && <p className="font-sm dim">{t('sounds.ready', { seconds: prepared.seconds.toFixed(1) })}</p>}
-                        {phase === 'idle' && !problem && (
-                            <p className="font-sm dim">
-                                {mode === 'needs_https' ? t('sounds.no_mic_http')
-                                    : mode === 'none' ? t('sounds.no_mic')
-                                    : t('sounds.how', { max: maxSeconds })}
-                            </p>
+                        {phase === 'idle' && !problem && mic && (
+                            <p className="font-sm dim">{t(HINTS[mic], { max: maxSeconds })}</p>
                         )}
                         {problem && <p className="font-sm text-attention">{problem}</p>}
                         <input ref={fileRef} type="file" accept="audio/*" hidden onChange={chosen} />
-                        <input ref={phoneRef} type="file" accept="audio/*" capture hidden onChange={chosen} />
                     </div>
                 )}
 

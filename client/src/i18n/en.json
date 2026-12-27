@@ -1256,6 +1256,7 @@
   "sounds.no_mic_http": "Recording needs a secure connection. Open the app through remote access to record here — or record it using another app on your phone, then choose that file.",
   "sounds.no_mic": "This browser cannot record. Record it on your phone and choose the file.",
   "sounds.mic_denied": "The microphone was not allowed. Allow it in the browser's settings, or choose a file.",
+  "sounds.mic_missing": "No microphone was found. Connect one, or choose a file.",
   "sounds.unreadable": "That file is not a sound this browser can read.",
   "sounds.empty": "That sound is silent.",
   "sounds.too_long": "That sound is {seconds} seconds long — the most is {max}.",
