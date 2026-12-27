@@ -4,7 +4,7 @@
 // ============================================================================
 // BACKUP
 // ============================================================================
-// Keeps an adopted removable disk as a bootable copy of this whole system.
+// Keeps adopted removable disks as bootable copies of this whole system.
 // Mounted on App.Backup. Spec: design/Backup_Design.md.
 //
 // One run is, in order:
@@ -23,9 +23,30 @@
 //
 // ★★ CHOOSING A DISK STARTS NO BACKUP (user decision, 2026-12-21). adopt() erases
 // it and gives it an id of its own, in seconds; the first copy is the next run,
-// by hand or on schedule. config.backup.target holds what follows from that:
-// chosen_at, because only runs since then were made to THIS disk, and
-// needs_first_copy until that copy is on it. A target from before has neither.
+// by hand or on schedule.
+//
+// ★★ SEVERAL DISKS, ROTATED BY SWAPPING THEM (user decision, 2026-12-27).
+// config.backup.disks is the list, each entry:
+//   id                the id it was erased under. Never changes, so it is what
+//                     the app and the run history name the disk by
+//   ptuuid            the partition-table id it carries now, which is how it is
+//                     found; the first copy gives it a new one
+//   name              a word it is given (_diskNames.js), for the person to write
+//                     on it: two cards of a kind look the same. Theirs to change
+//   label, size       what it reported when it was chosen
+//   chosen_at         null on a disk from before 2026-12-21
+//   needs_first_copy  until that copy is on it
+//   last_run_at, last_good_at
+// A run goes to ONE disk, whichever is plugged in. With several plugged in it is
+// the one used longest ago (_nextDisk), so they alternate. ★ Used, not
+// successfully copied to: a disk that fails every time would otherwise stay the
+// oldest for ever and keep every run from the good one.
+//
+// config.backup.given_names is every name given, so none is given twice while an
+// old card may still have it written on it.
+//
+// ★ last_good_at is kept with the disk, not read back from event_log: a disk can
+// be in a drawer for longer than the log is kept.
 //
 // ★ ONE RUN AT A TIME. The root script also refuses a second caller (flock),
 // but asking twice is answered here, before anything is spawned.
@@ -49,15 +70,17 @@
 // waits for an update in progress, or refuses when started by hand.
 //
 // HEALTH: health() is the `backup` subsystem's probe, asked every health
-// check, so it runs NOTHING — it reads the cached recent runs and tests that the
-// disk's partitions exist under /dev/disk/by-partuuid. It is STATUS ONLY: the
+// check, so it runs NOTHING — it reads the cached recent runs and tests that a
+// disk's partitions exist under /dev/disk/by-partuuid. A disk in a drawer is not
+// a fault; none plugged in is. It is STATUS ONLY: the
 // Monitor and Home read it, but it sends no notice (Subsystems.js).
 //
 // NOTICES: ★★ EVERY SCHEDULED RUN THAT FAILS SAYS SO, from here, with its
 // reason (user decision, 2026-11-14) — the system routine backup.unreachable,
 // "Backups Not Working". A disk that was not attached counts: on backup night
 // it is still no backup. The first good scheduled run after a failure sends
-// backup.reachable, "Backups Working Again". A run started BY HAND sends
+// backup.reachable, "Backups Working Again" — but a good run to one disk does
+// not answer for another that failed (_endsFailure). A run started BY HAND sends
 // nothing either way — the person is on the Backup card watching it. A
 // scheduled time that passed while the server was off leaves no run to fail,
 // so start() records it as a failed run of its own (_noteMissed). So is a time
@@ -67,9 +90,10 @@
 // a transition, so it would say the first failure late (two in a row, then
 // several checks) and never again until a good run.
 //
-// RESTORED: when the disk this system booted from IS the adopted backup disk,
-// the server is running on its copy (design §9). Then there is no backup at all
-// (the pip reads down), nothing is scheduled, and Home says so with the date
+// RESTORED: when the disk this system booted from IS one of the backup disks,
+// the server is running on its copy (design §9). Then nothing is backed up (the
+// pip reads down) — not even to the other disks, which may hold the only other
+// good copy — nothing is scheduled, and Home says so with the date
 // the copy was made — read from the stamp settle writes onto every copy, since
 // the copy's own database was snapshotted before that run's row existed.
 //
@@ -96,6 +120,7 @@ import { parseSpec }       from '../../../shared/TimeSpec.js';
 import { SLUG }            from '../../../shared/Brand.js';
 import { CONFIG_PATH }     from '../Config.js';
 import { setupCommand }    from './_setupCommand.js';
+import { diskNameFor }     from './_diskNames.js';
 import { followUnitRun }   from './Systemd.js';
 import { RunHistory, codedError, whenSettled } from './RunHistory.js';
 
@@ -142,6 +167,10 @@ const _NOT_ATTACHED = 'not_attached';
 // restarted in the middle of the run.
 const _MISSED = 'missed';
 
+const _NAME_MAX = 40;
+
+const _RESTORED_MESSAGE = 'This system is running from a backup disk. Make it the main system first.';
+
 export class Backup {
     constructor(app) {
         this.App = app;
@@ -157,10 +186,10 @@ export class Backup {
         this._setup_error = null;
 
         this._History  = new RunHistory(app, LOG_EVENT.BACKUP);
-        // Newest first, as _history() returns them. Kept current by _record so
-        // health() never has to read the database.
+        this._disk_id  = null;     // the disk the run in flight is writing to
+        // Newest first, every disk's. Kept current by _record so health() never
+        // has to read the database.
         this._Recent_  = [];
-        this._last_good_at = null;
         this._next_at  = null;
 
         // The partition-table id of the disk this system booted from, and when
@@ -190,24 +219,25 @@ export class Backup {
     }
 
     /**
-     * Is this system running FROM the backup disk? Derived, so clearing the
-     * target (Make this the main system) ends it at once.
+     * The backup disk this system is running FROM, or null. Derived, so taking it
+     * off the list (Make this the main system) ends it at once.
      */
     get restored() {
-        const ptuuid = this.target?.ptuuid?.toLowerCase();
-        return !!ptuuid && ptuuid === this._boot_ptuuid;
+        if (!this._boot_ptuuid) return null;
+        return this.disks.find(Disk => Disk.ptuuid.toLowerCase() === this._boot_ptuuid) ?? null;
     }
 
-    /** For Home's banner, on system.status: { copied_at } while restored, else null. */
+    /** For Home's banner, on system.status: { disk_id, copied_at } while restored, else null. */
     restoredNotice() {
-        return this.restored ? { copied_at: this._copied_at } : null;
+        const Disk = this.restored;
+        return Disk ? { disk_id: Disk.id, copied_at: this._copied_at } : null;
     }
 
     /** Load the recent runs, then arm the schedule. Called once at boot. */
     async start() {
         try {
-            this._Recent_      = await this._history();
-            this._last_good_at = (await this._lastGood(this._Recent_))?.at ?? null;
+            this._Recent_ = await this._History.recent();
+            await this._completeDisks();
             this._noteMissed();
         } catch (err) {
             log(this.App, 'ERROR', 'Backup', 'Could not read past backups', err);
@@ -218,8 +248,8 @@ export class Backup {
     // The Timer arms only the NEXT time, so one that came while the server was
     // off is simply gone: no run, no row, nothing to fail. Recorded here as a
     // failed scheduled run, once — the row's own time is now, so the next boot
-    // measures from it. With no run recorded for this disk, it measures from when
-    // the disk was chosen.
+    // measures from it. With no run recorded, it measures from when the first disk
+    // was chosen.
     //
     // ★ THE ROW'S TIME IS WHEN THE MISS WAS NOTICED, NOT WHEN THE BACKUP WAS DUE.
     // Shown as "failed at" alone, a 3:00 AM backup missed while the machine was
@@ -228,7 +258,7 @@ export class Backup {
     // the row (`due_at`, which the card formats in each person's own clock), and
     // the notice's sentence names it in the server's clock.
     _noteMissed() {
-        const since = this._Recent_[0]?.at ?? this.target?.chosen_at;
+        const since = this._history()[0]?.at ?? this._firstChosenAt();
         if (!since) return;
         const due = this._edgeAfter(new Date(since));
         if (!due || due.getTime() > Date.now()) return;
@@ -244,11 +274,11 @@ export class Backup {
      * @param {string} why  the end of the sentence: "because …"
      */
     _recordMissed(due, why) {
-        if (!this.target || this.restored || !this.App.Database?.can_snapshot) return;
+        if (!this.disks.length || this.restored || !this.App.Database?.can_snapshot) return;
         log(this.App, 'WARN', 'Backup', `The backup due at ${due.toISOString()} did not run ${why}`);
         this._finish({ ok: false, kind: 'run', stage: null, duration_ms: 0, code: _MISSED,
                        due_at: due.toISOString(),
-                       message: `The backup due at ${_spokenTime(due)} did not run ${why}.` }, null);
+                       message: `The backup due at ${_spokenTime(due)} did not run ${why}.` }, null, null);
     }
 
     stop() {
@@ -273,7 +303,7 @@ export class Backup {
     rearm() {
         this.App.Timer?.cancelCountdown(_TIMER_KEY);
         this._next_at = null;
-        if (!this.target || this.restored || this.paused) return;
+        if (!this.disks.length || this.restored || this.paused) return;
 
         const next = this.App.ScheduleDoEngine?.nextMomentEdge(this.time_spec, new Date());
         if (!next) {
@@ -350,7 +380,7 @@ export class Backup {
             log(this.App, 'INFO', 'Backup', `Scheduled backup skipped — ${err.message}`);
             return;
         }
-        if (!this.target) return;
+        if (!this.disks.length) return;
         this._start(null);
         this._thenUpkeep();
     }
@@ -374,11 +404,14 @@ export class Backup {
      * shown as monitor.gap_<code>, first one first.
      *
      *   down      backup_overdue  — two scheduled runs have passed since the last
-     *                               good backup, or since the disk was chosen
+     *                               good backup to any disk, or since the
+     *                               newest disk was chosen
      *             backup_failing  — the last two SCHEDULED runs both failed
      *   degraded  backup_unscheduled — days are picked but no time comes round
      *                               (a sunset time with no home location set)
-     *             backup_low_space, backup_last_failed, backup_disk_missing
+     *             backup_low_space, backup_last_failed — the last run, or the
+     *                               last one to a disk that is plugged in
+     *             backup_disk_missing — none of the disks is plugged in
      *
      * ★ OVERDUE IS MEASURED IN THE SCHEDULE'S OWN RUNS, not in days. A fixed
      * window alarmed every Wednesday on a Sundays-only schedule. Two missed, as
@@ -387,14 +420,15 @@ export class Backup {
      * of a disk that is away or of old runs that failed. The card says it.
      */
     health() {
-        if (!this.target || !this.App.Database?.can_snapshot) {
+        if (!this.disks.length || !this.App.Database?.can_snapshot) {
             return { reachable: null, gaps: [] };
         }
-        // The backup disk is the running system: there is no backup.
+        // A backup disk is the running system: nothing is being backed up.
         if (this.restored) return { reachable: false, gaps: ['backup_restored'] };
         if (this.paused)   return { reachable: null, gaps: [] };
 
-        const Scheduled_ = this._Recent_.filter(Row => !Row.by_hand && Row.code !== _NOT_ATTACHED);
+        const Runs_      = this._history();
+        const Scheduled_ = Runs_.filter(Row => !Row.by_hand && Row.code !== _NOT_ATTACHED);
 
         if (!this._running && this._overdue()) {
             return { reachable: false, gaps: ['backup_overdue'] };
@@ -405,14 +439,16 @@ export class Backup {
 
         const gaps = [];
         if (!this._edgeAfter(new Date())) gaps.push('backup_unscheduled');
-        const Last_ = this._Recent_[0];
-        if (Last_ && !Last_.ok && Last_.code !== _NOT_ATTACHED) {
-            const low = (Last_.checks ?? []).some(Check => Check.name === 'space' && !Check.ok);
+        const Plugged_ = this._pluggedIn();
+        const Failed_  = [Runs_[0], ...Plugged_.map(Disk => Runs_.find(Row => Row.disk_id === Disk.id))]
+            .filter(Row => Row && !Row.ok && Row.code !== _NOT_ATTACHED);
+        if (Failed_.length) {
+            const low = Failed_.some(Row => (Row.checks ?? []).some(Check => Check.name === 'space' && !Check.ok));
             gaps.push(low ? 'backup_low_space' : 'backup_last_failed');
         }
         // Not during a first copy: the disk already has its new id, which the tool
         // reports only when the copy ends. If it is unplugged, the run says so.
-        if (this._kind !== 'first' && !this._diskPresent()) gaps.push('backup_disk_missing');
+        if (this._kind !== 'first' && !Plugged_.length) gaps.push('backup_disk_missing');
         return { reachable: true, gaps };
     }
 
@@ -426,32 +462,39 @@ export class Backup {
     // The second scheduled run after the last good backup has come and gone. A
     // disk with no backup yet counts from when it was chosen.
     _overdue() {
-        const since = this._last_good_at ?? this.target?.chosen_at;
+        const since = this.disks.map(Disk => Disk.last_good_at ?? Disk.chosen_at).filter(Boolean).sort().at(-1);
         if (!since) return true;
         const first  = this._edgeAfter(new Date(since));
         const second = first && this._edgeAfter(first);
         return !!second && Date.now() > second.getTime() + _MISSED_GRACE_MS;
     }
 
-    // The adopted disk's partitions are named <ptuuid>-NN under by-partuuid on
-    // an MBR disk, which is what rpi-clone writes. A directory listing: no
-    // privilege, no process.
-    _diskPresent() {
+    // The backup disks plugged in now. A disk's partitions are named
+    // <ptuuid>-NN under by-partuuid on an MBR disk, which is what rpi-clone
+    // writes. A directory listing: no privilege, no process.
+    _pluggedIn() {
         try {
-            const prefix = `${this.target.ptuuid}-`;
-            return fs.readdirSync('/dev/disk/by-partuuid').some(name => name.startsWith(prefix));
+            const names = fs.readdirSync('/dev/disk/by-partuuid');
+            return this.disks.filter(Disk => names.some(name => name.startsWith(`${Disk.ptuuid}-`)));
         } catch {
-            return false;
+            return [];
         }
+    }
+
+    // The disk the next run goes to: of those plugged in, the one used longest
+    // ago, and one never used before any. Null when none is plugged in.
+    _nextDisk() {
+        const used = Disk => Disk.last_run_at ?? Disk.last_good_at ?? '';
+        return this._pluggedIn().sort((a, b) => used(a).localeCompare(used(b)))[0] ?? null;
     }
 
     // ========================================================================
     // PUBLIC API
     // ========================================================================
 
-    /** The adopted disk: { ptuuid, label, size, chosen_at, needs_first_copy }, or null. */
-    get target() {
-        return this.App.config?.backup?.target ?? null;
+    /** The backup disks, in the order they were added. The header has the shape. */
+    get disks() {
+        return this.App.config?.backup?.disks ?? [];
     }
 
     /** Is a backup running? OsUpdates.js asks, so an update never overlaps one. */
@@ -472,22 +515,22 @@ export class Backup {
 
     /**
      * When the next scheduled backup will start, or null when none will — no
-     * disk, running from the backup disk, a database it cannot copy, or no
+     * disk, running from a backup disk, a database it cannot copy, or no
      * day picked. While it is a time, the operating system's updates follow
      * each scheduled backup rather than keeping a time of their own.
      */
     nextScheduledAt() {
-        if (!this.target || this.restored || !this.App.Database?.can_snapshot) return null;
+        if (!this.disks.length || this.restored || !this.App.Database?.can_snapshot) return null;
         return this._edgeAfter(new Date());
     }
 
     /**
      * Everything the Backup card shows, cheap enough to poll while a run is in
-     * progress: no root call, two indexed reads of event_log.
+     * progress: no root call, nothing read from the database.
      */
-    async getStatus() {
-        const History_ = await this._history();
-        const last_good = await this._lastGood(History_);
+    getStatus() {
+        const Runs_    = this._history();
+        const Plugged_ = this._pluggedIn();
         return {
             db_supported: !!this.App.Database?.can_snapshot,
             supported:     !!this.App.Host?.backupSupported(),
@@ -496,7 +539,12 @@ export class Backup {
             setting_up:    this._setting_up,
             setup_error:   this._setup_error,
             setup_command: _SETUP_COMMAND,
-            target:       this.target,
+            disks:        this.disks.map(Disk => ({
+                id: Disk.id, name: Disk.name, label: Disk.label, size: Disk.size, chosen_at: Disk.chosen_at,
+                last_good_at: Disk.last_good_at ?? null,
+                plugged_in:   Plugged_.includes(Disk) || Disk.id === this._disk_id,
+                in_use:       Disk.id === this._disk_id,
+            })),
             time_spec:    this.time_spec,
             next_at:      this._next_at,
             restored:     this.restoredNotice(),
@@ -504,9 +552,9 @@ export class Backup {
             kind:         this._kind,
             stage:        this._stage,
             started_at:   this._started_at,
-            last:         History_[0] ?? null,
-            last_good_at: last_good?.at ?? null,
-            history:      History_,
+            last_good_at: this.disks.map(Disk => Disk.last_good_at).filter(Boolean).sort().at(-1) ?? null,
+            // Each run under the disk's name as it is now; null when it reached none.
+            history:      Runs_.map(Row => ({ ...Row, disk: this._disk(Row.disk_id)?.name ?? null })),
         };
     }
 
@@ -542,57 +590,141 @@ export class Backup {
      */
     async listDisks() {
         this._requireIdle();
-        const Report_ = await this.App.Host.backup('probe', this.target ? [this.target.ptuuid] : []);
+        const Report_ = await this.App.Host.backup('probe', this.disks.map(Disk => Disk.ptuuid));
         if (!Report_.ok) throw codedError(Report_.code, Report_.message);
         this._setup_error = null;   // the tool answered, so it is set up now
-        return { host: Report_.host, disks: Report_.disks };
+        // A tool from before `print` cannot be told which disk to erase. It reads as
+        // not ready, and why: running the setup again brings it up to date.
+        const outdated = Report_.disks.some(Found => !Found.print);
+        return {
+            host:  { ...Report_.host, outdated, tools_ready: !!Report_.host?.tools_ready && !outdated },
+            disks: Report_.disks,
+        };
     }
 
     /**
-     * ERASE a disk and make it the backup disk. Copies nothing: the first
-     * backup is the next run. Answers when the disk is ready, in seconds.
+     * ERASE a disk and add it to the backup disks. Copies nothing: the first
+     * backup is a later run. Answers when the disk is ready, in seconds, with the
+     * name it was given.
      *
-     * `serial` and `size` are what the person was shown. The root script
-     * refuses if the device no longer matches them.
+     * `serial`, `size` and `print` are the disk the person was shown. The root
+     * script refuses if the device no longer matches them.
      */
-    async adopt({ dev, serial, size, label }, actor) {
+    async adopt({ dev, serial, size, print, label }, actor) {
         this._requireStartable();
-        const Report_ = await this.App.Host.backup('mark', [dev, serial || '-', String(size)]);
+        if (this.restored) throw codedError('restored', _RESTORED_MESSAGE);
+        const Report_ = await this.App.Host.backup('mark', [dev, serial || '-', String(size), print]);
         if (!Report_.ok) throw codedError(Report_.code, Report_.message);
 
-        await this.App.Config.write({ backup: { target: {
+        const Name_ = this._newName();
+        await this._saveDisks([...this.disks, {
+            id:               Report_.adopted,
             ptuuid:           Report_.adopted,
+            name:             Name_.name,
             label:            label || dev,
             size:             Number(size),
             chosen_at:        new Date().toISOString(),
             needs_first_copy: true,
-        } } });
-        // Past runs were made to another disk.
-        this._Recent_      = [];
-        this._last_good_at = null;
-        this.rearm();
-        log(this.App, 'INFO', 'Backup', `Backup disk chosen: ${label || dev} (${actor?.email || actor?.user_id || 'unknown'})`);
-        return { success: true };
+            last_run_at:      null,
+            last_good_at:     null,
+        }], Name_.given_names);
+        log(this.App, 'INFO', 'Backup', `Backup disk added: ${Name_.name} (${actor?.email || actor?.user_id || 'unknown'})`);
+        return { success: true, name: Name_.name };
     }
 
-    /** Copy to the adopted disk now. */
+    /** Copy now, to the disk the next run would use. */
     runNow(actor) {
         this._requireStartable();
-        if (!this.target) throw codedError('no_target', 'No backup disk has been chosen.');
-        if (this.restored) throw codedError('restored', 'This system is running from the backup disk. Make it the main system, then choose a new backup disk.');
+        if (!this.disks.length) throw codedError('no_target', 'No backup disk has been chosen.');
+        if (this.restored) throw codedError('restored', _RESTORED_MESSAGE);
+        if (!this._nextDisk()) throw codedError(_NOT_ATTACHED, this._notAttachedMessage());
         return this._start(actor);
     }
 
-    /**
-     * Stop using the adopted disk. Nothing is erased: it keeps the last copy,
-     * which still boots. Allowed with the feature switched off, so a disk is
-     * never stuck adopted.
-     */
-    async forget() {
-        this._requireIdle();
-        await this.App.Config.write({ backup: { target: null } });
-        this.rearm();
+    /** Give a disk another name. */
+    async rename({ id, name }) {
+        this._requireDisk(id);
+        await this._updateDisk(id, { name: this._usableName(name, id) });
         return { success: true };
+    }
+
+    /**
+     * Take a disk off the list. Nothing is erased: it keeps its last copy, which
+     * still boots. Adding it again erases it, like any other disk.
+     */
+    async forget({ id }) {
+        this._requireIdle();
+        this._requireDisk(id);
+        await this._saveDisks(this.disks.filter(Disk => Disk.id !== id));
+        return { success: true };
+    }
+
+    // ========================================================================
+    // THE DISKS
+    // ========================================================================
+
+    _disk(id) {
+        return (id && this.disks.find(Disk => Disk.id === id)) || null;
+    }
+
+    _requireDisk(id) {
+        if (!this._disk(id)) throw codedError('no_target', 'That backup disk is no longer on the list.');
+    }
+
+    // Saving re-arms the schedule (Config._reloadLiveSettings).
+    async _saveDisks(Disks_, given_names = this._given_names) {
+        await this.App.Config.write({ backup: { disks: Disks_, given_names } });
+    }
+
+    get _given_names() {
+        return this.App.config?.backup?.given_names ?? [];
+    }
+
+    // A name for a disk, and the list of names given with it at the end.
+    _newName() {
+        const name = diskNameFor(this.disks.map(Disk => Disk.name ?? ''), this._given_names);
+        return { name, given_names: [...this._given_names.filter(other => other !== name), name] };
+    }
+
+    async _updateDisk(id, Changes_) {
+        await this._saveDisks(this.disks.map(Disk => (Disk.id === id ? { ...Disk, ...Changes_ } : Disk)));
+    }
+
+    // A name tells one disk from another, so no two may share one.
+    _usableName(name, own_id = null) {
+        const wanted = String(name ?? '').trim();
+        if (!wanted) throw codedError('bad_name', 'A backup disk needs a name.');
+        if (wanted.length > _NAME_MAX) throw codedError('bad_name', `A backup disk's name can be at most ${_NAME_MAX} characters.`);
+        if (this.disks.some(Disk => Disk.id !== own_id && Disk.name.toLowerCase() === wanted.toLowerCase())) {
+            throw codedError('bad_name', `Another backup disk is already named "${wanted}".`);
+        }
+        return wanted;
+    }
+
+    _firstChosenAt() {
+        return this.disks.map(Disk => Disk.chosen_at).filter(Boolean).sort()[0] ?? null;
+    }
+
+    _notAttachedMessage() {
+        return this.disks.length > 1 ? 'None of the backup disks is plugged in.' : 'The backup disk is not plugged in.';
+    }
+
+    // The disk from before there could be several (Config.upgradeLegacyKeys) has
+    // no name but what it reports itself as, and no last_good_at: its runs were
+    // the only ones, so the log says.
+    async _completeDisks() {
+        const Old = this.disks.find(Disk => Disk.last_good_at === undefined || Disk.name === Disk.label);
+        if (!Old) return;
+        let { last_good_at } = Old;
+        if (last_good_at === undefined) {
+            const at = (await this._History.lastGood())?.at ?? null;
+            const its_own = at && (!Old.chosen_at || new Date(at) >= new Date(Old.chosen_at));
+            last_good_at = its_own ? new Date(at).toISOString() : null;
+        }
+        const Name_ = this._newName();
+        await this._saveDisks(this.disks.map(Disk =>
+            (Disk.id === Old.id ? { ...Disk, name: Name_.name, last_good_at } : Disk)), Name_.given_names);
+        log(this.App, 'INFO', 'Backup', `The backup disk is now named ${Name_.name}`);
     }
 
     // ========================================================================
@@ -634,7 +766,9 @@ export class Backup {
     // ========================================================================
 
     _start(actor) {
-        const kind       = this.target.needs_first_copy ? 'first' : 'run';
+        const Disk       = this._nextDisk();   // null: the run fails, saying so
+        const kind       = Disk?.needs_first_copy ? 'first' : 'run';
+        this._disk_id    = Disk?.id ?? null;
         this._kind       = kind;
         this._stage      = 'copying';
         this._started_at = new Date().toISOString();
@@ -643,23 +777,29 @@ export class Backup {
         const started_ms = Date.now();
         const who        = actor?.email || actor?.user_id || 'system';
 
-        log(this.App, 'INFO', 'Backup', `${kind === 'first' ? 'First backup to this disk started' : 'Backup started'} (${who})`);
+        log(this.App, 'INFO', 'Backup', `${kind === 'first' ? 'First backup' : 'Backup'} to ${Disk?.name ?? 'no disk'} started (${who})`);
 
         this._running = (async () => {
             let Outcome_;
             try {
-                Outcome_ = await this._sequence(kind);
+                if (!Disk) throw codedError(_NOT_ATTACHED, this._notAttachedMessage());
+                Outcome_ = await this._sequence(Disk, kind);
             } catch (err) {
                 Outcome_ = { ok: false, code: err.code ?? 'error', message: err.message };
             }
             Outcome_ = { ...Outcome_, kind, stage: this._stage, duration_ms: Date.now() - started_ms };
-            this._finish(Outcome_, actor);
+            if (Outcome_.ok) {
+                await this._updateDisk(Disk.id, { last_good_at: new Date().toISOString() })
+                    .catch(err => log(this.App, 'ERROR', 'Backup', 'Could not record the backup with its disk', err));
+            }
+            this._finish(Outcome_, Disk, actor);
 
             log(this.App, Outcome_.ok ? 'INFO' : 'WARN', 'Backup', Outcome_.ok
                 ? `Backup finished in ${Math.round(Outcome_.duration_ms / 1000)}s`
                 : `Backup failed while ${this._stage}: ${Outcome_.message}`);
         })().finally(() => {
             this._running    = null;
+            this._disk_id    = null;
             this._kind       = null;
             this._stage      = null;
             this._started_at = null;
@@ -669,10 +809,14 @@ export class Backup {
         return { started: true, kind };
     }
 
-    async _sequence(kind) {
+    async _sequence(Disk, kind) {
         const Host    = this.App.Host;
         const onStage = (stage) => { this._stage = stage; };
-        let ptuuid    = this.target.ptuuid;
+        let ptuuid    = Disk.ptuuid;
+
+        // At the start, so a disk that takes the whole server down does not get
+        // the next run too.
+        await this._updateDisk(Disk.id, { last_run_at: new Date().toISOString() });
 
         // ── Copy ────────────────────────────────────────────────────────────
         if (kind === 'first') {
@@ -681,7 +825,7 @@ export class Backup {
             // The copy gave the disk a new id. Kept now, even if a later step
             // fails: the next run finishes the job.
             ptuuid = Report_.adopted;
-            await this.App.Config.write({ backup: { target: { ptuuid, needs_first_copy: false } } });
+            await this._updateDisk(Disk.id, { ptuuid, needs_first_copy: false });
         } else {
             const Report_ = await Host.backup('live', [ptuuid], onStage);
             if (!Report_.ok) return this._failed(Report_);
@@ -696,7 +840,7 @@ export class Backup {
                 .filter(Boolean);
             // ★ config.json is settled too. A disk's first copy gives it a new
             // id, so without this that copy carries the old one in
-            // backup.target — and a system booted from it cannot tell it is
+            // backup.disks — and a system booted from it cannot tell it is
             // running from its backup (found on the remote Pi, 2026-10-06: no
             // banner until a second backup). Its REAL path: on a release
             // install it is reached through a symlink, which settle refuses.
@@ -748,22 +892,40 @@ export class Backup {
     // RECORD — event_log is the only memory of past runs
     // ========================================================================
 
-    // Record a run, then say so if it was scheduled. Whether the server last said
-    // backups are failing is read BEFORE the row joins the cache.
-    _finish(Outcome_, actor) {
-        const Prior_ = this._Recent_.find(Row => !Row.by_hand);
-        this._record(Outcome_, actor);
+    // Record a run, then say so if it was scheduled. Whether it ends a failure is
+    // read BEFORE the row joins the cache. Disk is null when it reached none.
+    _finish(Outcome_, Disk, actor) {
+        const ends_failure = !!Outcome_.ok && this._endsFailure(Disk.id);
+        this._record(Outcome_, Disk, actor);
         if (actor) return;
 
         const key = !Outcome_.ok ? 'backup.unreachable'
-                  : Prior_ && !Prior_.ok ? 'backup.reachable'
+                  : ends_failure ? 'backup.reachable'
                   : null;
         if (!key) return;
-        this.App.Notification?.fireSystem(key, Outcome_.ok ? {} : { message: Outcome_.message ?? '' })
-            .catch(err => log(this.App, 'ERROR', 'Backup', `Could not send the ${key} notice`, err));
+        const message = Outcome_.message ?? '';
+        this.App.Notification?.fireSystem(key, Outcome_.ok ? {} : {
+            message: Disk && this.disks.length > 1 ? `${Disk.name}: ${message}` : message,
+        }).catch(err => log(this.App, 'ERROR', 'Backup', `Could not send the ${key} notice`, err));
     }
 
-    _record(Outcome_, actor) {
+    // Does a good scheduled run to this disk end a failure that was announced?
+    // One of its own, since its last good run — or one that reached no disk (none
+    // plugged in, the server off), unless a good run to another disk ended that.
+    _endsFailure(disk_id) {
+        let seen_good = false;
+        for (const Row of this._history().filter(Run => !Run.by_hand)) {
+            if (Row.ok) {
+                if (Row.disk_id === disk_id) return false;
+                seen_good = true;
+            } else if (Row.disk_id === disk_id || (!Row.disk_id && !seen_good)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    _record(Outcome_, Disk, actor) {
         const Meta_ = {
             kind:        Outcome_.kind,
             stage:       Outcome_.ok ? null : Outcome_.stage,
@@ -772,30 +934,20 @@ export class Backup {
             due_at:      Outcome_.due_at ?? null,   // a missed run: when it was due (_noteMissed)
             duration_ms: Outcome_.duration_ms,
             checks:      Outcome_.checks ?? [],
-            target:      this.target?.label ?? null,
+            disk_id:     Disk?.id ?? null,
+            target:      Disk?.label ?? null,
         };
-        const Run = this._History.ended(!!Outcome_.ok, Meta_, !!actor);
-        this._Recent_ = this._History.add(Run, this._Recent_);
-        if (Run.ok) this._last_good_at = Run.at;
+        this._Recent_ = this._History.add(this._History.ended(!!Outcome_.ok, Meta_, !!actor), this._Recent_);
     }
 
-    // The recent runs made to the disk in use now: those since it was chosen.
-    async _history() {
-        return (await this._History.recent()).filter(Row => this._toThisDisk(Row));
-    }
-
-    _toThisDisk(Row) {
-        const chosen_at = this.target?.chosen_at;
-        return !chosen_at || new Date(Row.at) >= new Date(chosen_at);
-    }
-
-    // The last good backup to this disk, which can be older than the history
-    // window `History_` covers.
-    async _lastGood(History_) {
-        const Recent_ = History_.find(Row => Row.ok);
-        if (Recent_) return Recent_;
-        const Good_ = await this._History.lastGood();
-        return Good_ && this._toThisDisk(Good_) ? Good_ : null;
+    // The recent runs that say something about the disks in use now, newest
+    // first: theirs, and those that reached no disk since the first was chosen.
+    // A run from before a disk had an id here names none, and counts the same way.
+    _history() {
+        const since = this._firstChosenAt();
+        return this._Recent_.filter(Row => (Row.disk_id
+            ? !!this._disk(Row.disk_id)
+            : !since || new Date(Row.at) >= new Date(since)));
     }
 
     // ========================================================================

@@ -10,7 +10,7 @@
 // admin. Only "Make this the main system" is admin-gated.
 //
 // Props:
-//   notice — system.status `backup_restored`: { copied_at } | null
+//   notice — system.status `backup_restored`: { disk_id, copied_at } | null
 //   send   — WebSocket send
 // ============================================================================
 
@@ -36,7 +36,7 @@ export default function RestoredBanner({ notice, send }) {
     async function makeMain() {
         setConfirming(false); setError('');
         try {
-            await send(COMMANDS.SYSTEM_BACKUP_FORGET);
+            await send(COMMANDS.SYSTEM_BACKUP_FORGET, { id: notice.disk_id });
             setDone(true);
         } catch (e) { setError(e?.message || t('serverconfig.backup_failed')); }
     }

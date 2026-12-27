@@ -420,6 +420,9 @@ instead of **Use for Backups**.
 The disk the server is running from isn't listed at all, because it can't back
 itself up.
 
+A disk that is already one of your backup disks isn't listed either: it is shown
+under its name at the top of the card.
+
 ### Booted from the backup disk, but no "running from the backup" notice
 
 **Symptom:** you started the server from its backup disk and everything works,

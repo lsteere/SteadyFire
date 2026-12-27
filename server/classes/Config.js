@@ -773,6 +773,10 @@ export class Config {
      * chosen disk becomes a schedule with no day picked, which is how backups
      * are paused (Backup.paused): dropped alone, the server would start writing
      * to that disk every night again. The disk and the time are kept.
+     *
+     * ★ `backup.target`, the one disk, became the first of `backup.disks`
+     * (2026-12-27). Backup._completeDisks gives it a name, and its last good
+     * backup from the run history, which cannot be read yet.
      */
     async upgradeLegacyKeys() {
         const cfg     = this.App.config;
@@ -784,6 +788,8 @@ export class Config {
             && Object.prototype.hasOwnProperty.call(cfg.update_check, 'enabled');
         const backup_switch = this._isPlainObject(cfg.features)
             && Object.prototype.hasOwnProperty.call(cfg.features, 'backup');
+        const backup_target = this._isPlainObject(cfg.backup)
+            && Object.prototype.hasOwnProperty.call(cfg.backup, 'target');
         const backup_paused = backup_switch && cfg.features.backup === false && !!cfg.backup?.target;
         // Each protocol's own retired settings. Every one is asked: the edit IS
         // the question, so this must not stop at the first.
@@ -791,7 +797,7 @@ export class Config {
             .filter(Class => Class.upgradeConfig(cfg))
             .map(Class => Class.PROTOCOL);
         if (retired.length === 0 && !discovery_moved && !update_check_moved && !backup_switch
-            && protocols.length === 0) return;
+            && !backup_target && protocols.length === 0) return;
 
         // write() serializes this.App.config wholesale, so deleting the keys from
         // the live object before the write is what removes them from disk.
@@ -815,6 +821,16 @@ export class Config {
             cfg.backup.time_spec = { ...spec, days: [] };
         }
         if (backup_switch) delete cfg.features.backup;
+        if (backup_target) {
+            const { target } = cfg.backup;
+            if (target?.ptuuid) {
+                cfg.backup.disks = [
+                    { ...target, id: target.ptuuid, name: target.label, chosen_at: target.chosen_at ?? null },
+                    ...(cfg.backup.disks ?? []),
+                ];
+            }
+            delete cfg.backup.target;
+        }
         await this.write({});
 
         if (retired.length > 0) {
@@ -834,6 +850,9 @@ export class Config {
             log(this.App, 'INFO', 'Config', backup_paused
                 ? 'Removed features.backup — backups were switched off, so no backup day is picked now'
                 : 'Removed features.backup — the Backup card no longer needs a switch');
+        }
+        if (backup_target) {
+            log(this.App, 'INFO', 'Config', 'Moved backup.target to the list backup.disks');
         }
         if (protocols.length > 0) {
             log(this.App, 'INFO', 'Config',

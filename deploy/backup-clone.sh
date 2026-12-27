@@ -3,15 +3,16 @@
 # Copyright (C) 2026 Larry Steere
 
 # ============================================================================
-# @SLUG@-backup — keep a removable disk as a bootable copy of this system
+# @SLUG@-backup — keep removable disks as bootable copies of this system
 # ============================================================================
 # Installed root-owned to /usr/local/sbin/@SLUG@-backup by deploy/_lib.sh
 # (install_backup_tools), which replaces @SLUG@ on the way. The server runs it
 # through `sudo -n` from Host.js; nothing else in the server runs as root.
 # Design: design/Backup_Design.md.
 #
-#   probe  [adopted-ptuuid]                 list removable disks and say which can be used
-#   mark   <dev> <serial|-> <size-bytes>    ERASE the disk and give it an id of its own
+#   probe  [adopted-ptuuid]...              list removable disks and say which can be used
+#   mark   <dev> <serial|-> <size-bytes> <print>
+#                                           ERASE the disk and give it an id of its own
 #   first  <ptuuid>                         the first full copy, onto a marked disk
 #   live   <ptuuid>                         incremental copy while everything runs
 #   settle <ptuuid> --db <snapshot> <db-path> [--path P]... [--exclude NAME]...
@@ -37,6 +38,9 @@
 # The PTUUID is written by `mark`, and again by rpi-clone at the first copy (it
 # refuses to leave the source's), so only a disk WE initialized ever matches.
 #
+# ★ SEVERAL DISKS MAY BE ADOPTED, and rotated. Every phase works on the one it is
+# given; which one that is, and what else is adopted, is the server's to know.
+#
 # ★★ THE RUNNING SYSTEM'S DISKS ARE REFUSED HERE, whatever the caller says. A
 # destructive tool must hold that line on its own.
 #
@@ -50,7 +54,7 @@
 # that fit. The authoritative size check is _neededBytes below. Without -a, -F
 # overrides nothing else.
 #
-# ★ The adopted disk is hidden from the desktop ($DESKTOP_RULE), and `live`
+# ★ An adopted disk is hidden from the desktop ($DESKTOP_RULE), and `live`
 # repairs its file systems before copying. Both come from one failure: the
 # desktop mounted the card at every boot, a crash while it was mounted left its
 # FAT marked unclean, and since nothing clears that mark, every later verify
@@ -148,6 +152,29 @@ _field() {
     lsblk -dnbo "$2" "$1" 2>/dev/null | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
 }
 
+# What tells this disk from another of the same make and size: its partition
+# table and file systems, as one short string. A card reader reports ONE serial
+# for all its slots, so two cards of a kind swapped between them pass a check on
+# serial and size alone.
+_print() {
+    lsblk -bnro PTUUID,PARTUUID,FSTYPE,UUID,LABEL,SIZE "$1" 2>/dev/null | sha256sum | cut -c1-16
+}
+
+# What is on a disk, for the person about to erase it, without mounting it:
+# system (a Pi's boot and root partitions, which a copy of ours is too), data,
+# or blank (no file system this machine recognizes).
+_contents() {
+    local types
+    types=$(lsblk -nro FSTYPE "$1" 2>/dev/null)
+    if grep -qx vfat <<< "$types" && grep -qx ext4 <<< "$types"; then echo system
+    elif grep -q . <<< "$types"; then echo data
+    else echo blank; fi
+}
+
+_labels() {
+    lsblk -nro LABEL "$1" 2>/dev/null | grep . | sed 's/\\x20/ /g' | paste -sd, | sed 's/,/, /g' | tr -d '\t'
+}
+
 # A desktop automount (udisks, under /media or /run/media) happens to every
 # card the moment it is inserted, so refusing those would refuse every backup on
 # a Pi with a desktop. They are released before writing. Anything mounted
@@ -177,19 +204,21 @@ _releaseAutomounts() {
     done
 }
 
-# Keep the desktop from mounting the adopted disk. Left to it, the card sat
+# Keep the desktop from mounting an adopted disk. Left to it, the card sat
 # mounted from every boot until the next backup released it — exposed to every
-# crash, and to hands. Only this disk: other cards still mount as usual. One
-# disk is adopted at a time, so the rule names only the current one, and it is
-# rewritten only when that changes.
+# crash, and to hands. Only adopted disks: other cards still mount as usual.
+#
+# One line per disk, added when it is first written to. A disk taken off the
+# server's list keeps its line, which stops mattering when the disk is
+# reformatted: that changes its id. `old` is an id this disk no longer has.
 _hideFromDesktop() {
-    local dev=$1 ptuuid=$2 want part
+    local dev=$1 ptuuid=$2 old=${3:-} want part
     want="ENV{ID_PART_TABLE_UUID}==\"$ptuuid\", ENV{UDISKS_IGNORE}=\"1\""
     [ -f "$DESKTOP_RULE" ] && grep -qxF -- "$want" "$DESKTOP_RULE" && return 0
-    {
-        echo "# Written by $SLUG-backup: the adopted backup disk is not the desktop's to mount."
-        echo "$want"
-    } > "$DESKTOP_RULE"
+    [ -f "$DESKTOP_RULE" ] \
+        || echo "# Written by $SLUG-backup: these backup disks are not the desktop's to mount." > "$DESKTOP_RULE"
+    [ -n "$old" ] && sed -i "/==\"$old\"/d" "$DESKTOP_RULE"
+    echo "$want" >> "$DESKTOP_RULE"
     udevadm control --reload 2>/dev/null
     for part in $(lsblk -lnpo NAME "$dev"); do
         udevadm trigger --action=change "$part" 2>/dev/null
@@ -301,7 +330,7 @@ _unmountAll() {
 # Phases
 # ----------------------------------------------------------------------------
 phaseProbe() {
-    local adopted=${1:-} dev verdict size need model
+    local dev verdict size need model ptuuid
     need=$(_neededBytes)
     if _isPi; then
         printf 'HOST\tpi\t%s\t%s\n' "$need" "$([ -x "$RPI_CLONE" ] && echo ready || echo missing)"
@@ -315,20 +344,23 @@ phaseProbe() {
         # "no disk, plug one in" from ever being said. phaseMark still refuses it.
         _isSystemDisk "$dev" && continue
         _isRemovable "$dev" || continue
+        # A card reader's empty slot is a disk of size 0.
+        size=$(_field "$dev" SIZE)
+        [ "${size:-0}" -gt 0 ] || continue
+        ptuuid=$(_field "$dev" PTUUID)
         if _isMounted "$dev"; then
             verdict=mounted
-        elif [ -n "$adopted" ] && [ "$(_field "$dev" PTUUID)" = "$adopted" ]; then
+        elif [ -n "$ptuuid" ] && [[ " $* " == *" $ptuuid "* ]]; then
             verdict=adopted
         else
-            size=$(_field "$dev" SIZE)
             if [ "$size" -ge "$need" ]; then verdict=eligible; else verdict=too_small; fi
         fi
         # An SD card has no MODEL; its CID name (e.g. SM128) is what it has.
         model=$(_field "$dev" MODEL)
         [ -n "$model" ] || model=$(cat "/sys/block/$(basename "$dev")/device/name" 2>/dev/null)
-        printf 'DISK\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$dev" \
-            "$(_field "$dev" SIZE)" "$(_field "$dev" TRAN)" "$(_field "$dev" SERIAL)" \
-            "$(_field "$dev" PTUUID)" "$model" "$verdict"
+        printf 'DISK\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$dev" \
+            "$size" "$(_field "$dev" TRAN)" "$(_field "$dev" SERIAL)" \
+            "$ptuuid" "$model" "$verdict" "$(_print "$dev")" "$(_contents "$dev")" "$(_labels "$dev")"
     done
     result ok probed
 }
@@ -347,23 +379,26 @@ _writeMark() {
     [ "$(_field "$dev" PTUUID)" = "$id" ]
 }
 
-# Make a disk the backup disk: ERASE it and give it an id of its own, which is
+# Make a disk a backup disk: ERASE it and give it an id of its own, which is
 # what every later run finds it by. Nothing is copied (user decision,
 # 2026-12-21): the first backup does that. ★ Erased HERE, not then, so a
 # scheduled run never erases what a person put on the disk since, and only a
 # disk this tool initialized ever matches.
 phaseMark() {
-    local dev=${1:-} serial=${2:-} size=${3:-} ptuuid
-    [ -n "$dev" ] && [ -n "$serial" ] && [ -n "$size" ] || die usage "mark <dev> <serial|-> <size-bytes>"
+    local dev=${1:-} serial=${2:-} size=${3:-} print=${4:-} ptuuid
+    [ -n "$dev" ] && [ -n "$serial" ] && [ -n "$size" ] && [ -n "$print" ] \
+        || die usage "mark <dev> <serial|-> <size-bytes> <print>"
     [ -b "$dev" ] && [ "$(_field "$dev" TYPE)" = "disk" ] || die not_found "$dev is not a disk."
     _requireTools
-    # The disk the person chose, not whatever took its name since: serial AND
-    # size must still match what the probe showed them.
+    # The disk the person chose, not whatever took its name since: serial, size
+    # AND what is on it must still match what the probe showed them.
     # "-" stands for a disk that reports no serial.
     [ "$serial" = - ] && serial=""
     [ "$(_field "$dev" SERIAL)" = "$serial" ] \
         || die identity_mismatch "$dev is no longer the disk that was chosen."
     [ "$(_field "$dev" SIZE)" = "$size" ] \
+        || die identity_mismatch "$dev is no longer the disk that was chosen."
+    [ "$(_print "$dev")" = "$print" ] \
         || die identity_mismatch "$dev is no longer the disk that was chosen."
     _requireWritable "$dev"
     _requireFits "$dev"
@@ -416,7 +451,7 @@ phaseFirst() {
     [ -n "$ptuuid" ] || die clone_failed "$dev has no partition-table id after the copy."
     [ "$ptuuid" != "$(_field "$(_diskOf /)" PTUUID)" ] \
         || die clone_failed "$dev kept the running system's partition-table id."
-    _hideFromDesktop "$dev" "$ptuuid"
+    _hideFromDesktop "$dev" "$ptuuid" "$marked"
     echo "ADOPTED $ptuuid"
     result ok copied
 }

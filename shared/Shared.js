@@ -83,12 +83,14 @@ export const COMMANDS = {
     // Bootable backups (design/Backup_Design.md). Separate commands so a role
     // can see backup status without being able to erase a disk. SET_UP installs
     // the tool the others need, once, and answers at once; ADOPT erases
-    // the disk it is given; NOW starts a run and answers at once — a copy takes
+    // the disk it is given and adds it to the backup disks; RENAME and FORGET
+    // take one of those by its id; NOW starts a run and answers at once — a copy takes
     // minutes, and progress is read back through STATUS.
     SYSTEM_BACKUP_STATUS:     'system.backupStatus',
     SYSTEM_BACKUP_SET_UP:     'system.backupSetUp',
     SYSTEM_BACKUP_DISKS:      'system.backupDisks',
     SYSTEM_BACKUP_ADOPT:      'system.backupAdopt',
+    SYSTEM_BACKUP_RENAME:     'system.backupRename',
     SYSTEM_BACKUP_FORGET:     'system.backupForget',
     SYSTEM_BACKUP_NOW:        'system.backupNow',
 

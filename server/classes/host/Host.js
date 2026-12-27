@@ -331,8 +331,8 @@ export class Host {
                 const [, kind, needed, tools] = line.split('\t');
                 Report_.host = { pi: kind === 'pi', needed_bytes: Number(needed), tools_ready: tools === 'ready' };
             } else if (line.startsWith('DISK\t')) {
-                const [, dev, size, tran, serial, ptuuid, model, verdict] = line.split('\t');
-                Report_.disks.push({ dev, size: Number(size), tran, serial, ptuuid, model, verdict });
+                const [, dev, size, tran, serial, ptuuid, model, verdict, print, contents, labels] = line.split('\t');
+                Report_.disks.push({ dev, size: Number(size), tran, serial, ptuuid, model, verdict, print, contents, labels });
             } else if (line.trim()) {
                 log(this.App, 'DEBUG', 'Host.backup', `${phase}: ${line}`);
             }
