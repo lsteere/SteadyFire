@@ -136,15 +136,16 @@
         slate, gray-400, gray-300;
 
     /* Organizer categories. Chosen by simulation (2026-12-22) to stay apart
-       under red/green colour blindness: every pair is at least 0.117 apart in
+       under red/green colour blindness: every pair is at least 0.113 apart in
        OKLab as seen normally, by deuteranopia and by protanopia, and so is each
        from the reminder outlines' yellow and red (orange from red and mint from
-       yellow the nearest, 0.11). Red is the exception (user, 2026-12-27): it is
-       near the red outline, which the gap inside a bar's outline keeps apart.
+       yellow the nearest, 0.11). Red and lemon are the exceptions (user,
+       2026-12-27): each is near the outline of its own hue, which the gap
+       inside a bar's outline keeps apart.
        Theme-independent: each carries its own ink. */
     --palette-cat-sky:      rgba(151, 230, 245, 1);   /* #97e6f5 */
-    --palette-cat-teal:     rgba( 59, 138, 152, 1);   /* #3b8a98 */
-    --palette-cat-navy:     rgba(  4,  66,  98, 1);   /* #044262 */
+    --palette-cat-teal:     rgba(  0, 127, 148, 1);   /* #007f94 */
+    --palette-cat-lemon:    rgba(255, 255,   0, 1);   /* #ffff00 */
     --palette-cat-mint:     rgba(144, 250, 168, 1);   /* #90faa8 */
     --palette-cat-purple:   rgba(116,  64, 184, 1);   /* #7440b8 */
     --palette-cat-orange:   rgba(247, 143,  37, 1);   /* #f78f25 */
@@ -3118,8 +3119,8 @@ html[data-stale] .subsystem-icons { opacity: 0.5; }
    picker all read it. The ink is whichever of the two reads on that fill.
    These rules ARE the semantic layer, so they read the palette directly. */
 [data-category="sky"]      { --category-fill: var(--palette-cat-sky);      --category-ink: var(--palette-ink); }
-[data-category="teal"]     { --category-fill: var(--palette-cat-teal);     --category-ink: var(--palette-ink); }
-[data-category="navy"]     { --category-fill: var(--palette-cat-navy);     --category-ink: var(--palette-white); }
+[data-category="teal"]     { --category-fill: var(--palette-cat-teal);     --category-ink: var(--palette-white); }
+[data-category="lemon"]    { --category-fill: var(--palette-cat-lemon);    --category-ink: var(--palette-ink); }
 [data-category="mint"]     { --category-fill: var(--palette-cat-mint);     --category-ink: var(--palette-ink); }
 [data-category="purple"]   { --category-fill: var(--palette-cat-purple);   --category-ink: var(--palette-white); }
 [data-category="orange"]   { --category-fill: var(--palette-cat-orange);   --category-ink: var(--palette-ink); }

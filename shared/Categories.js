@@ -12,15 +12,15 @@
 //   its exact shade can change without touching a row. The eight were chosen to
 //   stay apart from each other under red/green colour blindness, and from the
 //   yellow and red that say how near a reminder is — which is why there is no
-//   yellow or plain green. Red is there by choice (user, 2026-12-27; it took
-//   brown's place, migration 5057). Adding one means checking it against the rest,
-//   and by HUE too: lavender measured well apart from purple but only by being
-//   lighter, and the two were still confused (user, 2026-12-22; mint took its
-//   place, migration 5050).
+//   plain green. Red and lemon are there by choice (user, 2026-12-27; they took
+//   the places of brown, migration 5057, and navy, 6003). Adding one means
+//   checking it against the rest, and by HUE too: lavender measured well apart
+//   from purple but only by being lighter, and the two were still confused
+//   (user, 2026-12-22; mint took its place, migration 5050).
 // ============================================================================
 
 export const CATEGORY_COLORS = Object.freeze(
-    ['sky', 'teal', 'navy', 'mint', 'purple', 'orange', 'red', 'gray']);
+    ['sky', 'teal', 'lemon', 'mint', 'purple', 'orange', 'red', 'gray']);
 
 // The rows that are always there, one per kind of date nobody picks a category
 // for: only their colour can be changed. Everything else has `kind` null.
