@@ -2,8 +2,6 @@
 /* Copyright (C) 2026 Larry Steere */
 
 /* ============================================================
-   ha-ui — index.css
-
    Color system: two layers
      Layer 1 — Raw palette  (:root [palette] section)
        Named color values. Never referenced by components directly.
@@ -348,17 +346,6 @@
     --reminder-soon-border:  var(--palette-yellow);       /* the day before      */
     --reminder-due-border:   var(--palette-red-bright);   /* an hour either side */
     --reminder-ended-opacity: 0.4;                        /* over: faded, no hue */
-    /* Organizer categories (shared/Categories.js), drawn by [data-category]. */
-    --category-sky:       var(--palette-cat-sky);
-    --category-teal:      var(--palette-cat-teal);
-    --category-navy:      var(--palette-cat-navy);
-    --category-mint:      var(--palette-cat-mint);
-    --category-purple:    var(--palette-cat-purple);
-    --category-orange:    var(--palette-cat-orange);
-    --category-red:       var(--palette-cat-red);
-    --category-gray:      var(--palette-cat-gray);
-    --category-ink-dark:  var(--palette-ink);
-    --category-ink-light: var(--palette-white);
     /* What a dragged item's CONTENTS show at while it is under the finger
        (.drag-clone). Dimmed by light, never by hue. */
     --drag-content-opacity:   0.5;
@@ -3128,15 +3115,16 @@ html[data-stale] .subsystem-icons { opacity: 0.5; }
 [data-phase="ended"] { opacity: var(--reminder-ended-opacity); }
 /* The colour of each category (shared/Categories.js CATEGORY_COLORS, by name),
    said once: a calendar bar's fill, the dot beside its name and the colour
-   picker all read it. The ink is whichever of the two reads on that fill. */
-[data-category="sky"]      { --category-fill: var(--category-sky);      --category-ink: var(--category-ink-dark); }
-[data-category="teal"]     { --category-fill: var(--category-teal);     --category-ink: var(--category-ink-dark); }
-[data-category="navy"]     { --category-fill: var(--category-navy);     --category-ink: var(--category-ink-light); }
-[data-category="mint"]     { --category-fill: var(--category-mint);     --category-ink: var(--category-ink-dark); }
-[data-category="purple"]   { --category-fill: var(--category-purple);   --category-ink: var(--category-ink-light); }
-[data-category="orange"]   { --category-fill: var(--category-orange);   --category-ink: var(--category-ink-dark); }
-[data-category="red"]      { --category-fill: var(--category-red);      --category-ink: var(--category-ink-light); }
-[data-category="gray"]     { --category-fill: var(--category-gray);     --category-ink: var(--category-ink-dark); }
+   picker all read it. The ink is whichever of the two reads on that fill.
+   These rules ARE the semantic layer, so they read the palette directly. */
+[data-category="sky"]      { --category-fill: var(--palette-cat-sky);      --category-ink: var(--palette-ink); }
+[data-category="teal"]     { --category-fill: var(--palette-cat-teal);     --category-ink: var(--palette-ink); }
+[data-category="navy"]     { --category-fill: var(--palette-cat-navy);     --category-ink: var(--palette-white); }
+[data-category="mint"]     { --category-fill: var(--palette-cat-mint);     --category-ink: var(--palette-ink); }
+[data-category="purple"]   { --category-fill: var(--palette-cat-purple);   --category-ink: var(--palette-white); }
+[data-category="orange"]   { --category-fill: var(--palette-cat-orange);   --category-ink: var(--palette-ink); }
+[data-category="red"]      { --category-fill: var(--palette-cat-red);      --category-ink: var(--palette-white); }
+[data-category="gray"]     { --category-fill: var(--palette-cat-gray);     --category-ink: var(--palette-ink); }
 /* Ringed, so a dark one still shows on a dark card and a pale one on a light. */
 .category-dot {
     display: inline-block;
