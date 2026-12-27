@@ -21,7 +21,7 @@
 //                     title's margin (the System Monitor's three readings)
 //   summaryOpen     — keep the summary while expanded too, for one that is the
 //                     card's headline facts rather than a stand-in for its body
-//                     (Backup's last and next run)
+//                     (whether remote access is up)
 //   expanded        — controlled open state (omit for uncontrolled)
 //   defaultExpanded — initial open state when uncontrolled (default false)
 //   persistKey      — when set (uncontrolled), the open state is saved to and

@@ -477,7 +477,7 @@ export const STUCK_MINUTES_DEFAULT = 10;
 
 // When a bootable backup runs, when config.backup.time_spec says nothing: 3 AM
 // every day. A time spec, plus `days` ([0..6], absent = every day) as a Do
-// source carries them. Shared so the Backup card shows the same fallback the
+// source carries them. Shared so the Backup page shows the same fallback the
 // server arms.
 export const BACKUP_TIME_SPEC_DEFAULT = Object.freeze({ type: 'fixed', time: '03:00' });
 
@@ -808,7 +808,7 @@ export const LOG_EVENT = Object.freeze({
     // One row per bootable-backup run, written when it ends. new_value is
     // 'ok' | 'failed'; metadata carries stage, code, message, duration_ms,
     // checks. No target_cid: it is the server's, not a device's. Read back by
-    // App.Backup for the last good backup and the Backup card's history.
+    // App.Backup for the last good backup and the Backup page's history.
     BACKUP:           'backup',
     // Two rows per operating-system update run (App.OsUpdates): new_value
     // 'started' when the server asks for one — metadata { trigger, requested_at }

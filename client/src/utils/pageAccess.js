@@ -38,6 +38,7 @@ const PAGE_COMMAND = {
     range_edit:        COMMANDS.RANGE_CREATE,
     mode_edit:         COMMANDS.MODE_UPDATE,
     system_monitor:    COMMANDS.SYSTEM_STATUS,
+    backup:            COMMANDS.SYSTEM_BACKUP_STATUS,
     network:           COMMANDS.SYSTEM_MESH_TOPOLOGY,
     server_config:     COMMANDS.SYSTEM_CONFIG_GET,
     matter_config:     COMMANDS.SYSTEM_CONFIG_GET,

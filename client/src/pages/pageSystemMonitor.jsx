@@ -10,10 +10,11 @@
 // its upkeep — the System card (version, schema, memory, disk, temperatures),
 // Server Update, the Monitor's cards, Backup, Operating System Updates and
 // Power. How the SERVER behaves is System Settings; this page is the box it
-// runs on. Backup and OS Updates carry their own schedules and live here
-// anyway: each is one card, and splitting its status from its settings would
-// put one thing on two pages. Only their on/off switches are System Settings →
-// Features.
+// runs on. OS Updates carries its own schedule and lives here anyway: it is one
+// card, and splitting its status from its settings would put one thing on two
+// pages. Only its on/off switch is System Settings → Features. Backup outgrew a
+// card: how it is going shows here, and the rest is its own page
+// (pageBackup.jsx, 2026-12-27).
 //
 // Gated on system.status (`read`), not on admin: Home already shows the same
 // Monitor to those users. Power and Backup hide themselves from anyone who
@@ -28,7 +29,7 @@
 //   onOpenSubsystem  — a Monitor icon tapped (routes via subsystemRoutes.js)
 //   onOpenCid        — an inventory row tapped
 //   active           — this page is the top of the stack (gates the poll)
-//   focus            — deep-link section ('backup'), armed once on push
+//   focus            — deep-link section ('os_updates'), armed once on push
 
 import { useState, useEffect, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
@@ -177,8 +178,8 @@ export default function SystemMonitorPage({ open, send, onClose, onOpenSubsystem
                     onOpenCid={onOpenCid}
                     focusTokenFor={focusTokenFor}
                     afterServiceStatus={<>
-                        {/* ── Backup ── bootable copy to a removable disk ── */}
-                        <BackupCard open={open} send={send} focus={focusTokenFor('backup')} />
+                        {/* ── Backup ── how it is going; opens its page ── */}
+                        <BackupCard open={open} send={send} onOpen={() => onOpenSubsystem?.('backup')} />
                         {/* ── Server Update ── install a newer release, or say why
                             this server is updated another way. The System card
                             keeps the version and its badge. ── */}

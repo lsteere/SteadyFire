@@ -210,14 +210,14 @@ at the last backup. No re-pairing devices, no rebuilding routines.
 - A Raspberry Pi with the standard Raspberry Pi OS disk layout. On other
   machines the feature says it is unavailable and why.
 - A removable disk that is **not** the one the Pi is running from, with room
-  for what the system uses plus a margin (25%, at least 4GB). The Backup card
+  for what the system uses plus a margin (25%, at least 4GB). The Backup page
   tells you how much that is. It does not have to be as large as the main
   disk: package and tool caches the system can download again are left out.
 - The default SQLite database. Installs on PostgreSQL cannot take a consistent
   bootable copy, and the feature says so.
 
-**Setting it up, once:** press **Set Up Backups** on the **Backup** card of the
-**System Maintenance** page. The backup tool isn't installed by default, because
+**Setting it up, once:** open **System Maintenance**, tap **Backup**, and
+press **Set Up Backups**. The backup tool isn't installed by default, because
 it runs as root and erases disks, and only a server whose owner asked for backups
 should have one. It takes a few seconds and needs the internet. To do it from a
 shell instead:
@@ -232,14 +232,14 @@ checksummed copy of [rpi-clone](https://github.com/geerlingguy/rpi-clone) in
 (`/etc/sudoers.d/steadyfire-backup`) that lets the server run that one tool.
 Updates keep them current. To remove backups, delete those three.
 
-The card then lists the removable disks it can see, leaving out the one the
+**Add a Disk** then lists the removable disks it can see, leaving out the one the
 system runs from. A disk that can't be used says why (too small, or mounted
 somewhere).
 
 **Choosing a disk erases it.** **Use for Backups** warns you if the disk is not
 empty and asks you to type a confirmation word. The first backup,
 at the next scheduled time or when you press **Back Up Now**, takes a while,
-because it copies everything. After that, backups run on the schedule you set on the card (default **3:00 AM daily**) and
+because it copies everything. After that, backups run on the schedule you set on the page (default **3:00 AM daily**) and
 copy only what changed, usually a few minutes. **Back up now** runs one
 immediately; it's worth doing before you pair a new device.
 
@@ -250,7 +250,8 @@ plugged in all the time. Desktop auto-mounting is handled.
 
 **Keeping more than one backup.** Press **Add a Disk** to add another. Each
 disk is given a name, a word such as *Mango*. Write it on the disk: two cards of
-the same make look identical. The pencil changes it. Each backup goes to one disk that is plugged in. To rotate, swap
+the same make look identical. Tap the disk to rename it, see its own
+backups, or remove it from the list. Each backup goes to one disk that is plugged in. To rotate, swap
 disks whenever a backup isn't running; there is nothing to press. If several are
 plugged in, they take turns, so one always holds an older copy. A disk that isn't
 plugged in keeps its last copy and is only as fresh as the last time you swapped
@@ -273,8 +274,8 @@ YoLink devices are not affected.
 - **red (down)**: no good backup for 3 days, or two scheduled runs in a row
   failed. This sends a notification, and another when backups recover.
 
-Tapping the pip opens the Backup card, which shows when the last backup ran,
-how long it took, and the result of the checks it runs on the copy. Those checks
+Tapping the pip opens the Backup page, which shows when the last backup ran and
+to which disk, where the next one goes, how long each took, and the result of the checks it runs on the copy. Those checks
 confirm the copy's file systems are clean and that it is wired to boot from
 itself, but they can't prove it boots. **Test that once:** shut the Pi down,
 remove the main disk, power it on, check your devices respond, then put the
@@ -298,7 +299,7 @@ off the backup list, and backups to the others start again.
 > encrypted, because an encrypted disk can't boot unattended. Store it like a
 > house key.
 
-**Pausing.** Unpick every day on the card. Nothing runs until you pick one again,
+**Pausing.** Unpick every day in the Schedule. Nothing runs until you pick one again,
 your chosen disk is remembered, and **Back Up Now** still works.
 
 *Config-file equivalent:* `backup.disks` and `backup.time_spec` in `config.json`

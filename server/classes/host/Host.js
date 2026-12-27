@@ -74,7 +74,7 @@ const _IFACE = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}$/;
 // main rule would be offering a permission for a tool that is not there.
 const _BACKUP = `/usr/local/sbin/${SLUG}-backup`;
 
-// Setting that tool up from the Backup card, through the copy and unit
+// Setting that tool up from the Backup page, through the copy and unit
 // deploy/_lib.sh ensure_backup_setup puts in place on a Raspberry Pi. The OS
 // update's shape: the server only STARTS the unit and reads what the script
 // writes when it ends.

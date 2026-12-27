@@ -81,7 +81,7 @@
 // it is still no backup. The first good scheduled run after a failure sends
 // backup.reachable, "Backups Working Again" — but a good run to one disk does
 // not answer for another that failed (_endsFailure). A run started BY HAND sends
-// nothing either way — the person is on the Backup card watching it. A
+// nothing either way — the person is on the Backup page watching it. A
 // scheduled time that passed while the server was off leaves no run to fail,
 // so start() records it as a failed run of its own (_noteMissed). So is a time
 // the server reached long after it came, its clock corrected under it (_scheduled).
@@ -136,7 +136,7 @@ function _spokenTime(date) {
     return `${time} on ${day}`;
 }
 
-// How many past runs the Backup card lists, and health() reads.
+// How many past runs the Backup page lists, and health() reads.
 
 // The Timer countdown key for the next scheduled run.
 const _TIMER_KEY = 'backup.schedule';
@@ -525,7 +525,7 @@ export class Backup {
     }
 
     /**
-     * Everything the Backup card shows, cheap enough to poll while a run is in
+     * Everything the Backup page shows, cheap enough to poll while a run is in
      * progress: no root call, nothing read from the database.
      */
     getStatus() {
@@ -547,6 +547,10 @@ export class Backup {
             })),
             time_spec:    this.time_spec,
             next_at:      this._next_at,
+            // Where the next run goes, were it to start now.
+            next_disk:    this._running ? null : this._nextDisk()?.name ?? null,
+            // What the Backup icon is judged by, so the page says the same.
+            gaps:         this.health().gaps,
             restored:     this.restoredNotice(),
             running:      !!this._running,
             kind:         this._kind,
@@ -568,7 +572,7 @@ export class Backup {
         this._requireStartable();
         const Host = this.App.Host;
         if (!Host.backupSupported())      throw codedError('not_pi', 'Bootable backups need a Raspberry Pi.');
-        if (!Host.backupSetupAvailable()) throw codedError('unavailable', 'This server cannot set up backups from the app. Run the command shown on the card instead.');
+        if (!Host.backupSetupAvailable()) throw codedError('unavailable', 'This server cannot set up backups from the app. Run the command shown on the Backup page instead.');
 
         this._setting_up  = true;
         this._setup_error = null;

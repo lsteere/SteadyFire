@@ -158,7 +158,7 @@ EOF
 # ★★ OPT-IN, NOT PART OF install.sh (user decision 2026-10-06, the TTS
 # precedent). It is a root tool that erases disks: only a box whose operator
 # asked for backups carries it, or the sudo permission to run it. Asking is
-# either the command or Set up backups on the Backup card (ensure_backup_setup,
+# either the command or Set up backups on the Backup page (ensure_backup_setup,
 # user 2026-12-20). Its own sudoers FILE, so it is added and removed without
 # touching the main rule.
 #

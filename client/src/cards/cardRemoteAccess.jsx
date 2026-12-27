@@ -18,7 +18,7 @@
 //
 // ★ Status is words and a glyph, never colour alone.
 //
-// ★ POLL WHILE OPEN, the Backup card's precedent: state moves on its own
+// ★ POLL WHILE OPEN, the Backup page's precedent: state moves on its own
 // (connecting, a certificate arriving once the DNS record is in), and a
 // 5-second read of in-memory status costs nothing.
 // ============================================================================
@@ -143,7 +143,7 @@ export default function RemoteAccessCard({ open, send, focus }) {
             {status && registered && (
                 <>
                     {/* The state is the card's headline, so it rides the header
-                        (summaryOpen) rather than this body — the Backup card's rule. */}
+                        (summaryOpen) rather than this body. */}
                     {status.reason && (
                         <div className="drawer-item dim font-sm">{status.reason}</div>
                     )}

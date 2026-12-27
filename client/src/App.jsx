@@ -90,6 +90,7 @@ const TermsPage            = lazyPage(() => import('./pages/pageTerms.jsx'));
 const PrivacyPage          = lazyPage(() => import('./pages/pagePrivacy.jsx'));
 const ServerConfigPage     = lazyPage(() => import('./pages/pageServerConfig.jsx'));
 const SystemMonitorPage    = lazyPage(() => import('./pages/pageSystemMonitor.jsx'));
+const BackupPage           = lazyPage(() => import('./pages/pageBackup.jsx'));
 const NetworkPage          = lazyPage(() => import('./pages/pageNetwork.jsx'));
 const SecurityPolicyPage   = lazyPage(() => import('./pages/pageSecurityPolicy.jsx'));
 const SeverityColorsPage   = lazyPage(() => import('./pages/pageSeverityColors.jsx'));
@@ -2119,6 +2120,16 @@ export default function App() {
                         onOpenCid={navigateToCid}
                         focus={d.once?.focus ?? null}
                         active={active}
+                    />
+                );
+
+            case 'backup':
+                return (
+                    <BackupPage
+                        open
+                        active={active}
+                        send={send}
+                        onClose={popPage}
                     />
                 );
 

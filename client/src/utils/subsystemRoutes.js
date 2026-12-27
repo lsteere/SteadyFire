@@ -23,7 +23,7 @@
 //           for arriving, so it travels as the descriptor's `once` and is not
 //           replayed by a reload (useNavStack.js).
 //   run   — a command the user must also be able to run, for a section that
-//           hides itself on a page the user CAN open (Backup on the Monitor,
+//           hides itself on a page the user CAN open (OS Updates on the Monitor,
 //           which is open to `read`). Stripped before the row reaches pushPage.
 //
 // ⚠ A SUBSYSTEM WITH NOWHERE TO GO BELONGS IN `_NO_ROUTE`, NOT LEFT OUT. Network
@@ -55,11 +55,11 @@ export const SUBSYSTEM_ROUTE = {
     // not renewing, a rename to accept — is shown and acted on on its card.
     remote_access: { page: 'server_config', focus: 'remote_access' },
     // Every backup reason (overdue, failing, disk missing) is explained, and
-    // repaired, on the Backup card — which hides itself from `read` users on a
-    // page they can otherwise open, hence `run`.
-    backup:        { page: 'system_monitor', focus: 'backup', run: COMMANDS.SYSTEM_BACKUP_STATUS },
-    // Timed and explained — a failure, a restart still needed — on its card
-    // below Backup's, which hides itself from `read` users the same way.
+    // repaired, on its page.
+    backup:        { page: 'backup' },
+    // Timed and explained — a failure, a restart still needed — on its card,
+    // which hides itself from `read` users on a page they can otherwise open,
+    // hence `run`.
     os_updates:    { page: 'system_monitor', focus: 'os_updates', run: COMMANDS.SYSTEM_OS_UPDATES_STATUS },
     // Not a subsystem of the Monitor's: Home's In progress row for an update
     // in progress, which its card on System Maintenance follows step by step.

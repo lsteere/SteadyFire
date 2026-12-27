@@ -26,7 +26,7 @@ do about it.
 - [Reboot or Shut Down says it is not permitted](#reboot-or-shut-down-says-it-is-not-permitted)
 
 **Backups**
-- [The Backup card asks for a one-time setup](#the-backup-card-asks-for-a-one-time-setup)
+- [The Backup page asks for a one-time setup](#the-backup-page-asks-for-a-one-time-setup)
 - [A disk is listed but can't be used](#a-disk-is-listed-but-cant-be-used)
 - [Booted from the backup disk, but no "running from the backup" notice](#booted-from-the-backup-disk-but-no-running-from-the-backup-notice)
 - [Matter devices don't respond for a minute during a backup](#matter-devices-dont-respond-for-a-minute-during-a-backup)
@@ -380,9 +380,9 @@ itself, so it grants exactly what that server asks for and nothing more.
 
 These apply to bootable backups (see `OPTIONAL-FEATURES.md`).
 
-### The Backup card asks for a one-time setup
+### The Backup page asks for a one-time setup
 
-**Symptom:** the **Backup** card shows "Bootable backups need a one-time setup",
+**Symptom:** the **Backup** page (System Maintenance → Backup) shows "Bootable backups need a one-time setup",
 with a **Set Up Backups** button or a command, instead of a list of disks.
 
 **Cause:** backups need a tool that runs as administrator and erases disks, so
@@ -393,7 +393,7 @@ appears if the tool is installed but its permission file was removed.
 follows; most often the server couldn't reach github.com. Press it again once
 that is put right.
 
-If the card shows a command instead, this server can't start the setup itself.
+If the page shows a command instead, this server can't start the setup itself.
 Run the command once on the server, then tap **Look Again**. It is:
 
 ```
@@ -402,7 +402,7 @@ sudo bash /opt/steadyfire/current/deploy/setup-backup.sh
 
 ### A disk is listed but can't be used
 
-**Symptom:** the Backup card lists your SD card or USB drive, with a reason
+**Symptom:** **Add a Disk** on the Backup page lists your SD card or USB drive, with a reason
 instead of **Use for Backups**.
 
 **Cause and fix**, by reason:
@@ -418,7 +418,7 @@ instead of **Use for Backups**.
   not offered until it can be read, because it may hold a backup you want to keep.
   A backup disk with this trouble shows as "Not plugged in".
 - **"too small"** — a backup disk must hold what the system currently uses, plus
-  room to grow: 25% more, and at least 4 GB more. The card shows the size it
+  room to grow: 25% more, and at least 4 GB more. The page shows the size it
   needs. It doesn't count package downloads and other caches the system can
   fetch again, so the figure can be well below what `df` reports as used.
 
@@ -426,7 +426,7 @@ The disk the server is running from isn't listed at all, because it can't back
 itself up.
 
 A disk that is already one of your backup disks isn't listed either: it is shown
-under its name at the top of the card.
+under its name in the page's list of backup disks.
 
 ### Booted from the backup disk, but no "running from the backup" notice
 
@@ -454,4 +454,4 @@ which for quiet battery devices can take up to a minute. Nothing is marked
 offline and no notices are sent. YoLink devices are not affected.
 
 **Fix:** nothing to fix. If it matters, move the backup to a time when nobody
-needs the server to respond, on the Backup card's **Schedule**.
+needs the server to respond, in the Backup page's **Schedule**.

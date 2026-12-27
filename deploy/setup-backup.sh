@@ -11,7 +11,7 @@
 # need a root tool that erases disks, and only a box whose operator asked for
 # backups should carry it. Raspberry Pi only. Run once; updates refresh it.
 #
-# ★ THE APP CAN RUN IT TOO: Set up backups, on the Backup card. converge_host
+# ★ THE APP CAN RUN IT TOO: Set up backups, on the Backup page. converge_host
 # installs a root-owned copy of this script, with _lib.sh and backup-clone.sh,
 # under /usr/local/lib/<slug>/backup-setup, and a oneshot
 # <slug>-backup-setup.service that runs it. The server may only start that unit.
@@ -20,7 +20,7 @@
 #
 # Installs, all root-owned: /usr/local/sbin/<slug>-backup, a pinned and
 # checksummed rpi-clone in /usr/local/lib/<slug>, and /etc/sudoers.d/<slug>-backup.
-# Then choose a disk on the Backup card, on System Maintenance. See
+# Then choose a disk on the Backup page, on System Maintenance. See
 # install_backup_tools in _lib.sh, and design/Backup_Design.md.
 #
 # Options:
@@ -47,7 +47,7 @@ done
 [ "$(id -u)" -eq 0 ] || fail "Run with sudo: sudo bash setup-backup.sh"
 
 # ----------------------------------------------------------------------------
-# How this run ended, for the app's Backup card. Replaced whole, so a reader
+# How this run ended, for the app's Backup page. Replaced whole, so a reader
 # never sees half of it; world-readable, as it holds no secret. Every way out
 # goes through stop (failed) or the end of the script (done); the EXIT trap
 # catches anything else.
@@ -77,5 +77,5 @@ if ! install_backup_tools "$(dirname "$SCRIPT_DIR")" "$SERVICE_USER" | tee "$OUT
 fi
 
 write_result true ""
-say "Bootable backups are ready. Choose a disk on the Backup card, on the System"
-say "Maintenance page."
+say "Bootable backups are ready. In the app, open System Maintenance, then Backup,"
+say "and add a disk."

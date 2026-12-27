@@ -5,11 +5,11 @@
 // cardOsUpdates.jsx — System Maintenance → Operating System Updates
 // ============================================================================
 // The switch is System Settings → Features (`features.os_updates`), and off
-// hides this card; everything else is here, laid out as the Backup card is —
+// hides this card; everything else is here —
 // the time, how the updates are going, and Update now. A view of App.OsUpdates
 // (server/classes/host/OsUpdates.js).
 //
-// The time is kept as it changes: useTimeSchedule, shared with the Backup card.
+// The time is kept as it changes: useTimeSchedule, shared with the Backup page.
 //
 // ★ THE TIME IS SHOWN ONLY WHILE NO BACKUP IS SCHEDULED. With one, the updates
 // follow each scheduled backup (user decision, 2026-11-25), and the card says
