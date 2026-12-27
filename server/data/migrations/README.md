@@ -198,14 +198,14 @@ Caveats:
 
 | Version | File | Purpose |
 |---|---|---|
-| v4.1 | `4001_baseline.sqlite.sql` | Full schema for a fresh SQLite install (68 tables). |
-| v4.2 | `4002_seed.sqlite.sql` | Shipped catalog + system defaults, starter Ranges included (29 tables, 9,008 rows). |
+| v6.1 | `6001_baseline.sqlite.sql` | Full schema for a fresh SQLite install (74 tables). |
+| v6.2 | `6002_seed.sqlite.sql` | Shipped catalog + system defaults (32 tables, 9,233 rows). |
 
 ⚠ v2.3/v2.4 and v3.3 are the same lesson twice: the live box can hold curated
 catalog rows that no migration carries, and a fresh install silently goes
 without them. `docs/release-process.md` Step 2 now runs `diff-migration.mjs
 --check` before every release, and it ran clean before this consolidation, so
-epoch 4 needed no capture.
+epoch 6 needed no capture.
 
 ### Epoch history
 
@@ -222,7 +222,16 @@ epoch 4 needed no capture.
   release carrying it, and the stepping stone for any older epoch-3 box.
 - **Epoch 4** — opened 2026-10-26 (93 files → 2, `.postgres.sql` variants
   included). A copy of the live DB adopts v4.1/v4.2 with no SQL executed and
-  every row count unchanged. First ships in **v0.6.1-alpha**.
+  every row count unchanged. First ships in **v0.6.1-alpha**. Closed at v4.14;
+  **v0.7.0-alpha** is the last release carrying it, and the only required stop
+  left: nothing else moves a server off matterjs-server.
+- **Epoch 5** — opened 2026-11-08, first in **v0.7.1-alpha**. Closed at v5.57.
+  The first epoch whose migrations are carried in `closed/`, so a database from
+  v4.14 on crosses it in one update.
+- **Epoch 6** — opened 2026-12-27 (59 files → 2, `.postgres.sql` variants
+  included). A database from each of v4.14 … v5.57 came out identical to a fresh
+  install, and a copy of the live DB adopted v6.1/v6.2 with no SQL executed and
+  every row unchanged. First ships in **v0.21.1**.
 
 Every squash fixed the same rot: a fresh install building a months-old schema
 and then mutating it dozens of times to catch up. Epoch 1 ended with the stream

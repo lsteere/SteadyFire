@@ -1,18 +1,18 @@
--- 5001_baseline.sqlite.sql
+-- 6001_baseline.sqlite.sql
 -- Full schema for a fresh SQLite install.
 --
--- Schema v5.1. Generated 2026-11-09T05:22:16.025Z by
--- server/tools/consolidate-migrations.mjs from the v4.14 migration
+-- Schema v6.1. Generated 2026-12-27T07:59:07.463Z by
+-- server/tools/consolidate-migrations.mjs from the v5.57 migration
 -- stream — NOT from any live database, so it carries no user data.
 --
--- @supersedes 4014
+-- @supersedes 5057
 --
 -- The line above is read by Migrator: a database already at or past
--- v4.14 records this file without executing it. A database short of
--- v4.14 is refused, and told to install the last epoch-4 release first.
+-- v5.57 records this file without executing it. One short of it runs
+-- what it lacks from closed/ first (Migrator.planMigrations).
 -- IMMUTABLE once applied — ship further changes as a NEW numbered migration.
 
--- 67 table(s), 23 index(s).
+-- 74 table(s), 25 index(s).
 -- The schema_migrations ledger is owned by Migrator.js and is NOT defined here.
 
 
@@ -163,7 +163,7 @@ CREATE TABLE endpoint_type_dict (
     class text NOT NULL,
     scope text,
     superset text,
-    primary_cluster_id integer, service_image text, primary_attribute_id  INTEGER NOT NULL DEFAULT 0, is_annunciator integer NOT NULL DEFAULT 0, is_overridable integer NOT NULL DEFAULT 0, headline_caption text NOT NULL DEFAULT 'auto', service_rank integer NOT NULL DEFAULT 50,
+    primary_cluster_id integer, service_image text, primary_attribute_id  INTEGER NOT NULL DEFAULT 0, is_annunciator integer NOT NULL DEFAULT 0, is_overridable integer NOT NULL DEFAULT 0, headline_caption text NOT NULL DEFAULT 'auto', service_rank integer NOT NULL DEFAULT 50, control text,
     CONSTRAINT endpoint_type_dict_pkey PRIMARY KEY (protocol, endpoint_type_id)
 );
 CREATE TABLE event_log (
@@ -214,41 +214,6 @@ CREATE TABLE mode (
     sort integer, icon TEXT,
     CONSTRAINT mode_pkey PRIMARY KEY (mode_cid)
 );
-CREATE TABLE note (
-    card_id text NOT NULL,
-    owner_user_id text NOT NULL,
-    type text NOT NULL,
-    title text,
-    body text,
-    shared_with text,
-    sort integer DEFAULT 0 NOT NULL,
-    updated_at text NOT NULL,
-    deleted integer DEFAULT 0 NOT NULL,
-    archived integer DEFAULT 0 NOT NULL,
-    archived_at bigint,
-    archived_by text,
-    edited_by text,
-    conflict integer DEFAULT 0 NOT NULL,
-    CONSTRAINT note_pkey PRIMARY KEY (card_id)
-);
-CREATE TABLE note_item (
-    item_id text NOT NULL,
-    card_id text NOT NULL,
-    text text,
-    done integer DEFAULT 0 NOT NULL,
-    done_at bigint,
-    sort integer DEFAULT 0 NOT NULL,
-    updated_at bigint NOT NULL,
-    edited_by text,
-    archived integer DEFAULT 0 NOT NULL,
-    archived_at bigint,
-    archived_by text,
-    card_title text,
-    conflict integer DEFAULT 0 NOT NULL,
-    conflict_group text,
-    high_priority integer DEFAULT 0 NOT NULL,
-    CONSTRAINT note_item_pkey PRIMARY KEY (item_id)
-);
 CREATE TABLE notification_log (
     log_id text NOT NULL,
     user_id text,
@@ -261,7 +226,7 @@ CREATE TABLE notification_log (
     error_msg text,
     sent_at text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')) NOT NULL,
     acked_at text,
-    acked_by text, target_cid text, level integer,
+    acked_by text, target_cid text, level integer, seen_count integer NOT NULL DEFAULT 1, first_at text,
     CONSTRAINT notification_log_pkey PRIMARY KEY (log_id)
 );
 CREATE TABLE notification_pref (
@@ -414,7 +379,7 @@ CREATE TABLE "node" (
     node_id text,
     vendor_id text,
     product_id text,
-    importance text DEFAULT 'non_critical' NOT NULL, last_wifi_rssi integer, offline_acked_since text, commission_acked_at text, enabled integer NOT NULL DEFAULT 1, serial_number text, unique_id     text, hardware_id   text, firmware_notified_version text, last_gateway_id text,
+    importance text DEFAULT 'non_critical' NOT NULL, last_wifi_rssi integer, offline_acked_since text, commission_acked_at text, enabled integer NOT NULL DEFAULT 1, serial_number text, unique_id     text, hardware_id   text, firmware_notified_version text, last_gateway_id text, network_acked text,
     CONSTRAINT node_pkey PRIMARY KEY (node_cid)
 );
 CREATE TABLE "cluster_adapter_dict" (
@@ -487,10 +452,6 @@ CREATE INDEX idx_action_owner ON action (owner_cid, on_event, execution_order);
 CREATE INDEX idx_event_log_target_time ON event_log (target_cid, "timestamp" DESC);
 CREATE INDEX idx_event_log_timestamp ON event_log ("timestamp");
 CREATE INDEX idx_invite_token_user ON invite_token (user_id);
-CREATE INDEX idx_note_archived ON note (archived, archived_at);
-CREATE INDEX idx_note_item_archived ON note_item (archived, archived_at);
-CREATE INDEX idx_note_item_card ON note_item (card_id);
-CREATE INDEX idx_note_owner ON note (owner_user_id);
 CREATE INDEX idx_notification_log_inbox ON notification_log (channel_type, acked_at);
 CREATE INDEX idx_notification_log_sent_at ON notification_log (sent_at);
 CREATE INDEX idx_system_log_timestamp ON system_log ("timestamp");
@@ -529,7 +490,9 @@ CREATE TABLE service_interlock (
 
     enabled             integer DEFAULT 1 NOT NULL,
     evaluation_order    integer,
-    created_at          text, guard_kind text DEFAULT 'command' NOT NULL, attribute_id integer,
+    created_at          text, guard_kind text DEFAULT 'command' NOT NULL, attribute_id integer, guard_operator text
+    CHECK (guard_operator IS NULL OR guard_operator IN
+        ('eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'between', 'outside')), guard_value     text, guard_threshold text,
 
     CONSTRAINT service_interlock_pkey PRIMARY KEY (interlock_cid),
     CONSTRAINT service_interlock_comparison_operator_check
@@ -767,7 +730,7 @@ CREATE TABLE special_date (
     -- A user's one-off date; NULL recurs every year.
     year             integer,
     sort             integer NOT NULL DEFAULT 0,
-    created_at       text    NOT NULL,
+    created_at       text    NOT NULL, rule_offset_days integer NOT NULL DEFAULT 0, observed text,
     CONSTRAINT special_date_pkey PRIMARY KEY (special_date_cid)
 );
 CREATE TABLE routine_action_channel (
@@ -813,4 +776,132 @@ CREATE TABLE "reading_placement" (
     sort_order       integer,
     CONSTRAINT reading_placement_pkey PRIMARY KEY (host_cid, item_key),
     CONSTRAINT reading_placement_check CHECK (placement IN ('picture', 'picture_page', 'chip', 'hidden'))
+);
+CREATE TABLE organizer_entry (
+    entry_id text NOT NULL,
+    owner_user_id text NOT NULL,
+    type text NOT NULL,
+    title text,
+    body text,
+    shared_with text,
+    sort integer DEFAULT 0 NOT NULL,
+    updated_at text NOT NULL,
+    deleted integer DEFAULT 0 NOT NULL,
+    archived integer DEFAULT 0 NOT NULL,
+    archived_at bigint,
+    archived_by text,
+    edited_by text,
+    conflict integer DEFAULT 0 NOT NULL, start_date     text, start_time     text, end_date       text, end_time       text, notice_days    integer, special_date_cid text, category_cid text, repeat_unit text, repeat_every integer, repeat_weekdays text, repeat_month_by text, repeat_until text,
+    CONSTRAINT organizer_entry_pkey PRIMARY KEY (entry_id)
+);
+CREATE TABLE organizer_item (
+    item_id text NOT NULL,
+    entry_id text NOT NULL,
+    text text,
+    done integer DEFAULT 0 NOT NULL,
+    done_at bigint,
+    sort integer DEFAULT 0 NOT NULL,
+    updated_at bigint NOT NULL,
+    edited_by text,
+    archived integer DEFAULT 0 NOT NULL,
+    archived_at bigint,
+    archived_by text,
+    entry_title text,
+    conflict integer DEFAULT 0 NOT NULL,
+    conflict_group text,
+    high_priority integer DEFAULT 0 NOT NULL, due_date text, due_time text, notice_days integer, repeat_unit text, repeat_every integer, repeat_weekdays text, repeat_month_by text, repeat_until text, repeat_from text, repeat_start text, last_done_on text,
+    CONSTRAINT organizer_item_pkey PRIMARY KEY (item_id)
+);
+
+-- ========================================================================
+-- INDEXS
+-- ========================================================================
+
+CREATE INDEX idx_organizer_entry_archived ON organizer_entry (archived, archived_at);
+CREATE INDEX idx_organizer_entry_owner    ON organizer_entry (owner_user_id);
+CREATE INDEX idx_organizer_item_archived  ON organizer_item (archived, archived_at);
+CREATE INDEX idx_organizer_item_entry     ON organizer_item (entry_id);
+
+-- ========================================================================
+-- TABLES
+-- ========================================================================
+
+CREATE TABLE organizer_date_notice (
+    user_id     text    NOT NULL,
+    subject_cid text    NOT NULL,
+    notice_days integer NOT NULL, hidden integer NOT NULL DEFAULT 0,
+    CONSTRAINT organizer_date_notice_pkey PRIMARY KEY (user_id, subject_cid),
+    CONSTRAINT organizer_date_notice_user_id_fkey FOREIGN KEY (user_id) REFERENCES user_account(user_id) ON DELETE CASCADE
+);
+CREATE TABLE sound (
+    sound_cid   text    NOT NULL,
+    name        text    NOT NULL,
+    file_path   text    NOT NULL,
+    source      text    NOT NULL,
+    heading     text    NOT NULL,
+    is_loopable integer DEFAULT 0 NOT NULL,
+    is_missing  integer DEFAULT 0 NOT NULL,
+    created_at  text    NOT NULL,
+    CONSTRAINT sound_pkey PRIMARY KEY (sound_cid)
+);
+
+-- ========================================================================
+-- INDEXS
+-- ========================================================================
+
+CREATE UNIQUE INDEX sound_file_ux ON sound (source, file_path);
+CREATE UNIQUE INDEX sound_name_ux ON sound (lower(name));
+
+-- ========================================================================
+-- TABLES
+-- ========================================================================
+
+CREATE TABLE kit_type_interlock_dict (
+    endpoint_type_id    integer NOT NULL,
+    -- Report order only: rules are AND-ed, so this decides which refusal is
+    -- named when more than one would block, never whether a command is.
+    sort                integer NOT NULL,
+    -- The role whose cluster (kit_type_role_cluster_dict) is guarded.
+    -- Always a COMMAND: guarding an attribute write would need its id, and no
+    -- kit type does yet. Add the column the day one needs it.
+    guard_role          text    NOT NULL,
+    command_name        text    NOT NULL,
+    -- The role whose reading must hold, and the attribute on its cluster.
+    target_role         text    NOT NULL,
+    target_attribute_id integer NOT NULL,
+    comparison_operator text    NOT NULL DEFAULT 'eq',
+    internal_value      text,
+    CONSTRAINT kit_type_interlock_dict_pkey PRIMARY KEY (endpoint_type_id, sort),
+    CONSTRAINT kit_type_interlock_dict_comparison_operator_check
+        CHECK (comparison_operator IN
+            ('eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'between', 'outside'))
+);
+CREATE TABLE thread_radio_service_dict (
+    -- A DNS-SD service type, e.g. _zigbee-coordinator._tcp (no .local).
+    service      text    NOT NULL,
+    -- The TXT key unique to each radio. Its value is the radio's identity.
+    identity_key text    NOT NULL,
+    -- Browse order, and the order candidates are listed in.
+    sort         integer NOT NULL DEFAULT 0,
+    CONSTRAINT thread_radio_service_dict_pkey PRIMARY KEY (service)
+);
+CREATE TABLE organizer_category (
+    category_cid text NOT NULL,
+    name         text,
+    color        text NOT NULL,
+    kind         text,
+    CONSTRAINT organizer_category_pkey PRIMARY KEY (category_cid)
+);
+CREATE TABLE "organizer_snooze" (
+    user_id     text NOT NULL,
+    subject_cid text NOT NULL,
+    until_at    text,
+    starts_at   text NOT NULL,
+    CONSTRAINT organizer_snooze_pkey PRIMARY KEY (user_id, subject_cid),
+    CONSTRAINT organizer_snooze_user_id_fkey FOREIGN KEY (user_id) REFERENCES user_account(user_id) ON DELETE CASCADE
+);
+CREATE TABLE organizer_date_skip (
+    entry_id text NOT NULL,
+    skip_day text NOT NULL,
+    CONSTRAINT organizer_date_skip_pkey PRIMARY KEY (entry_id, skip_day)
 );
