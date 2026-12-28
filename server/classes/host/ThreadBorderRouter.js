@@ -243,8 +243,10 @@ export class ThreadBorderRouter {
         // network id -> the name its border routers last announced (networkName).
         this._NETWORK_NAMES = new Map();
         // The last network this border router was seen running, or was put on,
-        // as hex (it holds the key). Memory only. See lastActiveDataset.
-        this._last_hex = null;
+        // as hex (it holds the key), and who stores it across a restart. See
+        // lastActiveDataset.
+        this._last_hex  = config.last_dataset || null;
+        this._onNetwork = config.onNetwork ?? null;
     }
 
     /**
@@ -924,15 +926,31 @@ export class ThreadBorderRouter {
      */
     async readActiveDataset() {
         const hex = (await this._request('/node/dataset/active', { method: 'GET' }, { accept: _TEXT })).toUpperCase() || null;
-        if (hex) this._last_hex = hex;
+        if (hex) await this._rememberNetwork(hex);
         return hex;
     }
 
+    // Waited for, so two saves of one request cannot overlap. A save that
+    // fails must not fail the read that found the network.
+    async _rememberNetwork(hex) {
+        if (hex === this._last_hex) return;
+        this._last_hex = hex;
+        try {
+            await this._onNetwork?.(hex);
+        } catch (err) {
+            log(this.App, 'WARN', 'ThreadBorderRouter', `Could not store the border router's Thread network: ${err.message}`);
+        }
+    }
+
     /**
-     * The network this border router last ran, as far as this process has
+     * The network this border router last ran, as far as this server has
      * seen (read, switched to or started), kept after it stops answering:
      * what a radio change carries onto the new radio when the old one is
      * dead and cannot be asked. Null when none has been seen.
+     *
+     * ★ KEPT ACROSS A RESTART (config.onNetwork stores it): a radio is mostly
+     * swapped with the power off, so the server that sees the new one has
+     * never seen the old one answer (tst, 2026-12-27).
      *
      * @returns {string|null} hex
      */
@@ -953,7 +971,7 @@ export class ThreadBorderRouter {
         try {
             await this._request('/node/dataset/active', { method: 'PUT', body: target_hex },
                 { content: _TEXT, accept: _TEXT });
-            this._last_hex = target_hex.toUpperCase();
+            await this._rememberNetwork(target_hex.toUpperCase());
         } finally {
             await this._setState('enable');
         }

@@ -104,6 +104,12 @@ export const RUNTIME_SECRETS = [
       requiredWhen: () => false },
     { section: 'matter', key: 'thread_dataset', env_key: 'MATTER_THREAD_DATASET',
       requiredWhen: () => false },
+    // The network this server's own border router last ran, key included: what a
+    // new radio is given. Recorded by the adapter, never typed. It can differ
+    // from the one above, which is where new devices are paired.
+    // check-release-secrets.mjs looks inside every env key ending THREAD_DATASET.
+    { section: 'matter', key: 'border_router_thread_dataset', env_key: 'MATTER_BORDER_ROUTER_THREAD_DATASET',
+      requiredWhen: () => false },
 
     // The server's credential at the remote-access relay, issued when a
     // one-time code is redeemed and never typed by anyone (RemoteAccess.js).

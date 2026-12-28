@@ -54,8 +54,8 @@
 //                      it does not announce which link it uses, and the same
 //                      dongle may be cabled. A different radio is given the
 //                      network the old one ran (the server carries it over,
-//                      MatterAdapter._carryNetwork); the card says so, and
-//                      asks again until it is done.
+//                      MatterAdapter._followRadio); the toast and the card
+//                      say so, and the card asks again until it is done.
 //
 // Every control here is an ACTION (Save rules, rule 6): it happens at once,
 // after a confirm, and is never part of the page's draft.
@@ -116,14 +116,14 @@ export default function ThreadNetworkCard({ send, connected, protocol, showToast
     useEffect(() => { if (connected) load(); }, [load, connected]);
 
     // ── Install and Update ───────────────────────────────────────────────
-    // The card asks again every _POLL_MS while one runs, and while a new radio
-    // is being given its network. How an install ended is said once, here, to
+    // The card asks again every _POLL_MS while one runs, and while the border
+    // router is starting on a new radio. How an install ended is said once, here, to
     // whoever watched it; a failure also stays on the card while there is
     // still no border router, or still an update on offer.
     const Install = state?.install ?? null;
     const install_running = !!Install?.running;
     const Carrying = state?.carrying ?? null;
-    const polling = install_running || !!Carrying;
+    const polling = install_running || !!state?.radio_starting;
     useEffect(() => {
         if (!polling) return undefined;
         const timer = setInterval(load, _POLL_MS);
@@ -659,8 +659,11 @@ function BorderRouterRow({ send, protocol, lead, InUse, Needed_By_, Others_, sho
                 showToast?.(refusal(Result));
                 return;
             }
+            const Carried = Result.network ?? null;
             showToast?.(Chosen.none ? t('thread.radio_off')
-                : t(Result.changed ? 'thread.radio_set' : 'thread.radio_unchanged', { radio: Chosen.name }));
+                : !Result.changed ? t('thread.radio_unchanged', { radio: Chosen.name })
+                : Carried ? t('thread.radio_set', { radio: Chosen.name, network: Carried.network ?? Carried.network_id })
+                : t('thread.radio_set_no_network', { radio: Chosen.name }));
             setTyping(false);
             setAddress('');
             setPort('');

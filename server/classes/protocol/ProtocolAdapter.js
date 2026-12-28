@@ -972,7 +972,8 @@ export class ProtocolAdapter {
     /**
      * Make one of getRadios()'s radios the border router's, and restart it on
      * that radio: { ok, changed, radio, firmware } or { ok: false, reason,
-     * detail }.
+     * detail }. A change also answers `network`, the { network_id, network }
+     * being put onto the new radio, or null when there is none to put there.
      *
      * Mandatory-IF-you-declare-it (can_choose_network).
      */
@@ -1282,9 +1283,10 @@ export class ProtocolAdapter {
     /**
      * The border router this protocol's mesh runs through, for the
      * 'border_router' subsystem: { reachable, gaps }, or null when this
-     * protocol has none.
+     * protocol has none. `hold_recovery` says it is up but not yet doing its
+     * job, so no recovery is announced.
      *
-     * @returns {Promise<{reachable: boolean|null, gaps: string[]}|null>}
+     * @returns {Promise<{reachable: boolean|null, gaps: string[], hold_recovery?: boolean}|null>}
      */
     async borderRouterHealth() {
         return null;

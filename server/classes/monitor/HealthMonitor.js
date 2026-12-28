@@ -198,7 +198,7 @@ export class HealthMonitor {
         // down=false means "believed up"; we only alert on confirmed transitions.
         this._status = {};
         for (const { key } of this._subsystems) {
-            this._status[key] = { failures: 0, down: false, configured: true };
+            this._status[key] = { failures: 0, down: false, configured: true, recovery_due: false };
         }
 
         // Per-subsystem reasons (gaps). Kept beside
@@ -552,7 +552,8 @@ export class HealthMonitor {
                 // Degraded rides on gaps, like Backup below.
                 const Health_ = (await this._borderRouterHealth()) ?? { reachable: null, gaps: [] };
                 this._Gaps.border_router   = Health_.gaps;
-                this._Causes.border_router = { message: Health_.message ?? null, detail: Health_.detail ?? null };
+                this._Causes.border_router = { message: Health_.message ?? null, detail: Health_.detail ?? null,
+                                               hold_recovery: Health_.hold_recovery === true };
                 return Health_.reachable;
             }
             case 'bluetooth':
@@ -703,6 +704,7 @@ export class HealthMonitor {
             s.configured = false;
             s.failures   = 0;
             s.down       = false;
+            s.recovery_due = false;
             return;
         }
         s.configured = true;
@@ -710,9 +712,15 @@ export class HealthMonitor {
         if (reachable) {
             if (s.down) {
                 s.down = false;
-                if (alerting) await this._fire(name, 'recovered');
+                s.recovery_due = true;
             }
             s.failures = 0;
+            // Up, but its probe says "restored" is not true yet: announced on
+            // the first pass that no longer holds it.
+            if (s.recovery_due && !this._Causes[name]?.hold_recovery) {
+                s.recovery_due = false;
+                if (alerting) await this._fire(name, 'recovered');
+            }
             return;
         }
 
@@ -720,7 +728,10 @@ export class HealthMonitor {
         s.failures += 1;
         if (!s.down && s.failures >= this._threshold) {
             s.down = true;
-            if (alerting) await this._fire(name, 'offline');
+            // Down again before its recovery was announced: already told.
+            const told = s.recovery_due;
+            s.recovery_due = false;
+            if (alerting && !told) await this._fire(name, 'offline');
         }
     }
 
