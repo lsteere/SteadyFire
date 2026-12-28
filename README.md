@@ -184,36 +184,21 @@ Each night SteadyFire looks after itself in one order: the bootable backup (if y
 
 ## Uninstall
 
-The last line removes the database too — back it up first if you care.
-
 ```bash
-sudo systemctl disable --now steadyfire-server
-sudo systemctl disable --now steadyfire-wifi-reconnect.timer
-sudo systemctl disable steadyfire-update-recover
-sudo rm -f /etc/systemd/system/steadyfire-*.service /etc/systemd/system/steadyfire-*.timer
-sudo rm -f /usr/local/sbin/steadyfire-* /etc/sudoers.d/steadyfire
-sudo rm -f /etc/sysctl.d/60-thread-routes.conf /etc/systemd/journald.conf.d/60-steadyfire-persistent.conf
-sudo rm -f /etc/needrestart/conf.d/50-steadyfire.conf
-sudo rm -rf /usr/local/lib/steadyfire /var/lib/steadyfire
-sudo systemctl daemon-reload
-sudo rm -rf /opt/steadyfire
+sudo bash /opt/steadyfire/current/deploy/uninstall.sh
 ```
 
-A message that a unit "does not exist" is fine: this server never had that one.
+It shows what goes and what stays, and asks before it removes anything. If the file isn't there, the server runs an older release: update it first.
 
-If you set up voice alerts or bootable backups, remove those too:
+**Your data stays** in `/opt/steadyfire`: the database, settings, passwords and Matter keys. Install SteadyFire again and it picks up where you left off. Voice alerts and bootable backups are removed too, so set those up again if you used them. Your backup disks aren't touched.
 
-```bash
-sudo systemctl disable --now piper-tts
-sudo rm -f /etc/systemd/system/piper-tts.service /etc/sudoers.d/steadyfire-backup
-sudo systemctl daemon-reload
-```
+| Option | What it does |
+|---|---|
+| `--delete-data` | Deletes your data as well. This can't be undone. |
+| `--border-router` | Also removes the Thread border router, if SteadyFire installed it. Without this it stays and keeps running, because other apps may be using its Thread network. |
+| `--yes` | Doesn't ask first. |
 
-A Thread border router you set up on this machine stays. Unless another app uses its Thread network, turn it off too:
-
-```bash
-sudo systemctl disable --now otbr-agent
-```
+> **⚠️ Before you delete your data, unpair your Matter devices.** They aren't told that the server is going, and one that is paired to no other app needs a factory reset before it can be added anywhere. In the app, open **System Settings → Protocol Adapters → Matter**, switch off **Enable Matter**, and choose **Unpair and forget**.
 
 ## More
 

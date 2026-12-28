@@ -26,7 +26,7 @@
 # Options:
 #   --user NAME    account the server runs as (default: read from its unit)
 #
-# To remove: delete those three paths.
+# To remove: delete those three paths. uninstall.sh removes them with the rest.
 # ============================================================================
 set -euo pipefail
 

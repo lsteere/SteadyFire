@@ -319,7 +319,7 @@ export function planMigrations({ files, closed, problem }, appliedVersions) {
 
     if (closed.some(E_ => oldest > E_.from && head < E_.opens)) {
         return refuse(`This server's first start was cut off before its database was complete, so there is ` +
-                      `nothing in it to update.`, `Uninstall it and install this release instead.`);
+                      `nothing in it to update.`, `Uninstall it with its data (uninstall.sh --delete-data), then install this release instead.`);
     }
 
     const kept = closed.flatMap(E_ => E_.files).filter(m => m.version > head).map(m => ({ m, run: true }));
