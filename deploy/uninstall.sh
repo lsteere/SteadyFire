@@ -52,7 +52,7 @@ NODE_BIN=""        # the server's own Node.js
 MATTER_DEVICES=0   # how many are paired to this server
 OTHER_DATABASE=""  # a database kept outside PREFIX, which is never touched
 OTBR_HERE=0        # there is a border router on this machine
-OTBR_OURS=0        # ... and setup-otbr.sh installed it
+OTBR_OURS=0        # ... and it is the one setup-otbr.sh installed
 OTBR_BUNDLE=""     # ... with its networking scripts here
 OTBR_BRIDGED=0     # ... and it reaches its radio through our bridge program
 
@@ -142,6 +142,14 @@ inspect() {
         for line in "/usr/local/lib/$SLUG/otbr/otbr-$version-linux-"*; do
             if [ -n "$version" ] && [ -f "$line/script/host-setup" ]; then OTBR_BUNDLE="$line"; fi
         done
+        # The record outlives a border router built by hand over ours, so the
+        # programs themselves have to be the ones we installed.
+        if [ -n "$OTBR_BUNDLE" ]; then
+            for line in otbr-agent ot-ctl; do
+                [ -e "/usr/sbin/$line" ] || continue
+                cmp -s "$OTBR_BUNDLE/sbin/$line" "/usr/sbin/$line" || OTBR_OURS=0
+            done
+        fi
     fi
 }
 
@@ -149,7 +157,7 @@ check_border_router() {
     [ "$BORDER_ROUTER" -eq 1 ] || return 0
     [ "$OTBR_HERE" -eq 1 ] || fail "There is no Thread border router on this machine. Run this again without --border-router."
     [ "$OTBR_OURS" -eq 1 ] \
-        || fail "The Thread border router on this machine was not installed by $BRAND, so it has to be removed the way it was installed. Run this again without --border-router."
+        || fail "The Thread border router on this machine is not the one $BRAND installs, so it has to be removed the way it was installed. Run this again without --border-router."
     [ -n "$OTBR_BUNDLE" ] \
         || fail "The scripts that undo the border router's network settings are missing. Put them back with: sudo bash $PREFIX/current/deploy/setup-otbr.sh --update --prefix $PREFIX   Then run this again."
 }
@@ -164,7 +172,7 @@ show_plan() {
     [ "$BORDER_ROUTER" -eq 0 ]    || say "  - the Thread border router and its network settings"
     [ "$DELETE_DATA" -eq 0 ]      || say "  - YOUR DATA in $PREFIX: the database, settings, passwords and Matter keys. This cannot be undone."
     if [ "$DELETE_DATA" -eq 1 ] && [ "$BORDER_ROUTER" -eq 1 ]; then
-        say "  - the Thread network saved on this machine. Devices on it have to join another network."
+        say "  - every Thread network saved on this machine, including any from before $BRAND. Devices on them have to join another network."
     fi
 
     say "This stays:"
