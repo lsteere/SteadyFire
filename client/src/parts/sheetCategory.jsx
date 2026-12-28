@@ -10,6 +10,8 @@
 // Category picker. The three that are always there — holidays, special dates,
 // to-dos — change colour only.
 //
+// ★ The colour is each person's own (user, 2026-12-27); a new one's is where
+//   everyone starts. The line under the colours says which part is whose.
 // ★ One list for the whole server, so this needs a connection, and deleting one
 //   says how many reminders are in it: they stay, in no category.
 // ★ A sheet draws above a dialog, so Delete's question would open behind this
@@ -42,7 +44,7 @@ export default function CategorySheet({ open, category, onSaved, onDelete, showT
     const [color, setColor] = useState(CATEGORY_COLORS[0]);
     const [error, setError] = useState(null);
     const [busy,  setBusy]  = useState(false);
-    // A new one starts on the first colour nobody is using yet.
+    // A new one starts on the first colour none of yours is using yet.
     useEffect(() => {
         if (!open) return;
         const used = new Set(categories.map(C_ => C_.color));
@@ -99,7 +101,7 @@ export default function CategorySheet({ open, category, onSaved, onDelete, showT
                         </button>
                     ))}
                 </div>
-                <span className="dim font-sm">{t('dates.cat_everyone')}</span>
+                <span className="dim font-sm">{t(!category ? 'dates.cat_new_hint' : fixed ? 'dates.cat_fixed_hint' : 'dates.cat_edit_hint')}</span>
                 {error && <p className="status-error">{error}</p>}
                 {category && !fixed && onDelete && (
                     <button type="button" className="btn" onClick={() => { requestDelete(category); onDelete(); }}>

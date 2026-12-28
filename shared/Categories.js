@@ -8,6 +8,11 @@
 // the kinds that always have one. The app's pickers and the server's save check
 // read the same lists.
 //
+// ★ The categories and their names are one list for the whole server; the colour
+//   each wears is every person's own choice (organizer_category_color, migration
+//   6004), starting from the one it was made with. So a migration that replaces
+//   a colour has BOTH tables to put right.
+//
 // ★ A colour is stored by NAME and drawn from index.css ([data-category]), so
 //   its exact shade can change without touching a row. The eight were chosen to
 //   stay apart from each other under red/green colour blindness, and from the

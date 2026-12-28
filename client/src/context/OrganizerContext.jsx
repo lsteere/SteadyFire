@@ -108,8 +108,9 @@ export function OrganizerProvider({ send, connected, children }) {
         await refreshDateNotices();
     }
 
-    // Add a category, or change one's name or colour. The server's one list, so
-    // this needs a connection and throws. Answers with its cid.
+    // Add a category, or change one's name (everyone's) or colour (this
+    // person's). Kept on the server, so this needs a connection and throws.
+    // Answers with its cid.
     async function saveCategory(fields) {
         const { category_cid } = await send(COMMANDS.ORGANIZER_SAVE_CATEGORY, fields);
         await refreshDateNotices();

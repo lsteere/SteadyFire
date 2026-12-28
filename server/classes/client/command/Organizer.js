@@ -149,6 +149,16 @@ export function organizerHandlers(app) {
             `SELECT category_cid, name, color, kind FROM organizer_category WHERE category_cid = ?`, [category_cid]);
     }
 
+    // Every category as one person sees it: the colour they chose, or the one it
+    // was made with (migration 6004).
+    async function _categoriesFor(user_id) {
+        return await app.Database.all(
+            `SELECT C.category_cid, C.name, COALESCE(M.color, C.color) AS color, C.kind
+               FROM organizer_category C
+               LEFT JOIN organizer_category_color M ON M.category_cid = C.category_cid AND M.user_id = ?`,
+            [user_id ?? null]);
+    }
+
     // canSeeEntry as a WHERE clause over organizer_entry `alias`, for a paged read:
     // a LIMIT must count only what this person can see, or everyone else's
     // archiving uses up their page. A shared list is stored as JSON text
@@ -978,9 +988,8 @@ export function organizerHandlers(app) {
                 })),
                 snoozes: await app.Database.all(
                     `SELECT subject_cid, until_at, starts_at FROM organizer_snooze WHERE user_id = ?`, [user_id]),
-                // The server's one list, which every phone draws its dates with.
-                categories: await app.Database.all(
-                    `SELECT category_cid, name, color, kind FROM organizer_category`),
+                // The server's one list, in this person's colours.
+                categories: await _categoriesFor(user_id),
                 house: _houseDates(app),
             };
         },
@@ -1071,15 +1080,19 @@ export function organizerHandlers(app) {
         },
 
         // ── Categories: the colours of the Calendar (shared/Categories.js) ────────
-        // One list for the whole server, kept by anyone with the Organizer. The
-        // three with a kind are always there: only their colour changes.
-        [COMMANDS.ORGANIZER_SAVE_CATEGORY]: async (params) => {
+        // One list for the whole server, kept by anyone with the Organizer; the
+        // colour each wears is the caller's own (migration 6004). A new one's
+        // colour is where everyone starts, and is never changed after. The three
+        // with a kind are always there: only their colour changes.
+        [COMMANDS.ORGANIZER_SAVE_CATEGORY]: async (params, user) => {
             requireParams(params, ['color']);
-            const color = String(params.color);
+            const user_id = actingUserId(params, user);
+            const color   = String(params.color);
             if (!CATEGORY_COLORS.includes(color)) {
                 throw new CommandError(ERRORS.INVALID_REQUEST, 'Not one of the colors offered');
             }
-            const existing = params.category_cid ? await _category(String(params.category_cid)) : null;
+            const existing = params.category_cid
+                ? (await _categoriesFor(user_id)).find(C_ => C_.category_cid === String(params.category_cid)) : null;
             if (params.category_cid && !existing) {
                 throw new CommandError(ERRORS.NOT_FOUND, 'That category was deleted');
             }
@@ -1094,12 +1107,31 @@ export function organizerHandlers(app) {
                     throw new CommandError(ERRORS.INVALID_REQUEST, `There is already a category called ${name}`);
                 }
             }
-            const category_cid = existing?.category_cid ?? buildCid(ENTITY.CATEGORY);
-            await app.Database.run(
-                `INSERT INTO organizer_category (category_cid, name, color, kind) VALUES (?, ?, ?, ?)
-                 ON CONFLICT (category_cid) DO UPDATE SET name = EXCLUDED.name, color = EXCLUDED.color`,
-                [category_cid, name, color, existing?.kind ?? null]);
-            app.broadcastEvent(EVENTS.ORGANIZER_CHANGED, { choices: true });
+            if (!existing) {
+                const category_cid = buildCid(ENTITY.CATEGORY);
+                await app.Database.run(
+                    `INSERT INTO organizer_category (category_cid, name, color, kind) VALUES (?, ?, ?, NULL)`,
+                    [category_cid, name, color]);
+                app.broadcastEvent(EVENTS.ORGANIZER_CHANGED, { choices: true });
+                return { category_cid };
+            }
+            const { category_cid } = existing;
+            const renamed   = name !== existing.name;
+            const recolored = color !== existing.color;
+            await app.Database.transaction(async (tx) => {
+                if (renamed) {
+                    await tx.run(`UPDATE organizer_category SET name = ? WHERE category_cid = ?`, [name, category_cid]);
+                }
+                if (recolored) {
+                    await tx.run(
+                        `INSERT INTO organizer_category_color (user_id, category_cid, color) VALUES (?, ?, ?)
+                         ON CONFLICT (user_id, category_cid) DO UPDATE SET color = EXCLUDED.color`,
+                        [user_id, category_cid, color]);
+                }
+            });
+            // A name is everyone's to hear about, a colour only this person's.
+            if (renamed)        app.broadcastEvent(EVENTS.ORGANIZER_CHANGED, { choices: true });
+            else if (recolored) _tellChoicesChanged(user_id);
             return { category_cid };
         },
 

@@ -419,7 +419,7 @@ export const COMMANDS = {
     ORGANIZER_GET_DATE_NOTICES: 'organizer.getDateNotices', // a person's notices + every house date's rule
     ORGANIZER_SET_DATE_NOTICE:  'organizer.setDateNotice',  // set, clear, or hide one notice
     ORGANIZER_SET_SNOOZE:       'organizer.setSnooze',      // put one date off Coming Up until later or for good, or back
-    ORGANIZER_SAVE_CATEGORY:    'organizer.saveCategory',   // add one, or change its name or colour
+    ORGANIZER_SAVE_CATEGORY:    'organizer.saveCategory',   // add one, or change its name (everyone's) or colour (your own)
     ORGANIZER_DELETE_CATEGORY:  'organizer.deleteCategory',
 
     // MCP / AI interface

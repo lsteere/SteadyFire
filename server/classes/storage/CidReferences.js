@@ -592,6 +592,11 @@ export const CID_REFERENCES = Object.freeze([
       policy: 'null_out', accepts: ['organizer_category'],
       used_by: false,
       note: 'reminder in a category that was deleted — now in none' },
+    // The colour one person gave a category (migration 6004), gone with it.
+    { table: 'organizer_category_color', column: 'category_cid', keys: ['user_id', 'category_cid'],
+      policy: 'delete',   accepts: ['organizer_category'],
+      used_by: false,
+      note: 'colour of a category that was deleted' },
     { table: 'organizer_category', column: 'category_cid',
       policy: 'keep', used_by: false, note: 'identity of the category itself' },
 
