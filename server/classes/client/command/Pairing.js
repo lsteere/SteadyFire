@@ -3,7 +3,6 @@
 
 import { COMMANDS } from '../../../../shared/Shared.js';
 import { requireParams, actingPerson } from './_shared.js';
-import { openRelay } from './Bluetooth.js';
 import { HelperVisit } from '../HelperVisit.js';
 
 // ============================================================================
@@ -20,22 +19,11 @@ export function pairingHandlers(app) {
         // Pair the device a setup code names — scanned from its label or typed.
         // Runs through App.Pairing, so Home lists it while it runs and keeps a
         // failure.
-        //
-        // `relay: { name }` is a phone lending its Bluetooth (design/
-        // Phone_Bluetooth_Design.md): the device it picked in its own list, by
-        // the name the list showed. The relay lives exactly as long as this
-        // request, on this socket.
-        [COMMANDS.PAIRING_WITH_CODE]: async (params, user, token, onProgress, connection) => {
+        [COMMANDS.PAIRING_WITH_CODE]: async (params, user, token, onProgress) => {
             requireParams(params, ['setup_code']);
-            const Target_ = { setup_code: params.setup_code };
-            const Prepared_ = app.Pairing.prepare(Target_);
-            const Relay = params.relay ? openRelay(app, connection, params.relay, Target_) : null;
+            const Prepared_ = app.Pairing.prepare({ setup_code: params.setup_code });
             onProgress?.('Commissioning device...');
-            try {
-                return await app.Pairing.pair(Prepared_, { by: actingPerson(user), token }, Relay);
-            } finally {
-                Relay?.close();
-            }
+            return await app.Pairing.pair(Prepared_, { by: actingPerson(user), token });
         },
 
         // With what this server can add, so the app offers only that: a device by

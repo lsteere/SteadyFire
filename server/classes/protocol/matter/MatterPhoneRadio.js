@@ -2,34 +2,26 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// MATTER PHONE RADIO — a phone's Bluetooth, lent through its browser
+// MATTER PHONE RADIO — a phone's Bluetooth, lent through its helper app
 // ============================================================================
 // A radio MatterBluetooth can be lent for one pairing (design/
-// Phone_Bluetooth_Design.md). The phone is a generic relay: it connects, writes,
-// subscribes and reports what arrives, as it is told, and knows nothing about
-// Matter. Everything Matter — the service and characteristic ids, the BTP
-// handshake, the session — is here, and the session is the library's own
-// (BtpSessionHandler), the one the Pi's radio uses.
+// Bluetooth_Helper_Design.md). The phone is a generic relay: it listens,
+// connects, writes, subscribes and reports what arrives, as it is told, and
+// knows nothing about Matter. Everything Matter — the service and characteristic
+// ids, the BTP handshake, the session — is here, and the session is the
+// library's own (BtpSessionHandler), the one the Pi's radio uses.
 //
-// ★ TWO KINDS OF PHONE. The helper app (design/Bluetooth_Helper_Design.md)
-// listens and reports what devices announce, so the library's scanner does the
-// matching, as with the Pi's radio. A typed code can match several devices, and
-// the library tries them at once: one channel each, every step naming its device.
-//
-// ★ A BROWSER CANNOT READ THE DEVICE'S ADVERTISEMENT. The person picked the
-// device in the phone's own list, so the radio announces it itself, built from
-// the setup code's discriminator, the way a device announces itself: again and
-// again while anything searches. Finding, matching and waiting are then the
-// library's own scanner, as on the Pi.
+// ★ THE LIBRARY'S SCANNER DOES THE MATCHING, as with the Pi's radio: the phone
+// reports what devices announce. A typed code can match several, and the library
+// tries them at once: one channel each, every step naming its device.
 //
 // ★ IT ANSWERS ONLY A SEARCH FOR ONE DEVICE. A search for every device (the
 // background scan for devices waiting to be added) would list the device being
 // paired as waiting.
 //
-// ★ The helper app says what packet size the link got. A browser does not, and
-// negotiates the largest itself, so the handshake asks for an ATT MTU of 247,
-// which the phone tests got (segment 244); a device that stalls on that size is renegotiated at
-// the smallest, as the library's Pi channel does.
+// ★ The phone says what packet size the link got; when it does not, what was
+// asked for is assumed. A device that stalls on that size is renegotiated at the
+// smallest, as the library's Pi channel does.
 //
 // Structure follows the library's NobleBleChannel (@matter/nodejs-ble), less
 // what only noble needs.
@@ -38,7 +30,6 @@
 import { RELAY_OPS, RELAY_EVENTS } from '../../../../shared/Shared.js';
 
 const _ATT_MTU_ASKED   = 247;
-const _ANNOUNCE_MS     = 1000;
 const _ATT_MTU_MIN     = 23;
 const _ATT_MTU_MAX     = 517;
 // Devices a helper app may report in one pairing; a real room has a handful.
@@ -46,8 +37,6 @@ const _HEARD_MAX       = 256;
 const _DEVICE_ID_MAX   = 64;
 const _NAME_SHOWN_MAX  = 40;
 const _CONNECT_TRIES   = 3;
-// What the device's announcement would carry: [opcode 0][D][VID][PID][flags].
-const _ADVERT_LENGTH   = 8;
 const _DISCRIMINATOR_MASK = 0x0fff;
 
 let _Classes = null;
@@ -96,21 +85,19 @@ export function readPhoneAdvert(Lib, Advert_) {
  *
  * @param {object} Lib      - the loaded library
  * @param {object} Relay    - from App.BluetoothRelay: { id, request, onEvent, onClose }
- * @param {object} Advert_  - { discriminator, vendor_id, product_id } to announce
- *        for a phone that cannot listen
  * @param {object} Hooks_ - onLog(level, text); onUnusable(error) when the phone
  *        cannot look for devices at all; isWanted(discriminator) for a device it heard
  */
-export function createPhoneRadio(Lib, Relay, Advert_, Hooks_) {
+export function createPhoneRadio(Lib, Relay, Hooks_) {
     _Classes ??= _define(Lib);
-    return new _Classes.PhoneRadio(Relay, Advert_, Hooks_);
+    return new _Classes.PhoneRadio(Relay, Hooks_);
 }
 
 function _define(Lib) {
     const { BleChannel, BleScanner, BtpCodec, BtpSessionHandler, MatterBle, ChannelType,
             BleError, BleDisconnectedError, AbortedError, InternalError, Bytes } = Lib;
 
-    // Web Bluetooth names services and characteristics in lower case.
+    // The phone names services and characteristics in lower case.
     const _SERVICE = advertService(Lib);
     const _C1      = MatterBle.C1_CHARACTERISTIC_UUID.toLowerCase();
     const _C2      = MatterBle.C2_CHARACTERISTIC_UUID.toLowerCase();
@@ -118,16 +105,6 @@ function _define(Lib) {
 
     const _toBase64   = Data => Buffer.from(Bytes.of(Data)).toString('base64');
     const _fromBase64 = text => new Uint8Array(Buffer.from(String(text ?? ''), 'base64'));
-
-    function _advertBytes({ discriminator, vendor_id = 0, product_id = 0 }) {
-        const View = new DataView(new ArrayBuffer(_ADVERT_LENGTH));
-        View.setUint8(0, 0);
-        View.setUint16(1, discriminator, true);
-        View.setUint16(3, vendor_id, true);
-        View.setUint16(5, product_id, true);
-        View.setUint8(7, 0);
-        return new Uint8Array(View.buffer);
-    }
 
     /** The discriminator a device announces; null when it is not waiting to be paired. */
     function _discriminatorOf(Data_) {
@@ -144,8 +121,8 @@ function _define(Lib) {
             : new BleDisconnectedError(`The phone lost the device: ${error?.message ?? error}`, { cause: error });
     }
 
-    /** Is this event from `device`? A browser has one device and names none. */
-    const _isFrom = (Event_, device) => Event_.data?.device === undefined || Event_.data.device === device;
+    /** Is this event from `device`? */
+    const _isFrom = (Event_, device) => Event_.data?.device === device;
 
     /**
      * Ask the phone to connect. Stopped, it lets go at once: the library waits
@@ -424,36 +401,6 @@ function _define(Lib) {
         }
     }
 
-    /** Announces the picked device while the library searches. */
-    class _Announcer {
-        constructor(address, Advert_) {
-            this._Peripheral = { address };
-            this._Data = _advertBytes(Advert_);
-            this._callback = null;
-            this._timer = null;
-        }
-
-        setDiscoveryCallback(callback) {
-            this._callback = callback;
-        }
-
-        async startScanning() {
-            this._announce();
-            if (this._timer) return;
-            this._timer = setInterval(() => this._announce(), _ANNOUNCE_MS);
-            this._timer.unref?.();
-        }
-
-        async stopScanning() {
-            clearInterval(this._timer);
-            this._timer = null;
-        }
-
-        _announce() {
-            this._callback?.(this._Peripheral, this._Data);
-        }
-    }
-
     /** Reports what the helper app hears while the library searches. */
     class _Listener {
         constructor(Radio) {
@@ -557,28 +504,26 @@ function _define(Lib) {
     }
 
     class PhoneRadio {
-        constructor(Relay, Advert_, { onLog, onUnusable, isWanted } = {}) {
+        constructor(Relay, { onLog, onUnusable, isWanted } = {}) {
             this.relay   = Relay;
             this.address = `relay:${Relay.id}`;
             this.searches_for_one = true;
             this._onLog  = onLog;
             this._onUnusable = onUnusable;
             this._isWanted = isWanted;
-            this._listens = Relay.can(RELAY_OPS.SCAN);
-            // our address for a device -> the phone's own name for it. A browser's
-            // one device has no name of its own.
-            this._DEVICES = new Map(this._listens ? [] : [[this.address, null]]);
-            this._Source = this._listens ? new _Listener(this) : new _Announcer(this.address, Advert_);
+            // our address for a device -> the phone's own name for it
+            this._DEVICES = new Map();
+            this._Source = new _Listener(this);
             this.scanner = new BleScanner(this._Source);
             this.centralInterface = new _PhoneCentral(this);
         }
 
         /** The phone is taken back: listen no more. */
         release() {
-            this._Source.release?.();
+            this._Source.release();
         }
 
-        /** A helper app heard a device. @returns {?string} its address here; null past the limit */
+        /** The phone heard a device. @returns {?string} its address here; null past the limit */
         hear(device, name, rssi, Data_) {
             const address = `${this.address}/${device}`;
             if (!this._DEVICES.has(address)) {
@@ -591,7 +536,7 @@ function _define(Lib) {
             return address;
         }
 
-        /** The phone's name for a device (null for a browser's one); undefined when there is none. */
+        /** The phone's name for a device; undefined when there is none. */
         deviceAt(address) {
             return this._DEVICES.get(address);
         }

@@ -7,7 +7,7 @@
 // matter.js takes ONE `Ble` from its environment: a scanner, a central transport
 // and a peripheral interface. It keeps only the FIRST Bluetooth scanner it is
 // given (`ScannerSet.scannerFor` is first by type), so a second radio — the
-// phone, relayed through its browser — cannot sit beside the Pi's. It has to sit
+// phone, relayed through its helper app — cannot sit beside the Pi's. It has to sit
 // behind the same `Ble`, and this is that `Ble`.
 //
 // Scanning asks the radios and merges what they hear. Connecting goes to the

@@ -3,7 +3,6 @@
 
 import { COMMANDS } from '../../../../shared/Shared.js';
 import { requireParams, actingPerson } from './_shared.js';
-import { openRelay } from './Bluetooth.js';
 
 // ============================================================================
 // DISCOVERY HANDLERS — commissionable devices "waiting to be added"
@@ -53,21 +52,12 @@ export function discoveryHandlers(app) {
         //
         // Runs through App.Pairing, labelled with the card's name, so Home lists
         // it while it runs and keeps a failure.
-        //
-        // `relay: { name }` is a phone lending its Bluetooth, as on
-        // pairing.withCode — only for a device heard over Bluetooth.
-        [COMMANDS.DISCOVERY_COMMISSION]: async (params, user, token, onProgress, connection) => {
+        [COMMANDS.DISCOVERY_COMMISSION]: async (params, user, token, onProgress) => {
             requireParams(params, ['discovery_id']);
             const { discovery_id, setup_code, setup_pin_code } = params;
-            const Target_ = { discovery_id, setup_code, setup_pin_code };
-            const Prepared_ = app.Pairing.prepare(Target_);
-            const Relay = params.relay ? openRelay(app, connection, params.relay, Target_) : null;
+            const Prepared_ = app.Pairing.prepare({ discovery_id, setup_code, setup_pin_code });
             onProgress?.('Commissioning device...');
-            try {
-                return await app.Pairing.pair(Prepared_, { by: actingPerson(user), token }, Relay);
-            } finally {
-                Relay?.close();
-            }
+            return await app.Pairing.pair(Prepared_, { by: actingPerson(user), token });
         },
 
     };

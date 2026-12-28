@@ -2,29 +2,28 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// BLUETOOTH RELAY — a phone lending its Bluetooth to one pairing
+// BLUETOOTH RELAY — a phone's helper app lending its Bluetooth
 // ============================================================================
-// Mounted on App.BluetoothRelay (design/Phone_Bluetooth_Design.md). The phone
-// picks a device in its own Bluetooth list and then carries out GATT steps the
-// server asks for — connect, write, subscribe — reporting what the device sends.
+// Mounted on App.BluetoothRelay (design/Bluetooth_Helper_Design.md). The helper
+// listens for devices and carries out the GATT steps the server asks for —
+// connect, write, subscribe — reporting what a device sends.
 // Protocol-agnostic: what the steps mean is the protocol adapter's.
 //
 // ★ THE ONE PLACE THE SERVER ASKS A CLIENT SOMETHING. A request goes to one
 // socket (buildRelay) and is answered by a command from it,
 // bluetooth.relayAnswer, matched by its counter and timed out here.
 //
-// ★★ A RELAY BELONGS TO ONE PAIRING ON ONE SOCKET (D4). It is opened by the
-// pairing.withCode that carries the pick, closed when that request ends or the
-// socket closes, and anything naming it from another socket is refused. A
-// socket lends to one pairing at a time. Nothing to persist: a restart ends
-// every pairing.
+// ★★ A RELAY BELONGS TO ONE VISIT ON ONE SOCKET. It is opened by the helper's
+// join, closed when the visit ends or the socket closes, and anything naming it
+// from another socket is refused. Nothing to persist: a restart ends every
+// visit.
 //
 // ★★ WHAT THE DEVICE SENDS IS APPLIED IN ORDER. Every command waits on its
 // sign-in check before it runs, so two events sent in order can reach their
 // handlers out of it. Each event carries the phone's own counter (`n`) and is
 // held until the ones before it have been applied.
 //
-// ★★ THE HELPER APP JOINS WITH A PASS (design/Bluetooth_Helper_Design.md H2).
+// ★★ THE HELPER JOINS WITH A PASS (H2).
 // The signed-in app asks for one; it names the person, their session and the
 // device to pair, and the setup code stays here. The helper never signs in: the
 // pass is good for one join, within two minutes, and grants one relay, for one
@@ -32,7 +31,7 @@
 // ============================================================================
 
 import crypto from 'crypto';
-import { BROWSER_RELAY_OPS, ERRORS, HELPER_WORDS, RELAY_OPS, buildRelay } from '../../../shared/Shared.js';
+import { ERRORS, HELPER_WORDS, RELAY_OPS, buildRelay } from '../../../shared/Shared.js';
 import { log } from '../../../shared/Utils.js';
 
 // A connect is a Bluetooth connection and a service lookup; the rest are one
@@ -140,16 +139,15 @@ export class BluetoothRelay {
     }
 
     /**
-     * Open a relay on the socket that sent the pairing request.
+     * Open a relay on the socket the helper app joined on.
      *
      * @param {object} connection - from SocketHub: { socket_id, isOpen, send, onClose }
-     * @param {{name: ?string, ops: ?string[]}} Lend_ - name: the device as the
-     *        phone's list showed it; ops: what a helper app says it can do
-     * @returns {object} the relay: { id, name, closed, reached, Heard_, can, request, screen, startSearch, onEvent, onClose, close }
+     * @param {{ops: string[]}} Lend_ - what the helper says it can do
+     * @returns {object} the relay: { id, closed, reached, Heard_, can, request, screen, startSearch, onEvent, onClose, close }
      */
-    open(connection, { name = null, ops = null } = {}) {
+    open(connection, { ops }) {
         if (!connection?.send || !connection.onClose || !connection.isOpen?.()) {
-            throw _relayError('Only an open app connection can lend its Bluetooth');
+            throw _relayError('Only an open connection can lend its Bluetooth');
         }
         if (this._BY_SOCKET.has(connection.socket_id)) {
             const busy = new Error('This phone is already lending its Bluetooth to a pairing');
@@ -157,8 +155,7 @@ export class BluetoothRelay {
             throw busy;
         }
         const Relay = new _Relay(this, crypto.randomUUID(), connection, {
-            name: typeof name === 'string' ? name : null,
-            ops:  Array.isArray(ops) ? ops.filter(op => typeof op === 'string').slice(0, _HELPER_OPS_MAX) : BROWSER_RELAY_OPS,
+            ops: ops.filter(op => typeof op === 'string').slice(0, _HELPER_OPS_MAX),
         });
         this._BY_ID.set(Relay.id, Relay);
         this._BY_SOCKET.set(connection.socket_id, Relay);
@@ -192,10 +189,9 @@ export class BluetoothRelay {
 }
 
 class _Relay {
-    constructor(Owner, id, connection, { name, ops }) {
+    constructor(Owner, id, connection, { ops }) {
         this._Owner      = Owner;
         this.id          = id;
-        this.name        = name;
         this._OPS        = new Set(ops);
         this.socket_id   = connection.socket_id;
         this._connection = connection;
@@ -223,11 +219,11 @@ class _Relay {
     startSearch() {
         // Has the phone connected to any device yet?
         this.reached = false;
-        // What a phone that listens has heard waiting: the device wanted, others?
+        // What the phone has heard waiting: the device wanted, others?
         this.Heard_  = { wanted: false, other: false };
     }
 
-    /** Draw the helper's screen. Never a reason to fail: a browser shows its own. */
+    /** Draw the helper's screen. Never a reason to fail. */
     screen(Screen_) {
         if (!this.can(RELAY_OPS.SCREEN)) return;
         this.request(RELAY_OPS.SCREEN, Screen_).catch(() => {});

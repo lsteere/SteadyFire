@@ -1445,10 +1445,8 @@ export default function App() {
     // way.
     const COMMISSION_WAIT = { timeout_ms: COMMISSION_TIMEOUT_MS + 30_000 };
 
-    // `relay: { name }` when this phone lends its Bluetooth to the pairing
-    // (utils/bluetoothRelay.js): the device picked in the browser's list.
-    function handleCommission(setupCode, relay = null) {
-        return send(COMMANDS.PAIRING_WITH_CODE, { setup_code: setupCode, ...(relay ? { relay } : {}) }, COMMISSION_WAIT);
+    function handleCommission(setupCode) {
+        return send(COMMANDS.PAIRING_WITH_CODE, { setup_code: setupCode }, COMMISSION_WAIT);
     }
 
     // Phase 1b: pair a specific discovered device by id. The server resolves the
@@ -1456,8 +1454,8 @@ export default function App() {
     // only supplies the id and the 8-digit setup PIN.
     // A waiting device's card opens the pairing sheet aimed at it, or the helper
     // app where this phone has it. ONE copy, for Home and the Devices page:
-    // `over_bluetooth` decides whether the sheet offers this phone's Bluetooth and
-    // shows the server's range, and a second copy had already dropped it from both.
+    // `over_bluetooth` decides whether the helper opens and whether the sheet shows
+    // the server's range, and a second copy had already dropped it from both.
     const addDiscovered = canRun(user, COMMANDS.DISCOVERY_COMMISSION)
         ? (device) => (device.over_bluetooth && pairings.helper_possible && helperRemembered(user)
             ? setHelperAsk({ discovery_id: device.discovery_id })

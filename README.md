@@ -141,7 +141,7 @@ To go back to the previous release, see [Rolling back an update](TROUBLESHOOTING
 1. **Switch Matter on.** In the app, open **System Settings → Protocol Adapters → Matter**, switch on **Enable Matter**, and press **Save**. The server restarts.
 2. **Wi-Fi devices only: enter your Wi-Fi details.** On the same page, under **Wi-Fi Credentials**, press **Set**, enter your network name and password, and save. A new Wi-Fi device is given these when it is added.
 3. **Thread devices only: set up a Thread border router.** See [Thread devices](OPTIONAL-FEATURES.md#thread-devices-openthread-border-router).
-4. **Put the device in pairing mode** (see its instructions). A new device is usually added over Bluetooth. The server's reaches about 3 m (10 ft). An Android phone can use its own instead, next to the device: in a browser that can do it, or with the small [SteadyFire Helper](#steadyfire-helper-for-android) app.
+4. **Put the device in pairing mode** (see its instructions). A new device is usually added over Bluetooth. The server's reaches about 3 m (10 ft). An Android phone can use its own instead, next to the device, with the small [SteadyFire Helper](#steadyfire-helper-for-android) app.
 5. **Add it.** Press **+** (**Add Device**) on Home or on the Devices page, then scan the device's Matter QR code or type its setup code. A device that is found by itself shows up on Home under **Newly Discovered Devices** — press **Add** there instead. Most devices finish in under a minute; battery locks can take several.
 6. **Name it.** The device appears on Home under **Newly Commissioned Devices**, where you give it a name and a location.
 
@@ -151,7 +151,7 @@ Scanning a QR code needs the camera, which a browser only allows over HTTPS; ove
 
 SteadyFire Helper is a small, optional Android app that lends a phone's Bluetooth to your server while you add a Matter device. The server's own Bluetooth reaches only about 3 m (10 ft); with the helper, you hold the phone next to the device instead. It does nothing the rest of the time.
 
-A browser such as Chrome can lend the phone's Bluetooth without it, but only over HTTPS. The helper also works over plain HTTP, the way the app is normally reached, and with any browser, Firefox included.
+It works with any browser on the phone, over plain HTTP or HTTPS.
 
 It needs Android 8 or newer, and Matter switched on. There is no iPhone version.
 
