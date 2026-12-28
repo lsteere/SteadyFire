@@ -260,6 +260,12 @@ remove_border_router() {
         sed -i '/^# OpenThread configuration$/{N;/\nnet\.core\.optmem_max=65536$/d}' /etc/sysctl.conf
         grep -q '[^[:space:]]' /etc/sysctl.conf || rm -f /etc/sysctl.conf
     fi
+    # Upstream takes its line out of rt_tables, and leaves the file it made empty
+    # with a backup beside it. Either goes only when it holds nothing else.
+    for file in /etc/iproute2/rt_tables /etc/iproute2/rt_tables.bak; do
+        [ -f "$file" ] || continue
+        grep -qvE '^[[:space:]]*(88[[:space:]]+openthread[[:space:]]*)?$' "$file" || rm -f "$file"
+    done
 
     rm -f "/etc/systemd/system/otbr-agent.service.d/$SLUG-thread-radio.conf"
     rmdir /etc/systemd/system/otbr-agent.service.d 2>/dev/null || true
