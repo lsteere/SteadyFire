@@ -8,8 +8,9 @@
 // cards:
 //   the software  the name, what it does, this server's name and version, and
 //                 that version's release notes
-//   Help          "The words we use ›" (pageWords.jsx), then the guides and
-//                 where to ask or report, on GitHub
+//   Help          "The words we use ›" (pageWords.jsx), "What the icons mean ›"
+//                 (pageIcons.jsx), then the guides and where to ask or
+//                 report, on GitHub
 //   Legal         the licence in plain words, the source code link, the
 //                 third-party notices, "Terms of Use ›" (the disclaimer to
 //                 read again, pageTerms.jsx), "Privacy Policy ›" (pagePrivacy.jsx)
@@ -30,6 +31,7 @@
 //   onOpenTerms   — opens Terms of Use, handed the repository URL resolved here
 //   onOpenPrivacy — opens the Privacy Policy
 //   onOpenWords   — opens the words page
+//   onOpenIcons   — opens the icons page
 //   onClose     — called when the page is dismissed
 
 import { useState, useEffect } from 'react';
@@ -58,7 +60,7 @@ function ExternalLink({ href, children }) {
     );
 }
 
-export default function AboutPage({ open, send, onOpenTerms, onOpenPrivacy, onOpenWords, onClose }) {
+export default function AboutPage({ open, send, onOpenTerms, onOpenPrivacy, onOpenWords, onOpenIcons, onClose }) {
     const { t } = useT();
     const { settings } = useUser();
     const named = settings?.server_name;
@@ -118,6 +120,13 @@ export default function AboutPage({ open, send, onOpenTerms, onOpenPrivacy, onOp
                         onClick={onOpenWords}
                     >
                         <span>{t('words.title')}</span>
+                        <span className="font-lg dim">›</span>
+                    </div>
+                    <div
+                        className="drawer-item drawer-item--spread"
+                        onClick={onOpenIcons}
+                    >
+                        <span>{t('icons.title')}</span>
                         <span className="font-lg dim">›</span>
                     </div>
                     <div className="col">

@@ -89,6 +89,7 @@ const AboutPage            = lazyPage(() => import('./pages/pageAbout.jsx'));
 const TermsPage            = lazyPage(() => import('./pages/pageTerms.jsx'));
 const PrivacyPage          = lazyPage(() => import('./pages/pagePrivacy.jsx'));
 const WordsPage            = lazyPage(() => import('./pages/pageWords.jsx'));
+const IconsPage            = lazyPage(() => import('./pages/pageIcons.jsx'));
 const ServerConfigPage     = lazyPage(() => import('./pages/pageServerConfig.jsx'));
 const SystemMonitorPage    = lazyPage(() => import('./pages/pageSystemMonitor.jsx'));
 const BackupPage           = lazyPage(() => import('./pages/pageBackup.jsx'));
@@ -1311,6 +1312,7 @@ export default function App() {
     const openTerms                 = (repoUrl) => pushPage({ page: 'terms', repoUrl });
     const openPrivacy               = () => pushPage({ page: 'privacy' });
     const openWords                 = () => pushPage({ page: 'words' });
+    const openIcons                 = () => pushPage({ page: 'icons' });
     // for a new draft). A fresh _editKey forces the keyed editor to remount.
     const openOrganizer             = () => pushPage({ page: 'organizer' });
     // `focus` deep-links a card on the page (see ServerConfigPage's focus prop).
@@ -2037,10 +2039,13 @@ export default function App() {
 
             case 'about':
                 return <AboutPage open send={send} onOpenTerms={openTerms} onOpenPrivacy={openPrivacy}
-                                  onOpenWords={openWords} onClose={popPage} />;
+                                  onOpenWords={openWords} onOpenIcons={openIcons} onClose={popPage} />;
 
             case 'words':
                 return <WordsPage open in_use={featuresInUse} onClose={popPage} />;
+
+            case 'icons':
+                return <IconsPage open in_use={featuresInUse} onClose={popPage} />;
 
             case 'terms':
                 return <TermsPage open repoUrl={d.repoUrl} onClose={popPage} />;
