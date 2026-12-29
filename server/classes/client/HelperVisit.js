@@ -259,7 +259,10 @@ export class HelperVisit {
         if (Row?.state !== _EDITING) return;
         const code = String(text ?? '').slice(0, _CODE_MAX);
         // Not a person clearing the code just filled in: the phone setting up its field.
-        if (code === '' && Row.filled_at !== null && Date.now() - Row.filled_at < _FIELD_SETUP_MS) return;
+        if (code === '' && Row.filled_at !== null && Date.now() - Row.filled_at < _FIELD_SETUP_MS) {
+            this._logScreen(`an empty code for "${Row.Device.display_name}" was ignored: it had just been filled in`);
+            return;
+        }
         Row.filled_at = null;
         this._touched = Date.now();
         this._setCode(Row, code);
