@@ -653,6 +653,7 @@
   "network.zoom_fit": "Fit",
   "network.zoom_fit_hint": "Fit the whole map to the screen width",
   "network.mesh_unreadable": "Could not map the {protocol} mesh: {error}",
+  "network.mesh_no_radio": "This server has no {technology} radio in use, so it can't map the {technology} network. Its {technology} devices work through any other border router on your network.",
   "network.mesh_mapped_at": "Mapped {when}",
   "network.role_server": "This server",
   "network.role_access_point": "Router / Wi-Fi",

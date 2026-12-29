@@ -654,6 +654,7 @@
   "network.zoom_fit": "Ajustar",
   "network.zoom_fit_hint": "Ajustar el mapa entero al ancho de la pantalla",
   "network.mesh_unreadable": "No se pudo mapear la malla de {protocol}: {error}",
+  "network.mesh_no_radio": "Este servidor no tiene ninguna radio {technology} en uso, así que no puede mapear la red {technology}. Sus dispositivos {technology} funcionan a través de cualquier otro router fronterizo de tu red.",
   "network.mesh_mapped_at": "Mapeado {when}",
   "network.role_server": "Este servidor",
   "network.role_access_point": "Router / Wi-Fi",

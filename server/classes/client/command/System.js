@@ -168,7 +168,8 @@ export function systemHandlers(app) {
         // is still drawn — from the last good walk, so a border router that is
         // down hides nothing else.
         [COMMANDS.SYSTEM_MESH_TOPOLOGY]: async (params, _user) => {
-            const errors = [];
+            const errors   = [];
+            const no_radio = [];   // meshes this server has no radio to map with: not a fault
             for (const protocol of meshProtocols(app)) {
                 const walk = !params?.cached
                     || (!app.DeviceService.getLastMesh(protocol) && app.DeviceService.hasMeshNodes(protocol));
@@ -176,14 +177,16 @@ export function systemHandlers(app) {
                     try {
                         await app.DeviceService.walkMesh(protocol);
                     } catch (err) {
-                        errors.push({ protocol, error: err.message });
+                        const Adapter = app.adapterFor(protocol);
+                        if (await Adapter.hasMeshRadio()) errors.push({ protocol, error: err.message });
+                        else no_radio.push({ protocol, technology: Adapter.network_technology });
                     }
                 }
             }
             const mesh_captured_at = meshProtocols(app)
                 .map(protocol => app.DeviceService.getLastMesh(protocol)?.captured_at)
                 .filter(Boolean).sort().at(0) ?? null;
-            return { ...await networkMap(app), mesh_captured_at, errors };
+            return { ...await networkMap(app), mesh_captured_at, errors, no_radio };
         },
 
         // ── Which network this server uses ──────────────────────────────────

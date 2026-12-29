@@ -57,6 +57,7 @@
 // Mesh interface -- the radio network's own map, IF this protocol has one:
 //   can_map_mesh                               can this protocol draw its mesh
 //   getMeshTopology()                          devices, links, signal per link
+//   hasMeshRadio()                             has this server a radio to map it with
 //   isMeshNode(node_cid)                       is this node on that mesh
 //   repeaterRole(node_cid)                     does it relay for the mesh
 //
@@ -800,6 +801,17 @@ export class ProtocolAdapter {
      */
     async getMeshTopology() {
         throw new Error(`${this.constructor.name}.getMeshTopology() not implemented`);
+    }
+
+    /**
+     * Has this server a radio in use to map the mesh with? Asked only after
+     * getMeshTopology fails: false makes that "does not apply here" rather than
+     * a fault. The mesh itself may be fine, carried by another machine's radio.
+     *
+     * @returns {Promise<boolean>}
+     */
+    async hasMeshRadio() {
+        return true;
     }
 
     /**

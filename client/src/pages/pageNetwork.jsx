@@ -144,7 +144,7 @@ function wrapName(name) {
 
 export default function NetworkPage({ open, send, devices = null, onClose, onOpenCid }) {
     const { t } = useT();
-    const [result, setResult] = useState(null);   // { nodes, links, mesh_captured_at, errors }
+    const [result, setResult] = useState(null);   // { nodes, links, mesh_captured_at, errors, no_radio }
     const [busy,   setBusy]   = useState(false);
     const [error,  setError]  = useState(null);
     // Connections only — a protocol filter saved before it was retired is
@@ -198,6 +198,11 @@ export default function NetworkPage({ open, send, devices = null, onClose, onOpe
                 {(result?.errors ?? []).map(E => (
                     <div key={E.protocol} className="text-warning font-sm">
                         {t('network.mesh_unreadable', { protocol: E.protocol, error: E.error })}
+                    </div>
+                ))}
+                {(result?.no_radio ?? []).map(M => (
+                    <div key={M.protocol} className="dim font-sm">
+                        {t('network.mesh_no_radio', { technology: M.technology })}
                     </div>
                 ))}
 

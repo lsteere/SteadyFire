@@ -1360,6 +1360,13 @@ export class MatterAdapter extends ProtocolAdapter {
         return Mesh;
     }
 
+    // Only OUR border router maps the mesh. With none installed, or one switched
+    // off (no radio yet, or none chosen), there is nothing here to ask. One at a
+    // configured address is another machine's, so not answering is a fault.
+    async hasMeshRadio() {
+        return !this._BorderRouter.is_local || (await this._otbrService())?.in_use === true;
+    }
+
     /**
      * A node's Thread interface as it reports it: the hardware address, as
      * bare lower-case hex (the border router's spelling of an extended
