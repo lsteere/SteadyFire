@@ -1108,6 +1108,8 @@ export const ERRORS = {
     COMMISSION_UNFINISHED:  'COMMISSION_UNFINISHED',
     // A person pressed Stop and the pairing ended before the device was added.
     PAIRING_STOPPED:        'PAIRING_STOPPED',
+    // Not a setup code, or a digit of it is wrong: refused before any device is asked.
+    SETUP_CODE_UNREADABLE:  'SETUP_CODE_UNREADABLE',
     // The device itself refused the setup code.
     SETUP_CODE_REFUSED:     'SETUP_CODE_REFUSED',
     // The phone lending its Bluetooth lost the device, or went away itself.

@@ -37,6 +37,7 @@
 //   commissionDiscovered(protocol_ref, opts, Hooks_)   pair a discovered device
 //   can_pair_with_code                         does it pair a device from a setup code at all
 //   acceptsSetupCode(setup_code)               is this code one of ours
+//   requireReadableCode(setup_code)            throws when a digit of it is wrong
 //   commissionWithCode(setup_code, Hooks_)     pair the device a code names
 //   can_remove_node / removeNode(node_id)      unpair, IF this protocol owns pairing
 //
@@ -421,6 +422,15 @@ export class ProtocolAdapter {
     acceptsSetupCode(setup_code) {
         return false;
     }
+
+    /**
+     * Refuse a code that has the right form but cannot be read (a wrong digit),
+     * in this protocol's words. Passes one it cannot judge while it is still
+     * connecting: pairing refuses that itself.
+     *
+     * @param {string} setup_code
+     */
+    requireReadableCode(setup_code) {}
 
     /**
      * Does this protocol pair a device from a setup code at all? The app offers

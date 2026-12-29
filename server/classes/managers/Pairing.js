@@ -55,9 +55,9 @@ export class Pairing {
      * @returns {{protocol: ?string, label: ?string, start: Function}} the rest is pair()'s
      */
     prepare({ setup_code, discovery_id, device, setup_pin_code } = {}) {
-        const refuse = (message) => {
+        const refuse = (message, code = ERRORS.INVALID_REQUEST) => {
             const error = new Error(message);
-            error.code = ERRORS.INVALID_REQUEST;
+            error.code = code;
             throw error;
         };
         const has_code = typeof setup_code === 'string' && setup_code !== '';
@@ -90,7 +90,7 @@ export class Pairing {
         // Handed to the protocol that recognises the code's form, so no caller
         // names one. A code names no product, so it has no label.
         const Adapter = (this.App.Adapters ?? []).find(A => A.acceptsSetupCode(setup_code));
-        if (!Adapter) refuse('That is not a setup code any protocol on this server can pair with');
+        if (!Adapter) refuse('That is not a setup code any protocol on this server can pair with', ERRORS.SETUP_CODE_UNREADABLE);
         return {
             protocol: Adapter.protocol,
             label:    null,

@@ -47,6 +47,12 @@ async function whoHolds(app, { token }) {
     return user?.caps.has(app.Authz.requiredCap(COMMANDS.BLUETOOTH_HELPER_PASS)) ? { by: actingPerson(user), token } : null;
 }
 
+/** Refuse a code no protocol reads, before the helper opens: there it would only seem to fit nothing nearby. */
+function requireWholeCode(app, setup_code) {
+    const { protocol } = app.Pairing.prepare({ setup_code });
+    app.Adapters.find(Adapter => Adapter.protocol === protocol).requireReadableCode(setup_code);
+}
+
 export function bluetoothHandlers(app) {
     return {
 
@@ -77,7 +83,7 @@ export function bluetoothHandlers(app) {
             if (!HelperVisit.isPossible(app)) {
                 throw new CommandError(ERRORS.HELPER_UNAVAILABLE, 'Nothing on this server can be added through a phone right now');
             }
-            if (setup_code !== undefined) app.Pairing.prepare({ setup_code });
+            if (setup_code !== undefined) requireWholeCode(app, setup_code);
             else if (discovery_id !== undefined && !app.Discovery?.getSeen().some(d => d.discovery_id === discovery_id)) {
                 throw new CommandError(ERRORS.NOT_FOUND, 'This device is no longer waiting to be added.');
             }

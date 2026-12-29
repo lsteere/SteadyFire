@@ -3140,6 +3140,10 @@ export class MatterAdapter extends ProtocolAdapter {
         return isSetupCode(setup_code);
     }
 
+    requireReadableCode(setup_code) {
+        if (this.isConnected()) decodeSetupCode(this._Link.library, setup_code);
+    }
+
     get can_pair_with_code() {
         return true;
     }

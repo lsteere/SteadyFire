@@ -114,7 +114,9 @@ export function decodeSetupCode(Lib_, setup_code) {
         return { passcode: Payload.passcode, shortDiscriminator: Payload.shortDiscriminator };
     } catch (error) {
         // A mistyped code: its check digit does not add up ("Invalid checksum").
-        throw new Error('That is not a valid setup code. Check it against the one on the device, then try again.', { cause: error });
+        const Unreadable = new Error('That is not a valid setup code. Check it against the one on the device, then try again.', { cause: error });
+        Unreadable.code = ERRORS.SETUP_CODE_UNREADABLE;
+        throw Unreadable;
     }
 }
 
