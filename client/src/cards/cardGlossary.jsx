@@ -2,31 +2,31 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// cardGlossary.jsx — one group of a look-it-up page
+// cardGlossary.jsx — one group of the Words and icons page
 // ============================================================================
-// A titled card of "icon, name, what it is" lines. The words page and the icons
-// page (reached from About) are both made of these.
+// A card of "icon, name, what it is" lines, opened from its title.
 //
 // ★ Every line is always there. One for something switched off says so, because
 // on a page people come to for looking things up, a missing line is more
 // confusing than an extra one.
 //
-//   <GlossaryCard title={…} Items={[{ key, glyph, name, text, feature, protocol }]} in_use={…} />
+//   <GlossaryCard title={…} Items={[{ key, glyph, name, text, feature, protocol }]} in_use={…} defaultExpanded />
 //
 //   glyph     the icon as the app draws it, or null
 //   feature   the FEATURES switch it belongs to, if any
 //   protocol  the protocol it belongs to, if any
 //   in_use    { [feature]: bool } a switched-off feature that still shows
 //             because something uses it (useFeature.js featureOffer)
+//   defaultExpanded  starts open
 // ============================================================================
 
 import { HelpItem }     from '../parts/helpBody.jsx';
-import SectionHeader    from '../parts/sectionHeader.jsx';
+import CollapseCard     from '../parts/cardCollapse.jsx';
 import { featureOffer } from '../hooks/useFeature.js';
 import { useUser }      from '../context/UserContext.js';
 import { useT }         from '../context/I18nContext.jsx';
 
-export default function GlossaryCard({ title, Items, in_use = {} }) {
+export default function GlossaryCard({ title, Items, in_use = {}, defaultExpanded = false }) {
     const { t } = useT();
     const { settings } = useUser();
 
@@ -35,8 +35,7 @@ export default function GlossaryCard({ title, Items, in_use = {} }) {
         || (!!Item.protocol && (settings?.protocols ?? []).some(P => P.protocol === Item.protocol && !P.on));
 
     return (
-        <div className="card">
-            <SectionHeader title={title} />
+        <CollapseCard title={title} defaultExpanded={defaultExpanded}>
             <div>
                 {Items.map(Item => (
                     <HelpItem
@@ -51,6 +50,6 @@ export default function GlossaryCard({ title, Items, in_use = {} }) {
                     />
                 ))}
             </div>
-        </div>
+        </CollapseCard>
     );
 }

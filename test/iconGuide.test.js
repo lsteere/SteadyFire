@@ -4,7 +4,7 @@
 // ============================================================================
 // iconGuide.test.js
 // ============================================================================
-// "What the icons mean" (pageIcons.jsx) is a list beside the icons themselves,
+// "Words and icons" (pageGlossary.jsx) is a list beside the icons themselves,
 // so a new icon is missing from it with nothing to say so. Every icon and badge
 // Icons.jsx exports must be drawn there, or be named below with why it is not.
 // ============================================================================
@@ -32,11 +32,11 @@ test('every icon is in the icon guide, or left out on purpose', () => {
         .matchAll(/^export (?:const|function) ([A-Z]\w*(?:Icon|Badge|Indicator))\b/gm)].map(m => m[1]);
     assert.ok(icons.length > 50, 'the scan found too few icons to be reading Icons.jsx right');
 
-    const guide = fs.readFileSync(path.join(SRC, 'pages/pageIcons.jsx'), 'utf8');
+    const guide = fs.readFileSync(path.join(SRC, 'pages/pageGlossary.jsx'), 'utf8');
     const drawn = new Set([...guide.matchAll(/<([A-Z]\w*)/g)].map(m => m[1]));
 
     const missing = icons.filter(name => !drawn.has(name) && !(name in LEFT_OUT));
-    assert.deepEqual(missing, [], 'add these to pageIcons.jsx, or to LEFT_OUT here with the reason');
+    assert.deepEqual(missing, [], 'add these to pageGlossary.jsx, or to LEFT_OUT here with the reason');
 
     const stale = Object.keys(LEFT_OUT).filter(name => drawn.has(name) || !icons.includes(name));
     assert.deepEqual(stale, [], 'LEFT_OUT names icons that are in the guide or no longer exist');

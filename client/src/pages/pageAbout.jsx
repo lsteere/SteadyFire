@@ -8,9 +8,8 @@
 // cards:
 //   the software  the name, what it does, this server's name and version, and
 //                 that version's release notes
-//   Help          "The words we use ›" (pageWords.jsx), "What the icons mean ›"
-//                 (pageIcons.jsx), then the guides and where to ask or
-//                 report, on GitHub
+//   Help          "Words and icons" (pageGlossary.jsx), the guides, then where
+//                 to ask or report, which needs a GitHub account
 //   Legal         the licence in plain words, the source code link, the
 //                 third-party notices, "Terms of Use ›" (the disclaimer to
 //                 read again, pageTerms.jsx), "Privacy Policy ›" (pagePrivacy.jsx)
@@ -30,8 +29,7 @@
 //   send        — WebSocket send function
 //   onOpenTerms   — opens Terms of Use, handed the repository URL resolved here
 //   onOpenPrivacy — opens the Privacy Policy
-//   onOpenWords   — opens the words page
-//   onOpenIcons   — opens the icons page
+//   onOpenGlossary — opens Words and icons
 //   onClose     — called when the page is dismissed
 
 import { useState, useEffect } from 'react';
@@ -44,9 +42,12 @@ import { useT }    from '../context/I18nContext.jsx';
 
 // Under the repository. The bug form is the one CONTRIBUTING.md names, and a
 // security problem has a private form of its own so it is not posted in public.
-const HELP_LINKS = [
+const GUIDE_LINKS = [
     { key: 'troubleshooting', path: 'blob/HEAD/TROUBLESHOOTING.md' },
     { key: 'optional',        path: 'blob/HEAD/OPTIONAL-FEATURES.md' },
+];
+// Asking and reporting need a GitHub account; the guides do not.
+const ACCOUNT_LINKS = [
     { key: 'ask',             path: 'discussions' },
     { key: 'report',          path: 'issues/new?template=bug_report.md' },
     { key: 'security',        path: 'security/advisories/new' },
@@ -60,7 +61,7 @@ function ExternalLink({ href, children }) {
     );
 }
 
-export default function AboutPage({ open, send, onOpenTerms, onOpenPrivacy, onOpenWords, onOpenIcons, onClose }) {
+export default function AboutPage({ open, send, onOpenTerms, onOpenPrivacy, onOpenGlossary, onClose }) {
     const { t } = useT();
     const { settings } = useUser();
     const named = settings?.server_name;
@@ -81,6 +82,12 @@ export default function AboutPage({ open, send, onOpenTerms, onOpenPrivacy, onOp
     // HEAD is GitHub's name for the default branch, so the links hold for a
     // fork whose default is not `main`.
     const repoUrl = `https://github.com/${info?.source_repo ?? REPO}`;
+
+    const helpLink = ({ key, path }) => (
+        <div key={key} className="font-md">
+            <ExternalLink href={`${repoUrl}/${path}`}>{t(`about.help_${key}`)}</ExternalLink>
+        </div>
+    );
 
     return (
         <Page open={open} title={t('about.title')} onClose={onClose}>
@@ -115,27 +122,14 @@ export default function AboutPage({ open, send, onOpenTerms, onOpenPrivacy, onOp
                 {/* ── Help ─────────────────────────────────────────────────── */}
                 <div className="card">
                     <SectionHeader title={t('about.help_title')} />
-                    <div
-                        className="drawer-item drawer-item--spread"
-                        onClick={onOpenWords}
-                    >
-                        <span>{t('words.title')}</span>
-                        <span className="font-lg dim">›</span>
-                    </div>
-                    <div
-                        className="drawer-item drawer-item--spread"
-                        onClick={onOpenIcons}
-                    >
-                        <span>{t('icons.title')}</span>
-                        <span className="font-lg dim">›</span>
-                    </div>
                     <div className="col">
-                        <span className="font-sm dim">{t('about.help_note')}</span>
-                        {HELP_LINKS.map(({ key, path }) => (
-                            <div key={key} className="font-md">
-                                <ExternalLink href={`${repoUrl}/${path}`}>{t(`about.help_${key}`)}</ExternalLink>
-                            </div>
-                        ))}
+                        <div className="font-md">
+                            <a href="#" className="text-accent"
+                               onClick={e => { e.preventDefault(); onOpenGlossary(); }}>{t('icons.title')}</a>
+                        </div>
+                        {GUIDE_LINKS.map(helpLink)}
+                        <span className="font-md dim">{t('about.account_note')}</span>
+                        {ACCOUNT_LINKS.map(helpLink)}
                     </div>
                 </div>
 

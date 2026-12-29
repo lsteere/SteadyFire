@@ -2,13 +2,17 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// pageIcons.jsx
+// pageGlossary.jsx
 // ============================================================================
-// What the icons mean: every icon the app draws without its name beside it, and
-// what it does there. A phone shows no tooltips, so this is where they are
-// explained. Reached from the Help card on the About page, and open to every
-// signed-in user, like About.
+// Words and icons: first the words whose meaning here is not plain from the
+// word, then every other icon the app draws without its name beside it, and what
+// it does there. A phone shows no tooltips, so this is where they are explained.
+// Reached from the Help card on the About page, and open to every signed-in
+// user, like About.
 //
+// ★ A thing is here ONCE. One in WORDS brings its icon with it, so it is not in
+// GROUPS as well. Self-explanatory words (Location, Group) are not in
+// WORDS; their icons are in GROUPS.
 // ★ Drawn with the app's own components, so a changed icon changes here too.
 // ★ test/iconGuide.test.js fails when Icons.jsx gains an icon that is neither
 // here nor on that test's list of the ones left out on purpose.
@@ -42,6 +46,26 @@ import { useT }    from '../context/I18nContext.jsx';
 
 const AMBER = 'accent-amber';
 
+// `name` is the key the rest of the app names it by, so the two cannot differ;
+// `words.<key>` is what it means.
+const WORDS = [
+    { key: 'device',        name: 'detail.type_device',          glyph: <DeviceIcon /> },
+    { key: 'service',       name: 'device.service',              glyph: <ServiceIcon /> },
+    { key: 'attribute',     name: 'watchedit.attribute',         glyph: null },
+    { key: 'kit',           name: 'common.kind_kit',             glyph: <KitIcon />,   feature: 'kits' },
+    { key: 'range',         name: 'words.range_name',            glyph: <RangeIcon />, feature: 'ranges' },
+    { key: 'watch',         name: 'common.kind_watch',           glyph: <WatchIcon /> },
+    { key: 'routine',       name: 'common.kind_routine',         glyph: <ActionIcon /> },
+    { key: 'mode',          name: 'common.kind_mode',            glyph: <ModeIcon />,  feature: 'modes' },
+    { key: 'do',            name: 'schedules.do_header',         glyph: <ScheduleDoIcon /> },
+    { key: 'allow',         name: 'schedules.allow_header',      glyph: <ScheduleAllowIcon /> },
+    { key: 'curve',         name: 'schedules.curve_header',      glyph: <CurveIcon />, feature: 'curves' },
+    { key: 'interlock',     name: 'common.kind_interlock',       glyph: <LockIcon />,  feature: 'interlocks' },
+    { key: 'override',      name: 'detail.user_override',        glyph: <HandIcon />,  feature: 'user_override' },
+    { key: 'thread',        name: 'matter.connection_thread',    glyph: <ThreadBadge isThread /> },
+    { key: 'border_router', name: 'mesh.unknown_border_router',  glyph: <BorderRouterIcon /> },
+];
+
 // `icons.<key>` is the name and `icons.<key>_does` what it does.
 const GROUPS = [
     { key: 'around', ICONS: [
@@ -51,11 +75,7 @@ const GROUPS = [
         { key: 'forward',   glyph: <ForwardIcon /> },
         { key: 'chevron',   glyph: <ChevyRightIcon /> },
         { key: 'locations', glyph: <LocationIcon /> },
-        { key: 'devices',   glyph: <DeviceIcon /> },
-        { key: 'routines',  glyph: <ActionIcon /> },
-        { key: 'watches',   glyph: <WatchIcon /> },
         { key: 'schedules', glyph: <ScheduleIcon /> },
-        { key: 'ranges',    glyph: <RangeIcon />, feature: 'ranges' },
         { key: 'organizer', glyph: <NotesIcon /> },
         { key: 'quicknote', glyph: <QuickNoteIcon /> },
         { key: 'beginning', glyph: <BeginningIcon /> },
@@ -79,6 +99,7 @@ const GROUPS = [
         { key: 'show',     glyph: <><EyeIcon /><EyeOffIcon /></> },
         { key: 'token',    glyph: <TokenIcon /> },
         { key: 'wifilist', glyph: <WifiListIcon /> },
+        { key: 'loop',     glyph: <LoopIcon /> },
     ] },
     { key: 'device', ICONS: [
         { key: 'power',     glyph: <><PowerIcon /><PowerIcon tone={AMBER} /></> },
@@ -94,21 +115,9 @@ const GROUPS = [
         { key: 'battery',   glyph: <><BatteryIndicator percent={100} title="" /><BatteryIndicator percent={5} title="" /></> },
         { key: 'matter',    glyph: <ProtoBadge protocol="Matter" />, protocol: 'Matter' },
         { key: 'yolink',    glyph: <ProtoBadge protocol="YoLink" />, protocol: 'YoLink' },
-        { key: 'thread',    glyph: <ThreadBadge isThread /> },
         { key: 'repeater',  glyph: <><ThreadBadge isThread repeaterRole="active" /><ThreadBadge isThread repeaterRole="standby" /></> },
-        { key: 'service',   glyph: <ServiceIcon /> },
         { key: 'group',     glyph: <GroupIcon />, feature: 'groups' },
-        { key: 'kit',       glyph: <KitIcon />,   feature: 'kits' },
-        { key: 'override',  glyph: <HandIcon />,  feature: 'user_override' },
-        { key: 'interlock', glyph: <LockIcon />,  feature: 'interlocks' },
-    ] },
-    { key: 'doing', ICONS: [
-        { key: 'do',     glyph: <ScheduleDoIcon /> },
-        { key: 'allow',  glyph: <ScheduleAllowIcon /> },
-        { key: 'curve',  glyph: <CurveIcon />, feature: 'curves' },
-        { key: 'mode',   glyph: <ModeIcon />,  feature: 'modes' },
-        { key: 'paused', glyph: <PauseIcon /> },
-        { key: 'loop',   glyph: <LoopIcon /> },
+        { key: 'paused',    glyph: <PauseIcon /> },
     ] },
     { key: 'history', ICONS: [
         { key: 'by_hand',     glyph: <UserActionIcon /> },
@@ -150,13 +159,12 @@ const GROUPS = [
         { key: 'backup',        glyph: <BackupIcon /> },
         { key: 'os_updates',    glyph: <OsUpdatesIcon />, feature: 'os_updates' },
         { key: 'remote',        glyph: <GlobeIcon /> },
-        { key: 'border_router', glyph: <BorderRouterIcon /> },
         { key: 'router',        glyph: <RouterIcon /> },
         { key: 'cloud',         glyph: <VendorCloudIcon /> },
     ] },
 ];
 
-export default function IconsPage({ open, in_use, onClose }) {
+export default function GlossaryPage({ open, in_use, onClose }) {
     const { t } = useT();
     const { settings } = useUser();
     // Remote access shows nowhere on a server that is not offered it.
@@ -164,6 +172,8 @@ export default function IconsPage({ open, in_use, onClose }) {
     return (
         <Page open={open} title={t('icons.title')} onClose={onClose}>
             <main className="card-grid">
+                <GlossaryCard title={t('words.title')} in_use={in_use} defaultExpanded
+                    Items={WORDS.map(W => ({ ...W, name: t(W.name), text: t(`words.${W.key}`) }))} />
                 {GROUPS.map(({ key, ICONS }) => (
                     <GlossaryCard key={key} title={t(`icons.group_${key}`)} in_use={in_use}
                         Items={ICONS.filter(shown).map(I => ({ ...I, name: t(`icons.${I.key}`), text: t(`icons.${I.key}_does`) }))} />
