@@ -627,7 +627,9 @@ export function nodeHandlers(app) {
         // ====================================================================
         // The latest walk's path, each end named. `refresh` walks the mesh now
         // instead — the same walk the poller takes, so it is recorded too. A
-        // walk that fails still answers with the last path and says why.
+        // walk that fails still answers with the last path and says why:
+        // `error`, or `no_radio` (the mesh's technology) when this server has no
+        // radio in use to walk it with, which is not a fault.
         [COMMANDS.NODE_GET_MESH_PATH]: async (params) => {
             requireParams(params, ['node_cid']);
             const node = app.DeviceService.getNode(params.node_cid);
@@ -635,10 +637,16 @@ export function nodeHandlers(app) {
                 throw new CommandError(ERRORS.NODE_NOT_FOUND, `Node not found: ${params.node_cid}`);
             }
 
-            let error = null;
+            let error    = null;
+            let no_radio = null;
             if (params.refresh) {
-                try { await app.DeviceService.walkMesh(node.protocol); }
-                catch (err) { error = err.message; }
+                try {
+                    await app.DeviceService.walkMesh(node.protocol);
+                } catch (err) {
+                    const Adapter = app.adapterFor(node.protocol);
+                    if (await Adapter.hasMeshRadio()) error = err.message;
+                    else no_radio = Adapter.network_technology;
+                }
             }
 
             const Signal = app.DeviceService.getMeshSignal(params.node_cid);
@@ -655,6 +663,7 @@ export function nodeHandlers(app) {
                 rssi:        Signal?.rssi ?? null,
                 captured_at: Signal?.captured_at ?? null,
                 error,
+                no_radio,
             };
         },
 

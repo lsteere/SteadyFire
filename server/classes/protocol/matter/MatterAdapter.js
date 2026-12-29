@@ -2028,8 +2028,7 @@ export class MatterAdapter extends ProtocolAdapter {
         if (!returns_at) return;
         const wait_ms = Math.max(0, returns_at - Date.now()) + MatterAdapter.NETWORK_RETURN_WALK_MS;
         setTimeout(() => {
-            this.app.DeviceService.walkMesh(this.protocol).catch(err =>
-                log(this.app, 'WARN', 'Matter', `Mesh walk after node ${id}'s failed move failed: ${err.message}`));
+            this.app.DeviceService.walkMeshInBackground(this.protocol);
         }, wait_ms).unref?.();
     }
 

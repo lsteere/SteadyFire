@@ -319,8 +319,7 @@ export class SyncService {
         if (this.App.DeviceService.hasMeshNodes(protocol)) {
             await this.App.DeviceService.seedMeshSignals(protocol).catch(err =>
                 log(this.App, 'WARN', 'SyncService', `${protocol} mesh signal seed failed: ${err.message}`));
-            this.App.DeviceService.walkMesh(protocol).catch(err =>
-                log(this.App, 'WARN', 'SyncService', `${protocol} mesh walk after sync failed: ${err.message}`));
+            this.App.DeviceService.walkMeshInBackground(protocol);
         }
     }
 

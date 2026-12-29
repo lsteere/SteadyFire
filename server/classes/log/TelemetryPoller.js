@@ -116,12 +116,7 @@ export class TelemetryPoller {
             // A mesh device's signal is read from the mesh walk, not from the
             // device — see DeviceService's MESH SIGNAL section.
             if (!this.App.DeviceService.hasMeshNodes(Adapter.protocol)) continue;
-            try {
-                await this.App.DeviceService.walkMesh(Adapter.protocol);
-            } catch (error) {
-                log(this.App, 'WARN', 'TelemetryPoller',
-                    `${Adapter.protocol} mesh walk failed: ${error.message}`);
-            }
+            await this.App.DeviceService.walkMeshInBackground(Adapter.protocol);
         }
     }
 }

@@ -71,6 +71,9 @@ export default function MeshPath({ node_cid, send, t }) {
                 )}
 
             {error && <span className="text-warning font-sm">{error}</span>}
+            {result?.no_radio && (
+                <span className="dim font-sm">{t('network.mesh_no_radio', { technology: result.no_radio })}</span>
+            )}
 
             <div className="row-inline gap-sm wrap pt-lg">
                 <button className="btn btn-secondary" onClick={() => load(true)} disabled={busy}>

@@ -52,6 +52,7 @@ export class DeviceService {
         this.MESH_PATHS = {};  // node_cid -> { path, rssi, captured_at }
         this.MESH_LAST  = {};  // protocol -> the last mesh walked, whole
         this._MESH_WALKS = {}; // protocol -> the walk under way (shared)
+        this._no_radio_said = new Set(); // protocols whose missing mesh radio is logged already
     }
 
     // ========================================================================
@@ -484,9 +485,33 @@ export class DeviceService {
         return this._MESH_WALKS[protocol];
     }
 
+    /**
+     * A walk nobody is waiting for: the poller's, the boot sync's. It never
+     * throws. A server with no mesh radio in use has nothing to walk with, which
+     * is said once and not again until a walk has worked; any other failure is
+     * a warning each time.
+     *
+     * @param {string} protocol
+     */
+    async walkMeshInBackground(protocol) {
+        try {
+            await this.walkMesh(protocol);
+        } catch (err) {
+            const Adapter = this.app.adapterFor(protocol);
+            if (await Adapter.hasMeshRadio()) {
+                log(this.app, 'WARN', 'DeviceService', `${protocol} mesh walk failed: ${err.message}`);
+            } else if (!this._no_radio_said.has(protocol)) {
+                this._no_radio_said.add(protocol);
+                log(this.app, 'INFO', 'DeviceService',
+                    `No ${Adapter.network_technology} radio in use on this server: its mesh is not mapped and signals are not recorded`);
+            }
+        }
+    }
+
     async _walkMesh(protocol) {
         const Adapter = this.app.adapterFor(protocol);
         const Mesh = await Adapter.getMeshTopology();
+        this._no_radio_said.delete(protocol);
 
         // The walk is what a repeater's role is read from, so a page already
         // open hears of a change here or not until it next loads its devices.
