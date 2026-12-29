@@ -919,11 +919,18 @@ const EVENT_SUBJECT = Object.freeze({
     // An endpoint owns everything beneath it — cluster, attribute, event.
     endpoint: Object.freeze({
         match: 'prefix',
-        types: [LOG_EVENT.ATTRIBUTE_CHANGE, LOG_EVENT.OVERRIDE_HOLD, LOG_EVENT.CLUSTER_EVENT, LOG_EVENT.BAND],
+        types: [LOG_EVENT.ATTRIBUTE_CHANGE, LOG_EVENT.OVERRIDE_HOLD, LOG_EVENT.CLUSTER_EVENT, LOG_EVENT.BAND,
+                LOG_EVENT.CHANGE],
+    }),
+    // …and itself: a person disabling or renaming it is recorded against its own
+    // cid, which the prefix above does not reach.
+    service: Object.freeze({
+        match: 'exact',
+        types: [LOG_EVENT.CHANGE],
     }),
     node: Object.freeze({
         match: 'exact',
-        types: [LOG_EVENT.NODE_STATUS],
+        types: [LOG_EVENT.NODE_STATUS, LOG_EVENT.CHANGE],
     }),
     [ENTITY.MODE]: Object.freeze({
         match: 'exact',
@@ -1012,6 +1019,7 @@ export function eventSubjectWhere(cids) {
             const { depth, node_cid } = parseId(cid);
             if (depth >= 4) {
                 add(EVENT_SUBJECT.endpoint, cid, `${cid}.%`);
+                add(EVENT_SUBJECT.service, cid, cid);
                 // The node's own rows, once per node however many of its
                 // endpoints were asked for.
                 if (node_cid && !seen.has(node_cid)) {

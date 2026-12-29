@@ -34,7 +34,7 @@
 // reports, and an empty card teaches the user their app is broken.
 
 import { useState, useEffect, Fragment } from 'react';
-import { COMMANDS, ORIGIN, LOG_EVENT, REPEAT_LINK, formatDurationHMS } from '../../../shared/Shared.js';
+import { COMMANDS, ORIGIN, LOG_EVENT, CHANGE, REPEAT_LINK, formatDurationHMS } from '../../../shared/Shared.js';
 import { parseId, ENTITY } from '../../../shared/cid.js';
 import { formatAttributeValue } from '../utils/display.js';
 import { logAttrLabel } from '../utils/attributes.js';
@@ -305,6 +305,39 @@ function groupEventsByDate(events, t) {
     return [...groups.entries()];
 }
 
+// ---- What a person changed --------------------------------------------------
+// The fields a CHANGE row can name on a device's timeline (ChangeLog.js), as the
+// device's own page calls them. `quoted`: its values are names worth reading
+// ("Kitchen → Garage"); the rest say only that they changed.
+const _CHANGE_FIELD = {
+    name:                   { labelKey: 'common.name', quoted: true },
+    location_id:            { labelKey: 'detail.location', quoted: true },
+    level_curve_cid:        { labelKey: 'curvepicker.title', quoted: true },
+    override_indicator_cid: { labelKey: 'detail.hold_indicator', quoted: true },
+    range:                  { labelKey: 'words.range_name', quoted: true },
+    user_override_seconds:  { labelKey: 'detail.user_override' },
+    state_verification:     { labelKey: 'detail.state_verification' },
+    service_image:          { labelKey: 'detail.service_image' },
+    importance:             { labelKey: 'detail.when_offline' },
+    placement:              { labelKey: 'readings.title' },
+    firmware:               { labelKey: 'firmware.title' },
+    network:                { labelKey: 'network.title' },
+};
+
+/** One line per field that moved, or one for the act: { label, from, to }. */
+function changeLines(ev, t) {
+    const act  = t(`detail.change_${ev.new_value}`);
+    const what = ev.change_kind === 'interlock' ? t('common.kind_interlock') : null;
+    if (ev.new_value !== CHANGE.CHANGED || !ev.change_fields?.length) return [{ label: what, from: null, to: act }];
+    return ev.change_fields.map(F_ => {
+        const Field_ = _CHANGE_FIELD[F_.field];
+        const label  = Field_ ? t(Field_.labelKey) : F_.field;
+        return Field_?.quoted
+            ? { label, from: F_.from ?? t('common.none'), to: F_.to ?? t('common.none') }
+            : { label, from: null, to: act };
+    });
+}
+
 // ---- EventRow ---------------------------------------------------------------
 // The row frame, so the row kinds (attribute change, override hold, mode
 // switch) can never lay themselves out differently.
@@ -524,6 +557,27 @@ export function EventLogList({ send, cids = [], subjectCid = null, reloadKey = 0
                                                         {ev.old_value != null && <span className="dim">{ev.old_value} → </span>}
                                                         <span className={styles.eventValue}>{ev.new_value}</span>
                                                         {quote && <span className="dim">{` (${quote})`}</span>}
+                                                    </EventRow>
+                                                );
+                                            }
+                                            // What a person changed about the device: "Disabled :
+                                            // Larry", "Location : Kitchen → Garage : Larry".
+                                            if (ev.event_type === LOG_EVENT.CHANGE) {
+                                                const links = chainLinks({ cause: ev.cause, effect: ev.effect,
+                                                                           initiated_by: ev.initiated_by, t });
+                                                return (
+                                                    <EventRow key={ev.event_id} timeStr={timeStr} service={svcName}
+                                                        icons={<EventOrigin links={links} />}
+                                                        details={chainTree(links, t)}>
+                                                        {changeLines(ev, t).map(({ label, from, to }, i) => (
+                                                            <Fragment key={i}>
+                                                                {i > 0 && ', '}
+                                                                {label && <>{label}{' : '}</>}
+                                                                {from != null && <span className="dim">{from} → </span>}
+                                                                <span className={styles.eventValue}>{to}</span>
+                                                            </Fragment>
+                                                        ))}
+                                                        {ev.person && <>{' : '}{ev.person}</>}
                                                     </EventRow>
                                                 );
                                             }

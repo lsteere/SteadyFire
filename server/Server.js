@@ -65,6 +65,7 @@ import { Timer }             from './classes/routine/Timer.js';
 import { ScheduleDoEngine } from './classes/routine/ScheduleDoEngine.js';
 import { CurveFollower }  from './classes/routine/CurveFollower.js';
 import { EventLog }          from './classes/log/EventLog.js';
+import { ChangeLog }          from './classes/log/ChangeLog.js';
 import { TelemetryLog }      from './classes/log/TelemetryLog.js';
 import { PwaServer }        from './classes/client/PwaServer.js';
 import { RemoteAccess }     from './classes/client/tunnel/RemoteAccess.js';
@@ -507,6 +508,7 @@ class AutoServer {
             this.Routine  = new Routine(this);
             this.Timer    = new Timer(this);
             this.EventLog = new EventLog(this);
+            this.ChangeLog = new ChangeLog(this);
             this.TelemetryLog = new TelemetryLog(this);
 
             // Which attributes have ever actually reported. Must run before the

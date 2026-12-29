@@ -17,7 +17,7 @@
 
 import { ERRORS } from '../../../shared/Shared.js';
 import { log }    from '../../../shared/Utils.js';
-import { CommandError, validateParams, PUBLIC_COMMANDS, PASS_COMMANDS } from './command/_shared.js';
+import { CommandError, actingPerson, validateParams, PUBLIC_COMMANDS, PASS_COMMANDS } from './command/_shared.js';
 import { sweepAfterCommand } from '../storage/CidReferences.js';
 
 import { systemHandlers }        from './command/System.js';
@@ -169,6 +169,12 @@ export class Commands {
                 `${stale.length} authz_command row(s) name commands that no longer exist ` +
                 `(usually a rename that missed the policy table): ${stale.join(', ')}`);
         }
+        const unlogged = this.app.ChangeLog?.audit(registered) ?? [];
+        if (unlogged.length) {
+            log(this.app, 'WARN', 'Commands',
+                `${unlogged.length} command(s) are neither recorded in the event log nor declared as ` +
+                `not a change (ChangeLog.js): ${unlogged.join(', ')}`);
+        }
         if (!unlisted.length && !stale.length) {
             log(this.app, 'INFO', 'Commands',
                 `Policy audit clean — ${registered.length} handler(s) reconciled against authz_command`);
@@ -254,7 +260,15 @@ export class Commands {
             validateParams(manifest.params, params);
         }
 
+        // What people changed is recorded here for the same reason the two hooks
+        // below run here: a command added later cannot forget to. Asked first,
+        // while what is about to go can still be named (ChangeLog).
+        const Pending = await this.app.ChangeLog?.before(command, params ?? {}, user);
+
         const result = await handler(params, user, token, onProgress, connection);
+
+        // An account being set up has no signed-in person: the answer says whose it is.
+        await this.app.ChangeLog?.after(Pending, result, actingPerson(user ?? result?.user));
 
         // Deleting a group, kit, routine, curve or mode leaves every row that
         // pointed at it aimed at nothing. Awaited before the name hook below so

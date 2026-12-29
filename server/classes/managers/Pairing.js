@@ -25,7 +25,7 @@
 // back but its answer.
 // ============================================================================
 
-import { EVENTS, ERRORS, LOG_EVENT, ORIGIN } from '../../../shared/Shared.js';
+import { EVENTS, ERRORS, LOG_EVENT, CHANGE, ORIGIN } from '../../../shared/Shared.js';
 import { log, markReported } from '../../../shared/Utils.js';
 
 export class Pairing {
@@ -159,7 +159,9 @@ export class Pairing {
         };
 
         try {
-            return await start(Hooks_);
+            const result = await start(Hooks_);
+            if (!Row.superseded) this._recordAdded(Row, result);   // else the newer request does
+            return result;
         } catch (error) {
             if (Row.superseded) throw error;   // the newer request reports its own end
             const outcome = Row.stopping ? 'stopped'
@@ -240,6 +242,18 @@ export class Pairing {
 
     _name(Row) {
         return Row.label ? `"${Row.label}"` : 'by setup code';
+    }
+
+    // Its node is not in the index yet, so it is named by its card.
+    _recordAdded({ protocol, label, by }, result) {
+        const fabric_cid = this.App.adapterFor?.(protocol)?.Fabric?.fabric_cid;
+        this.App.ChangeLog?.record({
+            act:  CHANGE.CREATED,
+            cid:  fabric_cid && result?.node_id != null ? `${fabric_cid}.${result.node_id}` : null,
+            kind: 'device',
+            name: label,
+            by,
+        });
     }
 
     _record(Row, outcome, error) {

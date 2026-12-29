@@ -868,8 +868,8 @@ export const LOG_EVENT = Object.freeze({
     WIFI_RECONNECT:   'wifi_reconnect',
     // A pairing that did not add a device (App.Pairing), written when it ends.
     // new_value 'failed' | 'unfinished' | 'stopped'; metadata = { protocol,
-    // label, code, message, duration_ms, by }. A pairing that succeeds writes
-    // nothing here: the device being added is its record. No target_cid —
+    // label, code, message, duration_ms, by }. A pairing that succeeds
+    // writes a CHANGE row instead, on the device it added. No target_cid —
     // there is no node yet. Nothing reads it yet.
     PAIRING:          'pairing',
     // A device shared with another app (NODE_SHARE). target_cid is the node;
@@ -883,6 +883,25 @@ export const LOG_EVENT = Object.freeze({
     // are the band NAMES; metadata = { range_cid, band_id, level, value,
     // by_edit? }.
     BAND:             'band',
+    // A person changed something in the app (App.ChangeLog). target_cid is what
+    // was changed, or null for the server's own settings; new_value is a CHANGE;
+    // metadata = { kind, name, fields: [{ field, from?, to? }], member, by,
+    // command }. `name` is what it was called then, which outlives a deletion.
+    // ★ Never a password, a lock code or anything of the Organizer's.
+    CHANGE:           'change',
+});
+
+// What a CHANGE row says was done.
+export const CHANGE = Object.freeze({
+    CREATED:        'created',
+    COPIED:         'copied',
+    CHANGED:        'changed',
+    ENABLED:        'enabled',
+    DISABLED:       'disabled',
+    DELETED:        'deleted',
+    REPAIRED:       'repaired',          // a device paired again under a new id
+    MEMBER_ADDED:   'member_added',      // to a group, a kit or a mode
+    MEMBER_REMOVED: 'member_removed',
 });
 
 // The link a Repeat's finished row adds to a cause or effect chain (EventLog

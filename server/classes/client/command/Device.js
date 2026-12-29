@@ -637,6 +637,13 @@ export function deviceHandlers(app) {
                     const meta = parseJsonObject(ev.metadata) ?? {};
                     return { ...ev, hold_mode: meta.mode ?? null, held_state: meta.held_state ?? null, hold_reason: meta.reason ?? null };
                 }
+                // What a person changed: the words are the client's to choose,
+                // so it gets the act and the fields. Who is ev.person, as for
+                // every other row.
+                if (ev.event_type === LOG_EVENT.CHANGE) {
+                    const meta = parseJsonObject(ev.metadata) ?? {};
+                    return { ...ev, change_kind: meta.kind ?? null, change_fields: meta.fields ?? [] };
+                }
                 // Cluster events read as "what happened — who did it", shaped by
                 // the adapter because which field names the operation and which
                 // names the actor is protocol vocabulary. An adapter with nothing
