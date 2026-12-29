@@ -53,6 +53,8 @@ const _NETWORK_LIFE_MS = 60_000;
 const _IDLE_MS         = 10 * 60_000;
 const _ROWS_MAX        = 64;
 const _CODE_MAX        = 32;
+// Helper 1.1.2 and older report the field as empty while they set it up.
+const _FIELD_SETUP_MS  = 3_000;
 // How much stronger another device must be to be the one marked.
 const _STRONGER_DBM    = 8;
 
@@ -192,10 +194,12 @@ export class HelperVisit {
         const Row = {
             id: Device.discovery_id, Device, state: _IDLE,
             heard_at: Date.now(), rssi: null, over_phone: false, stays: false,
-            code: '', Check_: null, error: null,
+            code: '', Check_: null, error: null, filled_at: null,
             stage: null, pairing_id: null, stopping: false,
         };
         this._ROWS.set(Row.id, Row);
+        this._logScreen(`"${Device.display_name}" (${Device.label_tail ?? '?'}) was added, ${Device.over_bluetooth ? 'heard over Bluetooth' : 'on the network'}; `
+            + `${this._setup_code === null ? 'no code was entered in the app' : `the code entered in the app ${this._fits(Device) ? 'fits' : 'does not fit'}`}`);
         if (!this._openRow() && this._fits(Device)) this._open(Row);
         return Row;
     }
@@ -253,19 +257,31 @@ export class HelperVisit {
     _typed({ row, text }) {
         const Row = this._rowNamed(row);
         if (Row?.state !== _EDITING) return;
+        const code = String(text ?? '').slice(0, _CODE_MAX);
+        // Not a person clearing the code just filled in: the phone setting up its field.
+        if (code === '' && Row.filled_at !== null && Date.now() - Row.filled_at < _FIELD_SETUP_MS) return;
+        Row.filled_at = null;
         this._touched = Date.now();
-        this._setCode(Row, String(text ?? '').slice(0, _CODE_MAX));
+        this._setCode(Row, code);
         this._draw();
+    }
+
+    /** What happened on the phone's screen, for a bug report. */
+    _logScreen(text) {
+        log(this.App, 'DEBUG', 'HelperVisit', `On the helper's screen, ${text}`);
     }
 
     _setCode(Row, code) {
         Row.code   = code;
         Row.error  = null;
         Row.Check_ = this._adapterOf(Row.Device)?.readDeviceCode(Row.Device.protocol_ref, code) ?? null;
+        // Never the code itself: it proves ownership of the device.
+        this._logScreen(`the code for "${Row.Device.display_name}" is ${code.length} long: ${Row.Check_?.state ?? 'not read'}`);
     }
 
     async _pressed({ row, button }) {
         const Row = this._rowNamed(row);
+        this._logScreen(`"${String(button).slice(0, 20)}" was pressed (${Row ? `the row is ${Row.state}, its code ${Row.Check_?.state ?? 'not read'}` : 'no such row'}${this._busy ? ', busy' : ''})`);
         if (!Row) return;
         this._touched = Date.now();
         if (button === 'add' && Row.state === _IDLE && !this._openRow()) this._open(Row);
@@ -279,6 +295,7 @@ export class HelperVisit {
         Row.state = _EDITING;
         // Filled in where it can be typed; a QR code has a typed form of its own.
         const typed = this._fits(Row.Device) ? this._adapterOf(Row.Device).typedCodeOf(this._setup_code) : null;
+        Row.filled_at = typed ? Date.now() : null;
         this._setCode(Row, typed ?? Row.code);
     }
 
