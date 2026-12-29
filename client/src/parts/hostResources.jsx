@@ -33,7 +33,13 @@ const _SENSOR_NAME = {
     k10temp:     'monitor.sensor_cpu',
     nvme:        'monitor.sensor_drive',
     rp1_adc:     'monitor.sensor_rp1',
+    acpitz:      'monitor.sensor_motherboard',
 };
+
+// Intel's chipset driver adds its generation: pch_skylake, pch_cannonlake, …
+function _sensorNameKey(name) {
+    return _SENSOR_NAME[name] ?? (name.startsWith('pch_') ? 'monitor.sensor_chipset' : null);
+}
 
 function _row(subsystems, key) {
     return (subsystems ?? []).find(Row => Row.key === key && Row.group === 'resources') ?? null;
@@ -46,7 +52,8 @@ function _numbered(base, index, count) {
 
 function _sensorNames(Sensors_, t) {
     return Sensors_.map((S, i) => {
-        const base  = _SENSOR_NAME[S.name] ? t(_SENSOR_NAME[S.name]) : S.name;
+        const nameKey = _sensorNameKey(S.name);
+        const base  = nameKey ? t(nameKey) : S.name;
         const peers = Sensors_.filter(P => P.name === S.name);
         return _numbered(base, peers.indexOf(Sensors_[i]), peers.length);
     });

@@ -138,10 +138,16 @@ function uiFromConfig(c) {
     };
 }
 
+// The temperature limit is stored in °C and edited in the person's own unit.
+// health_temp_unit is the unit the typed number is in, because the unit can
+// change while the draft is held: User Settings opens over this page.
+function tempLimitText(celsius, settings) {
+    return String(Math.round(toDisplayTemp(celsius, settings) * 10) / 10);
+}
+
 // Flatten the "advanced" tuning groups into one editable draft. Numeric
 // fields are strings for the <input type=number> controls; booleans stay
 // boolean. Mirrors config.health / telemetry / notification_defaults and the rest.
-// The temperature limit is stored in °C and edited in the person's own unit.
 function advancedFromConfig(c, settings) {
     return {
         session_token_expiry_days:  String(c?.session?.token_expiry_days ?? 90),
@@ -150,7 +156,8 @@ function advancedFromConfig(c, settings) {
         health_poll_seconds:        String(c?.health?.poll_seconds        ?? 30),
         health_fail_threshold:      String(c?.health?.fail_threshold      ?? 2),
         health_gateway:             c?.health?.gateway ?? '',
-        health_temp_limit:          String(Math.round(toDisplayTemp(c?.health?.temp_limit_c ?? HEALTH_TEMP_LIMIT_C_DEFAULT, settings) * 10) / 10),
+        health_temp_limit:          tempLimitText(c?.health?.temp_limit_c ?? HEALTH_TEMP_LIMIT_C_DEFAULT, settings),
+        health_temp_unit:           settings?.temperature === 'F' ? 'F' : 'C',
         health_memory_low_percent:  String(c?.health?.memory_low_percent ?? HEALTH_MEMORY_LOW_PERCENT_DEFAULT),
         health_disk_low_percent:    String(c?.health?.disk_low_percent   ?? HEALTH_DISK_LOW_PERCENT_DEFAULT),
         telemetry_enabled:          c?.telemetry?.enabled === true,
@@ -415,6 +422,26 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                 setLoading(false);
             });
     }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // The person's temperature unit changed under the draft: restate the limit
+    // in the new one. An untouched limit is read from the config again, so
+    // rounding cannot make it look edited.
+    const tempUnit = settings?.temperature === 'F' ? 'F' : 'C';
+    useEffect(() => {
+        if (!advancedDraft || advancedDraft.health_temp_unit === tempUnit) return;
+        setAdvancedDraft(d => {
+            const Was_  = { temperature: d.health_temp_unit };
+            const Now_  = advancedFromConfig(configRef, settings);
+            const typed = fromDisplayTemp(d.health_temp_limit, Was_);
+            const untouched = d.health_temp_limit === advancedFromConfig(configRef, Was_).health_temp_limit;
+            return {
+                ...d,
+                health_temp_unit:  Now_.health_temp_unit,
+                health_temp_limit: untouched ? Now_.health_temp_limit
+                    : typed == null ? d.health_temp_limit : tempLimitText(typed, settings),
+            };
+        });
+    }, [advancedDraft?.health_temp_unit, tempUnit]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // ---- isDirty per section ------------------------------------------------
 
@@ -829,7 +856,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                 // Floor above 0 — a limit of 0 would never fire. Stored to
                 // 0.01 °C so a whole-degree °F limit reads back as typed.
                 temp_limit_c: (() => {
-                    const c = fromDisplayTemp(d.health_temp_limit, settings);
+                    const c = fromDisplayTemp(d.health_temp_limit, { temperature: d.health_temp_unit });
                     return c != null && c > 0 ? Math.round(c * 100) / 100 : HEALTH_TEMP_LIMIT_C_DEFAULT;
                 })(),
                 memory_low_percent: Math.min(99, Math.max(1, parseInt(d.health_memory_low_percent, 10) || HEALTH_MEMORY_LOW_PERCENT_DEFAULT)),

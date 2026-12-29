@@ -2104,6 +2104,8 @@
   "monitor.sensor_cpu": "CPU",
   "monitor.sensor_drive": "Unidad",
   "monitor.sensor_rp1": "RP1",
+  "monitor.sensor_motherboard": "Placa base",
+  "monitor.sensor_chipset": "Chipset",
   "monitor.fan": "Ventilador",
   "monitor.fan_rpm": "{rpm} RPM",
   "home.resource_title": "Servidor",

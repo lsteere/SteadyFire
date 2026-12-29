@@ -2103,6 +2103,8 @@
   "monitor.sensor_cpu": "CPU",
   "monitor.sensor_drive": "Drive",
   "monitor.sensor_rp1": "RP1",
+  "monitor.sensor_motherboard": "Motherboard",
+  "monitor.sensor_chipset": "Chipset",
   "monitor.fan": "Fan",
   "monitor.fan_rpm": "{rpm} RPM",
   "home.resource_title": "Server",
