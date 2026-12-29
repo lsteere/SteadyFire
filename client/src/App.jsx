@@ -88,6 +88,7 @@ const AccountPage          = lazyPage(() => import('./pages/pageAccount.jsx'));
 const AboutPage            = lazyPage(() => import('./pages/pageAbout.jsx'));
 const TermsPage            = lazyPage(() => import('./pages/pageTerms.jsx'));
 const PrivacyPage          = lazyPage(() => import('./pages/pagePrivacy.jsx'));
+const WordsPage            = lazyPage(() => import('./pages/pageWords.jsx'));
 const ServerConfigPage     = lazyPage(() => import('./pages/pageServerConfig.jsx'));
 const SystemMonitorPage    = lazyPage(() => import('./pages/pageSystemMonitor.jsx'));
 const BackupPage           = lazyPage(() => import('./pages/pageBackup.jsx'));
@@ -1309,6 +1310,7 @@ export default function App() {
     const openAbout                 = () => pushPage({ page: 'about' });
     const openTerms                 = (repoUrl) => pushPage({ page: 'terms', repoUrl });
     const openPrivacy               = () => pushPage({ page: 'privacy' });
+    const openWords                 = () => pushPage({ page: 'words' });
     // for a new draft). A fresh _editKey forces the keyed editor to remount.
     const openOrganizer             = () => pushPage({ page: 'organizer' });
     // `focus` deep-links a card on the page (see ServerConfigPage's focus prop).
@@ -1532,6 +1534,16 @@ export default function App() {
     // them — USER_UPDATE ignores keys it does not own, and the only editor is
     // System Settings.
     const settings = { ...(user?.settings ?? {}), ...(site ?? {}) };
+
+    // Features that still show while switched off, for the look-it-up pages
+    // (cardGlossary.jsx): modes and Ranges by their own rule, groups and kits
+    // once one exists.
+    const featuresInUse = {
+        modes:  modesInUse,
+        ranges: rangesInUse(ranges),
+        groups: (devices || []).some(d => d.is_group),
+        kits:   (devices || []).some(d => d.is_kit),
+    };
 
     const navValue = {
         pushPage,
@@ -2024,7 +2036,11 @@ export default function App() {
                 return <AccountPage open send={send} onClose={popPage} />;
 
             case 'about':
-                return <AboutPage open send={send} onOpenTerms={openTerms} onOpenPrivacy={openPrivacy} onClose={popPage} />;
+                return <AboutPage open send={send} onOpenTerms={openTerms} onOpenPrivacy={openPrivacy}
+                                  onOpenWords={openWords} onClose={popPage} />;
+
+            case 'words':
+                return <WordsPage open in_use={featuresInUse} onClose={popPage} />;
 
             case 'terms':
                 return <TermsPage open repoUrl={d.repoUrl} onClose={popPage} />;

@@ -4,10 +4,15 @@
 // ============================================================================
 // pageAbout.jsx
 // ============================================================================
-// What this software is and whose it is: the name, this server's name and
-// version, the copyright and licence with the source code link, the
-// third-party notices, then "Terms of Use ›" (the disclaimer to read again,
-// pageTerms.jsx) and "Privacy Policy ›" (pagePrivacy.jsx).
+// What this software is, where to get help with it, and whose it is. Three
+// cards:
+//   the software  the name, what it does, this server's name and version, and
+//                 that version's release notes
+//   Help          "The words we use ›" (pageWords.jsx), then the guides and
+//                 where to ask or report, on GitHub
+//   Legal         the licence in plain words, the source code link, the
+//                 third-party notices, "Terms of Use ›" (the disclaimer to
+//                 read again, pageTerms.jsx), "Privacy Policy ›" (pagePrivacy.jsx)
 //
 // ★ OPEN TO EVERY SIGNED-IN USER (absent from pageAccess's PAGE_COMMAND). The
 // AGPL s13 source offer is owed to every remote user, which is why it lives
@@ -24,14 +29,26 @@
 //   send        — WebSocket send function
 //   onOpenTerms   — opens Terms of Use, handed the repository URL resolved here
 //   onOpenPrivacy — opens the Privacy Policy
+//   onOpenWords   — opens the words page
 //   onClose     — called when the page is dismissed
 
 import { useState, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { NAME as BRAND, REPO } from '../../../shared/Brand.js';
 import Page from '../parts/page.jsx';
+import SectionHeader from '../parts/sectionHeader.jsx';
 import { useUser } from '../context/UserContext.js';
 import { useT }    from '../context/I18nContext.jsx';
+
+// Under the repository. The bug form is the one CONTRIBUTING.md names, and a
+// security problem has a private form of its own so it is not posted in public.
+const HELP_LINKS = [
+    { key: 'troubleshooting', path: 'blob/HEAD/TROUBLESHOOTING.md' },
+    { key: 'optional',        path: 'blob/HEAD/OPTIONAL-FEATURES.md' },
+    { key: 'ask',             path: 'discussions' },
+    { key: 'report',          path: 'issues/new?template=bug_report.md' },
+    { key: 'security',        path: 'security/advisories/new' },
+];
 
 function ExternalLink({ href, children }) {
     return (
@@ -41,7 +58,7 @@ function ExternalLink({ href, children }) {
     );
 }
 
-export default function AboutPage({ open, send, onOpenTerms, onOpenPrivacy, onClose }) {
+export default function AboutPage({ open, send, onOpenTerms, onOpenPrivacy, onOpenWords, onClose }) {
     const { t } = useT();
     const { settings } = useUser();
     const named = settings?.server_name;
@@ -73,6 +90,7 @@ export default function AboutPage({ open, send, onOpenTerms, onOpenPrivacy, onCl
                         {/* The flame beside the name, as on Home. Decorative
                             (alt=""): the name beside it says what it is. */}
                         <h1 className="font-xl row"><img src="/icons/flame.svg" alt="" />{BRAND}</h1>
+                        <span className="font-md">{t('about.what')}</span>
                         {(named || info?.app_version) && (
                             <div>
                                 {named && (
@@ -83,16 +101,46 @@ export default function AboutPage({ open, send, onOpenTerms, onOpenPrivacy, onCl
                                 )}
                             </div>
                         )}
+                        {info?.app_version && (
+                            <div className="font-md">
+                                <ExternalLink href={`${repoUrl}/releases/tag/v${info.app_version}`}>{t('about.whats_new')}</ExternalLink>
+                            </div>
+                        )}
+                        <span className="font-md dim">{t('about.beta')}</span>
+                    </div>
+                </div>
+
+                {/* ── Help ─────────────────────────────────────────────────── */}
+                <div className="card">
+                    <SectionHeader title={t('about.help_title')} />
+                    <div
+                        className="drawer-item drawer-item--spread"
+                        onClick={onOpenWords}
+                    >
+                        <span>{t('words.title')}</span>
+                        <span className="font-lg dim">›</span>
+                    </div>
+                    <div className="col">
+                        <span className="font-sm dim">{t('about.help_note')}</span>
+                        {HELP_LINKS.map(({ key, path }) => (
+                            <div key={key} className="font-md">
+                                <ExternalLink href={`${repoUrl}/${path}`}>{t(`about.help_${key}`)}</ExternalLink>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+
+                {/* ── Legal ────────────────────────────────────────────────── */}
+                <div className="card">
+                    <SectionHeader title={t('about.legal_title')} />
+                    <div className="col">
+                        <span className="font-md">{t('about.license')}</span>
                         <span className="font-md dim">{t('about.copyright')}</span>
                         <div className="font-md row wrap">
                             <ExternalLink href={repoUrl}>{t('about.source_link')}</ExternalLink>
                             <ExternalLink href={`${repoUrl}/blob/HEAD/THIRD_PARTY_LICENSES.md`}>{t('about.notices_link')}</ExternalLink>
                         </div>
                     </div>
-                </div>
-
-                {/* ── Terms of Use, Privacy Policy ─────────────────────────── */}
-                <div className="card">
                     <div
                         className="drawer-item drawer-item--spread"
                         onClick={() => onOpenTerms(repoUrl)}
