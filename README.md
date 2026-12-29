@@ -36,8 +36,8 @@ A Matter device can be in more than one app at once. If yours are already in App
 
 | Component | Requirement |
 |---|---|
-| Hardware | Raspberry Pi 4/5 with 2+ GB of RAM. It also runs well on a Pi 3, but with 1 GB of RAM you will need to run it headless and may want to limit optional features such as TTS. |
-| OS | **Raspberry Pi OS, 64-bit only** — the only OS SteadyFire has been tested on. Other 64-bit Linux may work, but haven't been tested. The installer refuses to run on a 32-bit system. |
+| Hardware | Raspberry Pi 4/5 with 2+ GB of RAM. It also runs well on a Pi 3, but with 1 GB of RAM you will need to run it headless and may want to limit optional features such as TTS. A 64-bit PC or laptop running Ubuntu works too, except that [bootable backups](OPTIONAL-FEATURES.md#bootable-backups-to-removable-disks) need a Raspberry Pi. |
+| OS | **64-bit only.** Raspberry Pi OS is the one SteadyFire is used on most. It also runs on Ubuntu 26.04, tried on one laptop so far. Other 64-bit Linux may work, but hasn't been tested. The installer refuses to run on a 32-bit system. |
 | Node.js | Nothing to do: the installer uses a Node.js 22 or newer that is already there, and otherwise installs its own copy (Node.js 24, kept apart from the rest of the system) |
 
 > **⚠️ Read this.** A Pi 3, 4, 5 or Zero 2 W is 64-bit *hardware* — but Raspberry Pi Imager will happily write the **32-bit** Raspberry Pi OS onto it, and SteadyFire won't install. Choose a **64-bit** image (in Raspberry Pi Imager, look under *Raspberry Pi OS (other)* if the 64-bit build isn't offered as the default). There is no way to convert an existing 32-bit install — it needs a fresh card.
@@ -46,7 +46,7 @@ A Matter device can be in more than one app at once. If yours are already in App
 
 ## Install
 
-1. **Check the Pi is 64-bit.** This must print `aarch64` (see the warning above if it doesn't):
+1. **Check the system is 64-bit.** This must print `aarch64` on a Raspberry Pi (see the warning above if it doesn't), or `x86_64` on a PC:
 
    ```bash
    uname -m

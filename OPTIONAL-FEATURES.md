@@ -78,17 +78,16 @@ When it finishes, open **System Settings → Protocol Adapters → Matter → Th
 Network**:
 
 - **A new radio** is running with no network yet. Press **Start a new Thread
-  network**, then **Join this network** beside it so new devices are paired
-  onto it.
-- **To move it onto a network you already have**, press **Join this network**
-  beside that network, then **Switch border router**. Devices already paired
+  network**, then **Select** beside it so new devices are paired onto it.
+- **To move it onto a network you already have**, press **Select** beside
+  that network, then **Switch to** that network. Devices already paired
   stay on their old network until you **Move** them, and the border router
   can't switch while any of them still need it.
 - **A radio that was already in use here** comes back on the network it was
   on, since that network's settings are kept on this machine, not in the radio.
 
 **On another machine.** No radio or OTBR is needed here. On the same page, press
-**Join this network** beside that border router's network and paste its
+**Select** beside that border router's network and paste its
 credentials. If that machine also runs this server, **Copy credentials** on its
 Thread Network card gives you them. Apple, Google and Amazon don't share theirs;
 pair the device in their app first, then add it here.
