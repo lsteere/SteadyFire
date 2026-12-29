@@ -52,10 +52,13 @@ import { YoLinkCatalog }   from './YoLinkCatalog.js';
 import { YoLinkCloud }     from './YoLinkCloud.js';
 import { YoLinkCertificate } from './YoLinkCertificate.js';
 import { playCount }       from '../../../../shared/Audio.js';
-import { log }             from '../../../../shared/Utils.js';
+import { log, isDebug }             from '../../../../shared/Utils.js';
 import { buildId, parseId } from '../../../../shared/cid.js';
 import { Fabric }          from '../../domain/Fabric.js';
 import { Node }            from '../../domain/Node.js';
+
+// Report fields left out of the log, whichever device sends them.
+const _SECRET_FIELD = /pass|pwd|pin(code)?$|code$|token|secret|credential/i;
 
 export class YoLinkAdapter extends ProtocolAdapter {
     // The switch on the YoLink settings page. OFF unless switched on. The
@@ -135,6 +138,7 @@ export class YoLinkAdapter extends ProtocolAdapter {
             api_url:    config.api_url,
             token_url:  config.token_url,
             isStopped:        () => !!this._disconnecting,
+            nodeCidOf:        (deviceId) => (this.Fabric ? buildId(this.Fabric.fabric_cid, deviceId) : deviceId),
             // The MQTT username IS the access token, so a new token means a
             // new MQTT session.
             onTokenRefreshed: () => this._connectMqtt(),
@@ -391,6 +395,14 @@ export class YoLinkAdapter extends ProtocolAdapter {
             // will pick it up.
             log(this.app, 'DEBUG', 'YoLinkAdapter.mqtt', `Report for unknown device ${deviceId}`);
             return;
+        }
+
+        // As sent, before anything reads it: nothing else says what a device
+        // really reports. A lock's codes are not for a log.
+        if (isDebug()) {
+            log(this.app, 'DEBUG', 'YoLinkAdapter.mqtt',
+                `${buildId(this.Fabric.fabric_cid, deviceId)} sent ${msg.event ?? 'a report'}: ` +
+                JSON.stringify(msg.data ?? null, (key, value) => (_SECRET_FIELD.test(key) ? '(hidden)' : value)));
         }
 
         this._restoreIfOffline(deviceId);

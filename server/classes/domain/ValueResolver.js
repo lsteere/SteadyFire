@@ -30,6 +30,14 @@ import { parseId }      from '../../../shared/cid.js';
 export class ValueResolver {
     constructor(app) {
         this.app = app;
+        this._SAID = new Set();   // gaps already logged
+    }
+
+    // A gap in the catalog, once per start: every report and every sync meets it.
+    _missing(where, what) {
+        if (this._SAID.has(what)) return;
+        this._SAID.add(what);
+        log(this.app, 'MISSING_DATA', where, what);
     }
 
     // ========================================================================
@@ -73,7 +81,7 @@ export class ValueResolver {
             // vendor cluster) — is a vendor extension that won't be in our
             // dictionary by design, so skip it silently instead of warning.
             if (cluster_id > 0xFFFF || attribute_id > 0xFFFF) return null;
-            log(this.app, 'MISSING_DATA', 'ValueResolver.resolve',
+            this._missing('ValueResolver.resolve',
                 `attribute_dict: protocol=${protocol} cluster_id=${cluster_id} attribute_id=${attribute_id}`
             );
             return null;
@@ -83,7 +91,7 @@ export class ValueResolver {
         let Resolved;
 
         if (!Attribute_.value_category) {
-            log(this.app, 'MISSING_DATA', 'ValueResolver.resolve',
+            this._missing('ValueResolver.resolve',
                 `value_category is null: protocol=${protocol} ` +
                 `cluster_id=${cluster_id} attribute_id=${attribute_id}`
             );
@@ -244,7 +252,7 @@ export class ValueResolver {
         )[inbound_value] ?? null;
 
         if (!Cad) {
-            log(this.app, 'MISSING_DATA', 'ValueResolver._resolveMapped',
+            this._missing('ValueResolver._resolveMapped',
                 `CLUSTER_ADAPTER_DICT: protocol=${Attribute_.protocol} cluster_id=${Attribute_.cluster_id} ` +
                 `attribute_id=${Attribute_.attribute_id} inbound_value=${inbound_value}`
             );
@@ -333,7 +341,7 @@ export class ValueResolver {
             const Zero_ = Rows_['0'] ?? null;
 
             if (!Zero_) {
-                log(this.app, 'MISSING_DATA', 'ValueResolver._resolveBitmap',
+                this._missing('ValueResolver._resolveBitmap',
                     `zero-value row missing: protocol=${Attribute_.protocol} ` +
                     `cluster_id=${Attribute_.cluster_id} attribute_id=${Attribute_.attribute_id}`
                 );
@@ -347,7 +355,7 @@ export class ValueResolver {
         const mask_rows = Object.values(Rows_).filter(row => row.inbound_value !== '0');
 
         if (mask_rows.length === 0) {
-            log(this.app, 'MISSING_DATA', 'ValueResolver._resolveBitmap',
+            this._missing('ValueResolver._resolveBitmap',
                 `CLUSTER_ADAPTER_DICT: protocol=${Attribute_.protocol} ` +
                 `cluster_id=${Attribute_.cluster_id} attribute_id=${Attribute_.attribute_id}`
             );

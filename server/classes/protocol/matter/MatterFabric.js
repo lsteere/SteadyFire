@@ -431,6 +431,8 @@ export class MatterFabric {
             [LogLevel.FATAL,  'ERROR'],
         ]);
         Logger.destinations.default.add = Message => {
+            // Every endpoint of every device, listed at each start.
+            if (Message.facility === 'Endpoint' && Message.level === LogLevel.INFO) return;
             const text = Message.values
                 .map(Value => LogFormat.format(_redactBytes(Value, Bytes, Diagnostic), LogFormat.PLAIN))
                 .join(' ');

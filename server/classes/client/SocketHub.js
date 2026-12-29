@@ -48,7 +48,8 @@
 
 import { COMMANDS, ERRORS, buildSuccess, buildError, buildProgress, buildEvent }
                                     from '../../../shared/Shared.js';
-import { log, isReported, isDebug } from '../../../shared/Utils.js';
+import { log, isReported, isDebug, personName } from '../../../shared/Utils.js';
+import { isRead }                   from '../log/ChangeLog.js';
 import { isBackedUp }               from './Backpressure.js';
 import { visitorKey }               from './tunnel/Protocol.js';
 import net                          from 'net';
@@ -71,9 +72,24 @@ const HEARTBEAT_MS = 30_000;
 // logs it.
 const MAX_PAYLOAD_BYTES = 8 * 1024 * 1024;
 
-// Commands left out of the debug log (see _dispatch).
+// Commands the app sends by itself, over and over: left out of the debug log
+// like every read (see _logDone).
 const _QUIET_COMMANDS = new Set([
-    COMMANDS.SYSTEM_PING, COMMANDS.BLUETOOTH_RELAY_ANSWER, COMMANDS.BLUETOOTH_RELAY_EVENT,
+    COMMANDS.BLUETOOTH_RELAY_ANSWER, COMMANDS.BLUETOOTH_RELAY_EVENT,
+    COMMANDS.USER_AUTH, COMMANDS.ORGANIZER_SYNC,
+]);
+
+// Any other command that takes longer than this is logged with debug off too.
+const SLOW_COMMAND_MS = 2000;
+
+// These wait on a device, a radio, a disk or a person, and are slow by nature.
+const _LONG_COMMANDS = new Set([
+    COMMANDS.DISCOVERY_COMMISSION, COMMANDS.PAIRING_WITH_CODE, COMMANDS.NODE_MOVE_NETWORK,
+    COMMANDS.SYSTEM_MESH_TOPOLOGY, COMMANDS.SYSTEM_FIRMWARE_SWEEP, COMMANDS.SYSTEM_WIFI_LIST,
+    COMMANDS.SYSTEM_BACKUP_NOW, COMMANDS.SYSTEM_BACKUP_SET_UP, COMMANDS.SYSTEM_BACKUP_ADOPT, COMMANDS.SYSTEM_BACKUP_DISKS,
+    COMMANDS.SYSTEM_SET_BT_ADAPTER, COMMANDS.SYSTEM_BT_POWER_ON, COMMANDS.NETWORK_SET_RADIO,
+    COMMANDS.NETWORK_INSTALL_BORDER_ROUTER, COMMANDS.ROUTINE_RUN,
+    COMMANDS.NOTIFICATION_TEST, COMMANDS.NOTIFICATION_SOUND_SAMPLE, COMMANDS.SYSTEM_EMAIL_TEST,
 ]);
 
 // The server doing its job, not failing at it — a caller turned away. Logged as
@@ -481,7 +497,7 @@ export class SocketHub {
         if (ws.pass) return;
         if (user && !ws.session) this._giveBackLines(ws);
         this._holdSession(ws, user
-            ? { user_id: user.user_id, token, expires_at: Date.parse(user.session_expires_at) }
+            ? { user_id: user.user_id, name: personName(user), token, expires_at: Date.parse(user.session_expires_at) }
             : null);
     }
 
@@ -563,13 +579,7 @@ export class SocketHub {
             return;
         }
 
-        // Kept out of the debug log, or they drown everything else: system.ping
-        // is a 10 s liveness probe, and a pairing through the phone's Bluetooth
-        // sends a few hundred relay messages.
-        if (!_QUIET_COMMANDS.has(command)) {
-            this._log(ws, 'DEBUG', `${ws.clientId}: ${command}`);
-        }
-
+        const asked_at = Date.now();
         try {
             const data = await this.app.Commands.handle(
                 command, isObject(params) ? params : {},
@@ -592,6 +602,7 @@ export class SocketHub {
                     authenticated: (user, valid_token) => this._setSession(ws, user, valid_token),
                 }
             );
+            this._logDone(ws, command, params, Date.now() - asked_at);
             this._send(ws, buildSuccess(id, data ?? {}));
         } catch (error) {
             // A layer with real context (which device, which command) already
@@ -600,10 +611,34 @@ export class SocketHub {
             if (!isReported(error)) {
                 const refused = _REFUSALS.has(error.code)
                     || (!ws.session && _STRANGER_REFUSALS.has(error.code));
-                this._log(ws, refused ? 'WARN' : 'ERROR', `Command error (${command})`, error);
+                this._log(ws, refused ? 'WARN' : 'ERROR', `Command error (${command}), ${this._whoAndWhat(ws, command, params)}, ` +
+                    `after ${Date.now() - asked_at} ms`, error);
             }
             this._send(ws, buildError(id, error.code || ERRORS.INTERNAL_ERROR, error.message));
         }
+    }
+
+    // Who did what to what, and how long it took. A read says nothing unless it
+    // was slow: the app sends hundreds an hour.
+    _logDone(ws, command, params, ms) {
+        const slow = ms > SLOW_COMMAND_MS && !_LONG_COMMANDS.has(command) && !_QUIET_COMMANDS.has(command);
+        if (!slow && (isRead(command) || _QUIET_COMMANDS.has(command))) return;
+        this._log(ws, slow ? 'INFO' : 'DEBUG',
+            `${slow ? 'Slow command: ' : ''}${command}, ${this._whoAndWhat(ws, command, params)}, ${ms} ms`);
+    }
+
+    /**
+     * The person (or the socket, before anyone has signed in) and the records a
+     * command names. ★ Ids only, never another param: those hold passwords, lock
+     * codes and what people write. The Organizer's ids would read as its titles.
+     */
+    _whoAndWhat(ws, command, params) {
+        if (!ws.session) return ws.clientId;
+        const ids = command.startsWith('organizer.') ? [] : Object.entries(params ?? {})
+            .filter(([key]) => /(_cids?|^location_id|user_id)$/.test(key))
+            .flatMap(([, value]) => value)
+            .filter(value => typeof value === 'string' && /^[\w.:-]{1,120}$/.test(value));
+        return [ws.session.name, ...ids.slice(0, 3), ...(ids.length > 3 ? [`${ids.length - 3} more`] : [])].join(', ');
     }
 
     // ========================================================================

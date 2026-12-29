@@ -503,7 +503,6 @@ export class DeviceService {
         const Of_ = new Map(Mesh.devices.map(D => [D.id, D]));
         const end = id => ({ id, node_cid: Of_.get(id)?.node_cid ?? null, role: Of_.get(id)?.role ?? null });
 
-        let recorded = 0;
         for (const Device of Mesh.devices) {
             if (!Device.node_cid || !Device.path?.length) continue;
 
@@ -513,10 +512,8 @@ export class DeviceService {
 
             if (rssi != null && this.NODES[Device.node_cid]?.isAvailable()) {
                 this.app.TelemetryLog?.record({ target_cid: this.meshSignalCid(Device.node_cid), value: rssi });
-                recorded++;
             }
         }
-        log(this.app, 'DEBUG', 'DeviceService', `${protocol} mesh walk: recorded ${recorded} node signal(s)`);
         return Mesh;
     }
 
@@ -684,14 +681,17 @@ export class DeviceService {
         // timed before anybody hears of the change.
         this.app.StateClock?.onValue(attribute_cid, old_value);
 
-        log(this.app, 'INFO', 'DeviceService.processAttributeChange',
-            `${cluster_cid}  attr=${attribute_id}  ` +
-            `old=${old_value}  new=${new_value}`
-        );
-
         const { protocol, cluster_id, node_cid } = parsed;
+        const attrDef = this.app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id];
+
+        // Only what is kept nowhere else: a reading is in the telemetry store,
+        // and an audited change is a row in event_log (Event decides both).
+        if (attrDef?.log_changes !== 1 && attrDef?.value_category !== 'complex' && !this.app.TelemetryLog?.isTelemetry(attrDef)) {
+            log(this.app, 'DEBUG', 'DeviceService', `${attribute_cid}: ${old_value} → ${new_value}`);
+        }
+
         const cluster_system_name   = this.app.Dictionaries?.CLUSTER_DICT?.[protocol]?.[cluster_id]?.name ?? null;
-        const attribute_system_name = this.app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id]?.name ?? null;
+        const attribute_system_name = attrDef?.name ?? null;
 
         this.app.broadcastEvent(EVENTS.CLUSTER_STATE_CHANGE, {
             attribute_cid,
@@ -2050,6 +2050,7 @@ export class DeviceService {
                                                     VERIFY_TIMEOUT_MS, holdSeconds * 1000)
             : null;
 
+        const sent_at = Date.now();
         const sendFailed = (error) => {
             this.app.Event.clearStampEffects(effects);
             if (undeclared) this.app.Event.clearCommandMark(cluster_cid);
@@ -2058,7 +2059,7 @@ export class DeviceService {
             // this is the line worth keeping. Mark it so SocketHub
             // re-throws to the client without logging the same failure again.
             log(this.app, 'ERROR', 'DeviceService.processClusterCommand',
-                `Command "${command_name}" failed on ${cluster_cid}: ${error.message}`);
+                `Command "${command_name}" failed on ${cluster_cid} after ${Date.now() - sent_at} ms: ${error.message}`);
             return markReported(error);
         };
 
@@ -2070,6 +2071,8 @@ export class DeviceService {
         } finally {
             this._fireAndForgetInFlight.delete(cluster_cid);
         }
+        log(this.app, 'DEBUG', 'DeviceService',
+            `${cluster_cid} ${delivery ? 'queued' : 'answered'} "${command_name}" in ${Date.now() - sent_at} ms`);
 
         this.app.EventLog.record({
             event_id,
@@ -2407,13 +2410,16 @@ export class DeviceService {
         // same numbers the device's own reports do.
         const wire_value = this.app.ValueResolver.toWire(protocol, cluster_id, attribute_id, value);
 
+        const sent_at = Date.now();
         try {
             await Adapter.writeClusterAttribute(cluster_cid, attribute_id, wire_value);
+            log(this.app, 'DEBUG', 'DeviceService',
+                `${cluster_cid}.${attribute_id} answered a write in ${Date.now() - sent_at} ms`);
         } catch (error) {
             this.app.Event.clearStamp(cluster_cid, attribute_id);
             this.app.Event.clearCommandMark(cluster_cid);
             log(this.app, 'ERROR', 'DeviceService.writeClusterAttribute',
-                `Attribute write failed on ${cluster_cid} attr=${attribute_id}: ${error.message}`);
+                `Attribute write failed on ${cluster_cid}.${attribute_id} after ${Date.now() - sent_at} ms: ${error.message}`);
             throw markReported(error);
         }
 

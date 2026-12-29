@@ -88,6 +88,7 @@ export class YoLinkCloud {
      * @param {string}   Options_.uac_id, uac_secret   the account's UAC credentials
      * @param {string}   [Options_.api_url], [Options_.token_url]
      * @param {Function} Options_.isStopped          () -> true once the adapter is disconnecting
+     * @param {Function} [Options_.nodeCidOf]        (deviceId) -> its cid, which a log line shows by name
      * @param {Function} Options_.onTokenRefreshed   async () — a new token was issued
      * @param {Function} Options_.onCommandReply     (Device, command, result) — a command was accepted
      */
@@ -100,6 +101,7 @@ export class YoLinkCloud {
         this._tokenUrl  = Options_.token_url  || 'https://api.yosmart.com/open/yolink/token';
 
         this._isStopped        = Options_.isStopped        || (() => false);
+        this._nodeCidOf        = Options_.nodeCidOf        || (deviceId => deviceId);
         this._onTokenRefreshed = Options_.onTokenRefreshed || null;
         this._onCommandReply   = Options_.onCommandReply   || null;
 
@@ -344,7 +346,7 @@ export class YoLinkCloud {
                     } else if (YoLinkCloud._isTransient(err) && ++sender.busy < YoLinkCloud.LEVEL_MAX_BUSY) {
                         // Keep the target — the throttle interval doubles as the
                         // backoff; the latest level is retried next cycle.
-                        log(this.app, 'DEBUG', 'YoLinkCloud.level', `${Device.deviceId} transient (${err.message}) — retry latest (${sender.busy})`);
+                        log(this.app, 'DEBUG', 'YoLinkCloud.level', `${this._nodeCidOf(Device.deviceId)} transient (${err.message}) — retry latest (${sender.busy})`);
                     } else {
                         // Given up. The caller is told and logs it with the
                         // device's name (DeviceService.processClusterCommand).
@@ -367,6 +369,9 @@ export class YoLinkCloud {
     /** POST a BDDP request to the YoLink API and return the BUDP data block. */
     async api(method, body = {}, timeoutMs = YoLinkCloud.REQUEST_TIMEOUT_MS) {
         const payload = { time: Date.now(), method, ...body };
+        // Neither the token nor the command's values.
+        const said = (outcome) => log(this.app, 'DEBUG', 'YoLinkCloud.api',
+            `${method}${body.targetDevice ? ` ${this._nodeCidOf(body.targetDevice)}` : ''}: ${outcome} in ${Date.now() - payload.time} ms`);
         const res = await this._fetchJson(this._apiUrl, {
             method:  'POST',
             headers: {
@@ -374,7 +379,8 @@ export class YoLinkCloud {
                 Authorization:  `Bearer ${this._token}`,
             },
             body: JSON.stringify(payload),
-        }, timeoutMs);
+        }, timeoutMs).catch(err => { said(err.message); throw err; });
+        said(res?.code === '000000' ? 'ok' : `${res?.code ?? '?'} ${res?.desc ?? ''}`.trim());
 
         if (res?.code !== '000000') {
             const err = new Error(`YoLink ${method} failed: ${res?.code ?? '?'} ${res?.desc ?? ''}`.trim());

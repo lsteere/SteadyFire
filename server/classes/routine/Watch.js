@@ -41,7 +41,7 @@
 //   - How routines are executed (delegates to this.app.Routine)
 // ============================================================================
 
-import { log, buildCid, isEnabled } from '../../../shared/Utils.js';
+import { log, buildCid, isEnabled, isDebug } from '../../../shared/Utils.js';
 import { parseId, baseCid, attrSuffixOf, withAttrSuffix, eventTargetCid, ENTITY,
          nodeCidOf } from '../../../shared/cid.js';
 import { formatDurationWords, ORIGIN, LOG_EVENT } from '../../../shared/Shared.js';
@@ -81,8 +81,6 @@ export class Watch {
         const candidates = await this._findCandidateWatches(attribute_cid);
 
         if (candidates.length === 0) return false;
-
-        log(this.app, 'DEBUG', 'Watch', `Found ${candidates.length} candidate watch(s) for ${attribute_cid}`);
 
         // Execution mode is house-wide config (default 'parallel'):
         //   serial   — each matching watch runs to completion (routines and all)
@@ -153,8 +151,10 @@ export class Watch {
         const firingSources  = this._evaluateSources(watch, changeSources, attribute_cid, old_value, new_value);
 
         if (firingSources.length === 0) {
-            log(this.app, 'DEBUG', 'Watch',
-                `Watch "${watch.name}" change sources not met (no rising edge or AND conditions unmet) — skipping`);
+            if (isDebug()) {
+                log(this.app, 'DEBUG', 'Watch', `Watch "${watch.name}" did not fire: ` +
+                    this._whyNot(changeSources, attribute_cid, old_value, new_value));
+            }
             return false;
         }
 
@@ -666,9 +666,6 @@ export class Watch {
         const candidates = await this._watchesWithSource(`target_type = 'event' AND target_cid = ?`, [target_cid]);
 
         if (candidates.length === 0) return false;
-
-        log(this.app, 'DEBUG', 'Watch',
-            `Found ${candidates.length} candidate watch(s) for event ${target_cid}`);
 
         const isThisEvent = s => s.target_type === 'event' && s.target_cid === target_cid;
         const conditionsOf = await this.eventConditions(
@@ -1216,12 +1213,11 @@ export class Watch {
      * keeping the system forward-compatible as new types are added.
      *
      * @param {string} watch_cid
-     * @returns {Promise<boolean>} true if all modifiers pass (or none exist)
+     * @returns {Promise<{modifier: string, cids: string[]}|null>} the first that
+     *          does not pass; null if all do (or none exist)
      */
-    async _evaluateModifiers(watch_cid) {
+    async _blockingModifier(watch_cid) {
         const Mods = await this.readMods(watch_cid);
-
-        if (Mods.size === 0) return true;
 
         for (const [modifier, cids] of Mods) {
             let passed = false;
@@ -1241,10 +1237,10 @@ export class Watch {
                     passed = true;  // Unknown types don't block — forward-compatible
             }
 
-            if (!passed) return false;
+            if (!passed) return { modifier, cids };
         }
 
-        return true;
+        return null;
     }
 
     // ========== Individual modifier checks ==================================
@@ -1400,10 +1396,37 @@ export class Watch {
      * @param {string} skipped  what not running is called, for the log line
      */
     async _modifiersPass(watch, subject, skipped) {
-        if (await this._evaluateModifiers(watch.watch_cid)) return true;
-        log(this.app, 'DEBUG', 'Watch',
-            `${subject} "${watch.name}" modifiers not met — ${skipped}`);
+        const Blocked_ = await this._blockingModifier(watch.watch_cid);
+        if (!Blocked_) return true;
+        if (isDebug()) {
+            const cids = Blocked_.cids.join(', ');
+            const why  = Blocked_.modifier === 'mode'
+                ? `the mode is ${(await this.app.Mode?.getActiveMode())?.name ?? 'none'}, and it needs ${cids}`
+                : `it is outside ${cids}`;
+            log(this.app, 'DEBUG', 'Watch', `${subject} "${watch.name}" — ${why}; ${skipped}`);
+        }
         return false;
+    }
+
+    /** Which When held back a watch this change touched, for the debug log. */
+    _whyNot(sources, attribute_cid, old_value, new_value) {
+        const wants = s => `${s.target_cid} ${s.comparison_operator ?? 'eq'} ${s.internal_value}`
+            + (s.threshold_value != null ? `..${s.threshold_value}` : '');
+        const Rose_ = [];
+        const whys  = [];
+        for (const source of sources.filter(s => this._sourceMatchesAttribute(s, attribute_cid))) {
+            if (this._isHeld(source))                              whys.push(`${wants(source)} counts its time first`);
+            else if (this._isRisingEdge(source, old_value, new_value)) Rose_.push(source);
+            else if (old_value == null)                            whys.push(`${attribute_cid} had no value before ${new_value}`);
+            else if (this._checkCondition(source, new_value))      whys.push(`${wants(source)} was already met at ${old_value}`);
+            else                                                   whys.push(`${wants(source)} is not met by ${new_value}`);
+        }
+        // One rose, so it was the others that were asked (ALL).
+        if (Rose_.length > 0) {
+            whys.length = 0;
+            for (const s of sources) if (!Rose_.includes(s) && !this._isSatisfiedNow(s)) whys.push(`${wants(s)} is not met now`);
+        }
+        return whys.join('; ') || 'none of its Whens is about this';
     }
 
     /**
@@ -1638,7 +1661,7 @@ export class Watch {
                 this._dropOwed(key);
                 return;
             }
-            if (!await this._evaluateModifiers(Owed_.watch_cid)) {
+            if (await this._blockingModifier(Owed_.watch_cid)) {
                 await this._timeOwed(key);
                 return;
             }

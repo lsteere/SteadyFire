@@ -250,7 +250,7 @@ export class MatterAdapter extends ProtocolAdapter {
             onSubscriptionLive: (node_id, seconds) => {
                 const fabric_id = this._Link.compressed_id;
                 if (seconds === null || fabric_id === null) return;
-                log(this.app, 'INFO', 'MatterAdapter', `${buildId(this.protocol, fabric_id, node_id)} reports at least ` +
+                log(this.app, 'DEBUG', 'MatterAdapter', `${buildId(this.protocol, fabric_id, node_id)} reports at least ` +
                     `every ${formatDurationWords(seconds)}, so it can be silent that long before it reads offline`);
             },
             onPeerAdded:    node_id => this._onNodeEvent('node_added', node_id),
@@ -2438,17 +2438,7 @@ export class MatterAdapter extends ProtocolAdapter {
 
         if (candidates.length === 0) return null;
 
-        const picked = this.app.Dictionaries?.pickEndpointType(this.protocol, candidates) ?? candidates[0];
-
-        // Multi-type endpoints are where this decision is made, and the whole
-        // list is what makes a wrong pick readable after the fact.
-        if (candidates.length > 1) {
-            log(this.app, 'DEBUG', 'MatterAdapter._parseEndpointType',
-                `endpoint=${endpoint_id} declared [${candidates.map(c => c.endpoint_type_id).join(', ')}] ` +
-                `→ picked ${picked.endpoint_type_id}`);
-        }
-
-        return picked;
+        return this.app.Dictionaries?.pickEndpointType(this.protocol, candidates) ?? candidates[0];
     }
 
     /**

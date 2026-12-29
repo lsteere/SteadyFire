@@ -3,7 +3,7 @@
 
 import { CommandError, requireParams } from './_shared.js';
 import { COMMANDS, EVENTS, ERRORS } from '../../../../shared/Shared.js';
-import { log } from '../../../../shared/Utils.js';
+import { log, personName } from '../../../../shared/Utils.js';
 import { imageStatesProblem, isDefaultImageRow, isLevelImageRow, IMAGE_SUBJECT, HEADLINE_CAPTIONS, SERVICE_RANKS, SERVICE_RANK_DEFAULT } from '../../../../shared/ImageStates.js';
 import { KIT_PROTOCOL } from '../../../../shared/KitTypes.js';
 
@@ -658,7 +658,7 @@ export function catalogHandlers(app) {
             app.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, {});
 
             log(app, 'INFO', 'Catalog',
-                `Device catalog updated by ${user.email || user.user_id}`,
+                `Device catalog updated by ${personName(user) ?? 'unknown'}`,
                 { endpoint_types: endpoint_types.length, attributes: attributes.length,
                   commands: commands.length, events: events.length,
                   image_states: image_states.length });

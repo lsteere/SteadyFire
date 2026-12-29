@@ -3,7 +3,7 @@
 
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { CommandError, actingPerson, requireParams } from './_shared.js';
-import { cidName, log } from '../../../../shared/Utils.js';
+import { cidName, log, personName } from '../../../../shared/Utils.js';
 import { REPO } from '../../../../shared/Brand.js';
 import { inventoryCounts, inventoryList } from '../../monitor/Inventory.js';
 import { runningJobs } from '../../monitor/Jobs.js';
@@ -215,7 +215,7 @@ export function systemHandlers(app) {
                 credentials: params.credentials ?? null,
             });
             log(app, 'WARN', 'System',
-                `${params.protocol} network set to ${Result.network ?? Result.network_id} by ${user?.email || user?.user_id || 'unknown'}`);
+                `${params.protocol} network set to ${Result.network ?? Result.network_id} by ${personName(user) ?? 'unknown'}`);
             return Result;
         },
 
@@ -224,7 +224,7 @@ export function systemHandlers(app) {
             requireParams(params, ['protocol']);
             const Result = await networkAdapter(app, params.protocol).switchBorderRouter();
             log(app, 'WARN', 'System',
-                `${params.protocol} border router switched to ${Result.network ?? Result.network_id} by ${user?.email || user?.user_id}`);
+                `${params.protocol} border router switched to ${Result.network ?? Result.network_id} by ${personName(user) ?? 'unknown'}`);
             return Result;
         },
 
@@ -242,7 +242,7 @@ export function systemHandlers(app) {
             }
             await adapter.setWifiCredentials(params.ssid, params.password);
             log(app, 'INFO', 'System',
-                `${params.protocol} Wi-Fi for new devices set to "${params.ssid}" by ${user?.email || user?.user_id || 'unknown'}`);
+                `${params.protocol} Wi-Fi for new devices set to "${params.ssid}" by ${personName(user) ?? 'unknown'}`);
             return adapter.wifiCredentials();
         },
 
@@ -264,7 +264,7 @@ export function systemHandlers(app) {
             if (Result.needed) Result.names = await Promise.all(Result.needed.map(cid => cidName(app, cid)));
             log(app, Result.ok ? 'WARN' : 'INFO', 'System',
                 `${params.protocol} Thread radio ${Result.ok ? (Result.changed ? 'set' : 'unchanged') : `not set (${Result.reason}: ${Result.detail})`} ` +
-                `by ${user?.email || user?.user_id || 'unknown'}`);
+                `by ${personName(user) ?? 'unknown'}`);
             return Result;
         },
 
@@ -285,7 +285,7 @@ export function systemHandlers(app) {
             requireParams(params, ['protocol']);
             const Result = await networkAdapter(app, params.protocol).startNetwork(params.name ?? null);
             log(app, 'WARN', 'System',
-                `${params.protocol} border router started ${Result.network ?? Result.network_id} by ${user?.email || user?.user_id || 'unknown'}`);
+                `${params.protocol} border router started ${Result.network ?? Result.network_id} by ${personName(user) ?? 'unknown'}`);
             return Result;
         },
 

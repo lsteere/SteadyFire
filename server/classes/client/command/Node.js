@@ -5,7 +5,7 @@ import { CommandError, requireParams, _buildArgList, _liveAttrBounds, nodeLastSe
 import { danglingIfDeleted } from '../../storage/CidReferences.js';
 import { COMMANDS, ERRORS, EVENTS, LOG_EVENT, ORIGIN } from '../../../../shared/Shared.js';
 import { GLOBAL_ATTRIBUTE } from '../../../../shared/GlobalAttributes.js';
-import { log, cidName } from '../../../../shared/Utils.js';
+import { log, cidName, personName } from '../../../../shared/Utils.js';
 import { REMOVED_HOW } from '../../managers/RemovedNames.js';
 
 // ============================================================================
@@ -571,7 +571,7 @@ export function nodeHandlers(app) {
             const { node, adapter } = shareAdapter(params.node_cid);
             const Shared_ = await sharing(() => adapter.shareNode(node.node_id));
             log(app, 'INFO', 'NODE_SHARE',
-                `${params.node_cid} opened to another app until ${Shared_.expires_at} by ${user?.email || user?.user_id || 'unknown'}`);
+                `${params.node_cid} opened to another app until ${Shared_.expires_at} by ${personName(user) ?? 'unknown'}`);
             recordShare(params.node_cid, 'opened', user, { expires_at: Shared_.expires_at });
             return { node_cid: params.node_cid, code: Shared_.code, expires_at: Shared_.expires_at };
         },
@@ -581,7 +581,7 @@ export function nodeHandlers(app) {
             const { node, adapter } = shareAdapter(params.node_cid);
             await sharing(() => adapter.stopSharing(node.node_id));
             log(app, 'INFO', 'NODE_STOP_SHARING',
-                `${params.node_cid} closed to other apps by ${user?.email || user?.user_id || 'unknown'}`);
+                `${params.node_cid} closed to other apps by ${personName(user) ?? 'unknown'}`);
             recordShare(params.node_cid, 'stopped', user);
             return { node_cid: params.node_cid, stopped: true };
         },
@@ -591,7 +591,7 @@ export function nodeHandlers(app) {
             const { node, adapter } = shareAdapter(params.node_cid);
             const { removed, ...Sharing_ } = await sharing(() => adapter.removeNodeFromApp(node.node_id, params.app_id));
             log(app, 'INFO', 'NODE_REMOVE_FROM_APP',
-                `${params.node_cid} removed from ${removed.label ?? removed.maker ?? 'an unnamed app'} by ${user?.email || user?.user_id || 'unknown'}`);
+                `${params.node_cid} removed from ${removed.label ?? removed.maker ?? 'an unnamed app'} by ${personName(user) ?? 'unknown'}`);
             recordShare(params.node_cid, 'removed', user, { app: removed.label, maker: removed.maker });
             return { node_cid: params.node_cid, ...Sharing_ };
         },
@@ -614,7 +614,7 @@ export function nodeHandlers(app) {
                     `${node.protocol} devices have no network to move between.`);
             }
             log(app, 'INFO', 'NODE_MOVE_NETWORK',
-                `${params.node_cid} moved by ${user?.email || user?.user_id || 'unknown'}`);
+                `${params.node_cid} moved by ${personName(user) ?? 'unknown'}`);
             try {
                 return await adapter.moveNodeNetwork(node.node_id);
             } catch (err) {

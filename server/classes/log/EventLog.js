@@ -44,7 +44,7 @@
 // ============================================================================
 
 import { log, buildCid, stripAutoName, answerName } from '../../../shared/Utils.js';
-import { ENTITY } from '../../../shared/cid.js';
+import { ENTITY, isProtocolCid, parseId } from '../../../shared/cid.js';
 import { ORIGIN, isOrigin, RETIRED_ORIGINS, LOG_EVENT, REPEAT_LINK } from '../../../shared/Shared.js';
 import { routineDisplayName } from '../../../shared/RoutineParam.js';
 
@@ -66,6 +66,10 @@ const MAX_BURST_HOLD_MS = 30_000;
 // change, and a routine that runs another routine), bounded so a cycle from
 // corrupt data can never spin.
 const MAX_CAUSE_DEPTH = 8;
+
+// Left out of an [EVENT] line: ids and links a reader has no use for.
+const _UNSAID = ['cluster_event_id', 'sequence', 'depth', 'band_id', 'range_cid', 'command', 'user_initiated_at'];
+const _MAX_DETAILS = 300;
 
 export class EventLog {
     constructor(app) {
@@ -574,6 +578,50 @@ export class EventLog {
         }
     }
 
+    /**
+     * Say a written row in the server's live log, marked [EVENT], so the two can
+     * be followed together (`journalctl -f`). Printed only: the row is stored.
+     * What View Events hides by default is left out here too.
+     */
+    _announce(entry) {
+        if (this._hiddenByDefault(entry)) return;
+        const { by, name, watch_name, routine_name, command_name, params, fields, ...Rest_ } = entry.metadata ?? {};
+        for (const key of _UNSAID) delete Rest_[key];
+
+        const say = value => (typeof value === 'object' ? JSON.stringify(value) : String(value));
+        const details = [
+            ...(params != null ? [say(params)] : []),
+            // A device's event names its fields; a person's change says what moved.
+            ...(Array.isArray(fields) ? fields.map(F_ => (F_.field
+                ? ('to' in F_ ? `${F_.field} ${say(F_.from ?? 'none')} → ${say(F_.to ?? 'none')}` : F_.field)
+                : `${F_.name}=${say(F_.display ?? F_.value)}`)) : []),
+            ...Object.entries(Rest_).filter(([, value]) => value != null && !Array.isArray(value)).map(([key, value]) => `${key}=${say(value)}`),
+        ].join(', ');
+
+        const { target_cid, old_value = null, new_value = null } = entry;
+        // A name kept in the row outlives the record; a device's is looked up.
+        const subject = routine_name ?? (isProtocolCid(target_cid ?? '') ? target_cid : name ?? target_cid);
+        const said    = command_name ?? [old_value, new_value].filter(value => value !== null).join(' → ');
+        const text    = [subject, said].filter(Boolean).join(': ')
+            + (watch_name ? ` fired "${stripAutoName(watch_name)}"` : '')
+            + (details    ? ` (${details.slice(0, _MAX_DETAILS)})` : '')
+            + (by?.name   ? ` by ${by.name}` : '');
+        // One event, one line, whatever a name holds.
+        log(this.app, 'EVENT', entry.event_type, text.replace(/\s+/g, ' '));
+    }
+
+    _hiddenByDefault({ event_type, target_cid, metadata }) {
+        const { protocol, cluster_id, attribute_id } = parseId(target_cid ?? '');
+        const Dict = this.app.Dictionaries;
+        if (event_type === LOG_EVENT.ATTRIBUTE_CHANGE) {
+            return !!Dict?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id]?.hide_by_default;
+        }
+        if (event_type === LOG_EVENT.CLUSTER_EVENT) {
+            return !!Dict?.CLUSTER_EVENT_DICT?.[protocol]?.[cluster_id]?.[metadata?.cluster_event_id]?.hide_by_default;
+        }
+        return false;
+    }
+
     async _write(entry, timestamp) {
         try {
             const {
@@ -621,6 +669,7 @@ export class EventLog {
                     timestamp,
                 ]
             );
+            this._announce(entry);
         } catch (error) {
             log(this.app, 'ERROR', 'EventLog.record', error.message);
         }

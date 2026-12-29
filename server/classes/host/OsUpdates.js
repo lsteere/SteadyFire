@@ -246,7 +246,7 @@ export class OsUpdates {
         const requested_at = new Date().toISOString();
         this._History.started({ trigger, requested_at }, !!actor);
         log(this.App, 'INFO', 'OsUpdates',
-            `Update run requested (${actor?.email || actor?.user_id || trigger})`);
+            `Update run requested (${personName(actor) ?? trigger})`);
         this._follow(trigger, requested_at, { actor });
     }
 

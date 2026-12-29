@@ -35,7 +35,7 @@ import fs              from 'fs';
 import path            from 'path';
 import { fileURLToPath } from 'url';
 
-import { log }    from '../../../shared/Utils.js';
+import { log, personName }    from '../../../shared/Utils.js';
 import { SLUG }   from '../../../shared/Brand.js';
 import { unitProperty } from './Systemd.js';
 
@@ -785,7 +785,7 @@ export class Host {
      */
     async _power(verb, actor, by) {
         const argv = `${_SYSTEMCTL} ${verb}`;
-        const who  = actor?.email || actor?.user_id || 'unknown';
+        const who  = personName(actor) ?? 'unknown';
 
         // A reboot in the middle of an update leaves it to the boot unit to
         // finish, which it can, but a person waiting on one should not have to.

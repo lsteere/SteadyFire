@@ -423,7 +423,7 @@ export class SyncService {
 
         if (db_rows.length === 0) return true;
 
-        log(this.App, 'INFO', 'SyncService.verifyOnlineNodes',
+        log(this.App, 'DEBUG', 'SyncService.verifyOnlineNodes',
             `Verifying ${db_rows.length} online node(s)...`);
 
         const failed  = [];
@@ -447,7 +447,7 @@ export class SyncService {
 
         if (failed.length === 0) {
             if (unasked.length > 0) return true;
-            log(this.App, 'INFO', 'SyncService.verifyOnlineNodes', 'All nodes reachable');
+            log(this.App, 'DEBUG', 'SyncService.verifyOnlineNodes', 'All nodes reachable');
             return true;
         }
 
@@ -544,7 +544,7 @@ export class SyncService {
             return;
         }
 
-        log(this.App, 'INFO', 'SyncService._runVerificationPass',
+        log(this.App, 'DEBUG', 'SyncService._runVerificationPass',
             `Retrying ${this._pendingVerification.size} unreachable node(s)...`);
 
         const Refusing = new Set();   // adapters that could not ask this pass
@@ -577,7 +577,7 @@ export class SyncService {
             entry.attempts++;
 
             if (reachable) {
-                log(this.App, 'INFO', 'SyncService._runVerificationPass',
+                log(this.App, 'DEBUG', 'SyncService._runVerificationPass',
                     `Node responded on attempt ${entry.attempts}: ${node_cid}`);
                 this._pendingVerification.delete(node_cid);
 
@@ -1046,7 +1046,7 @@ export class SyncService {
             // firing it from here emailed "Critical Device Offline" on every
             // boot, followed 2s later by "Device Online".
             if (current_status === 1) {
-                log(this.App, 'INFO', 'SyncService._syncNode',
+                log(this.App, 'DEBUG', 'SyncService._syncNode',
                     `Node not reachable in adapter list — verifying before concluding: ${Node.node_cid}`);
                 this._enqueueVerification(Node.node_cid, Node.node_id, Adapter);
             }

@@ -561,9 +561,7 @@ export class UserOverride {
                 `service — not restored: ${unresolved.join(', ')}`);
         }
 
-        // Quiet on the common no-op: this now re-runs after every adapter sync,
-        // and an unchanging "0 restored" every time would be noise.
-        log(this.app, restored > 0 ? 'INFO' : 'DEBUG', 'UserOverride',
-            `${restored} user-override hold(s) restored`);
+        // Nothing on the common no-op: this re-runs after every adapter sync.
+        if (restored > 0) log(this.app, 'INFO', 'UserOverride', `${restored} user-override hold(s) restored`);
     }
 }

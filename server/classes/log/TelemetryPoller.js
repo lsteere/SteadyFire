@@ -107,11 +107,7 @@ export class TelemetryPoller {
         for (const Adapter of this.App.Adapters) {
             if (typeof Adapter.isConnected === 'function' && !Adapter.isConnected()) continue;
             try {
-                const sampled = await Adapter.pollTelemetry();
-                if (sampled?.length) {
-                    log(this.App, 'INFO', 'TelemetryPoller',
-                        `${Adapter.protocol}: sampled ${sampled.length} node(s): ${sampled.join(', ')}`);
-                }
+                await Adapter.pollTelemetry();
             } catch (error) {
                 log(this.App, 'ERROR', 'TelemetryPoller',
                     `${Adapter.protocol} pollTelemetry failed: ${error.message}`);

@@ -167,7 +167,7 @@ export class BorderRouterInstall {
         };
         this._History.started(Run_, !!actor);
         log(this.App, 'INFO', 'BorderRouterInstall', actor
-            ? `Border router ${mode} requested by ${actor.email || actor.user_id || 'unknown'}`
+            ? `Border router ${mode} requested by ${personName(actor) ?? 'unknown'}`
             : `Border router update to ${Run_.to_version} after the server update`);
         this._follow(Run_, {});
         return { started: true };

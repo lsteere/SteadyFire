@@ -12,7 +12,7 @@ import { listAdapters } from '../../host/Bluetooth.js';
 import { chooseBluetoothAdapter, bluetoothHeld, restartForBluetooth, radioPlan, switchRadioOn } from '../../host/BluetoothChoice.js';
 import { isBleGap, orderGaps } from '../../../../shared/CommissionReadiness.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
-import { log } from '../../../../shared/Utils.js';
+import { log, personName } from '../../../../shared/Utils.js';
 import { NAME as BRAND, USER_AGENT } from '../../../../shared/Brand.js';
 import os from 'os';
 import { promises as fsp } from 'fs';
@@ -351,7 +351,7 @@ export function systemConfigHandlers(app) {
             const Plan_ = await radioPlan(app);
             if (Plan_.on) return { powered: true };
             if (Plan_.blocked) await app.Host.requireBluetoothUnblock();
-            const who = user?.email || user?.user_id || 'unknown';
+            const who = personName(user) ?? 'unknown';
 
             if (await bluetoothHeld(app)) {
                 app.ServerUpdate?.refuseWhileBusy();
@@ -378,7 +378,7 @@ export function systemConfigHandlers(app) {
             // The same path a restart-class config save takes. Needs no
             // privilege: the process exits and systemd relaunches it.
             log(app, 'WARN', 'SystemConfig',
-                `Server restart requested by ${user?.email || user?.user_id || 'unknown'}`);
+                `Server restart requested by ${personName(user) ?? 'unknown'}`);
             await app.Config.restart({ reason: 'restart', by: actingPerson(user) });
             return { success: true, action: 'restart' };
         },

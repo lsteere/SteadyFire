@@ -280,6 +280,16 @@ journalctl -u steadyfire-server -f -o cat
 `-o cat` drops journald's own date/host/pid prefix — each service already
 stamps its own lines, so without it every line carries the time twice.
 
+Lines marked `[EVENT]` are the event history as it happens. To follow only
+those:
+
+```bash
+journalctl -u steadyfire-server -f -o cat | grep --line-buffered '\[EVENT\]'
+```
+
+Add `-v` after `grep` for everything but those. They name people, for example
+when someone signs in, so read what you copy before posting it.
+
 ### Rolling back an update
 
 An update started with **Update now** on the **System Maintenance** page goes back by itself when the new version does not work. These steps are for an update run from a terminal, or for a problem that shows up later.

@@ -94,6 +94,8 @@ To watch the server's log live (Ctrl+C to quit):
 journalctl -u steadyfire-server -f -o cat
 ```
 
+Lines marked `[EVENT]` are the event history as it happens: device changes, watches, routines, sign-ins and what people change.
+
 See [Reading the service logs](TROUBLESHOOTING.md#reading-the-service-logs) for more.
 
 ### Keep it on your home network

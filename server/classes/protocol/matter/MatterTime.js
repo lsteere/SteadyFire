@@ -204,7 +204,6 @@ export class MatterTime {
             timeSource:  _SOURCE_ADMIN,
         });
         this._SENT.set(node_id, now_ms);
-        log(this.app, 'INFO', 'MatterTime', `Told device ${node_id} the time`);
 
         const has_zone = (Attributes.get(GLOBAL_ATTRIBUTE.FEATURE_MAP) ?? 0) & _FEATURE_TIME_ZONE;
         if (!has_zone || Attributes.get(_ATTR_TIME_ZONE_MAX) === 0) return;

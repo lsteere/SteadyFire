@@ -198,6 +198,11 @@ const _NOT_CHANGES = new Set([
     COMMANDS.ORGANIZER_SET_SNOOZE, COMMANDS.ORGANIZER_SAVE_CATEGORY, COMMANDS.ORGANIZER_DELETE_CATEGORY,
 ]);
 
+/** Is this command named like one that only reads? */
+export function isRead(command) {
+    return /\.(get\w*|list|\w+List|status|\w+Status|ping|info|infoGet|test|sample|enumerate|geocode|timezoneAt|syncState|remapOffer|meshTopology|failureLog|backupDisks)$/.test(command);
+}
+
 // ── Subjects ─────────────────────────────────────────────────────────────────
 
 function _each(kind, commands) {
@@ -287,8 +292,7 @@ export class ChangeLog {
      * @returns {string[]}
      */
     audit(commands) {
-        const is_read = /\.(get\w*|list|\w+List|status|\w+Status|ping|info|infoGet|test|sample|enumerate|geocode|timezoneAt|syncState|remapOffer|meshTopology|failureLog|backupDisks)$/;
-        return [...commands].filter(c => !_CHANGES.has(c) && !_NOT_CHANGES.has(c) && !is_read.test(c));
+        return [...commands].filter(c => !_CHANGES.has(c) && !_NOT_CHANGES.has(c) && !isRead(c));
     }
 
     /**

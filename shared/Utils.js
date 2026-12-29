@@ -867,7 +867,8 @@ export function log(app, level, category, message, data = null) {
  * structured payload, stored raw as diagnostic detail.
  */
 function _emitLog(app, level, category, at, message, dataStr, data) {
-    // LOG level writes to database only — keep the console clean
+    // LOG level writes to the database only, EVENT to the console only: an event
+    // is already a row in event_log (EventLog._announce).
     if (level !== 'LOG') {
         // Local wall clock, not ISO: journald stamps the same line in the process
         // zone, and the server has one clock (see logStamp). Tail with `-o cat` to
@@ -880,7 +881,7 @@ function _emitLog(app, level, category, at, message, dataStr, data) {
     // doesn't exist before that) and only while it is open: schema_ready
     // stays true after close(), and the lines logged during and after the
     // close have nowhere to be stored. Both reach the console regardless.
-    if (level !== 'FLOW' && app?.Database?.schema_ready && app.Database.isConnected()) {
+    if (level !== 'EVENT' && app?.Database?.schema_ready && app.Database.isConnected()) {
         return app.Database.run(
             'INSERT INTO system_log (timestamp, level, function, message, data) VALUES (?, ?, ?, ?, ?)',
             [

@@ -411,15 +411,6 @@ export class Event {
             return;
         }
 
-        // A field the catalog could not name keeps its raw value, and a raw value
-        // may be a struct or a list — template coercion renders those as
-        // '[object Object]', which is worse than the number it replaced.
-        const summary = (fields ?? [])
-            .map(f => `${f.name}=${f.display ?? (typeof f.value === 'object' && f.value !== null ? JSON.stringify(f.value) : f.value)}`)
-            .join(' ');
-        log(this.app, 'INFO', 'Event.onClusterEvent',
-            `${event_name ?? `event ${cluster_event_id}`} on ${cluster_cid}${summary ? ': ' + summary : ''}`);
-
         const { protocol, cluster_id } = parseId(cluster_cid);
         const eventDef = this.app.Dictionaries.CLUSTER_EVENT_DICT?.[protocol]?.[cluster_id]?.[cluster_event_id];
 
@@ -445,6 +436,14 @@ export class Event {
                 new_value:       event_name ?? String(cluster_event_id),
                 metadata:        { cluster_event_id, fields, sequence },
             });
+        } else {
+            // A raw value may be a struct or a list, which would print as
+            // '[object Object]'.
+            const summary = (fields ?? [])
+                .map(f => `${f.name}=${f.display ?? (typeof f.value === 'object' && f.value !== null ? JSON.stringify(f.value) : f.value)}`)
+                .join(' ');
+            log(this.app, 'DEBUG', 'Event.onClusterEvent',
+                `${event_name ?? `event ${cluster_event_id}`} on ${cluster_cid}${summary ? ': ' + summary : ''}`);
         }
 
         await this.app.Watch.evaluateClusterEvent(
@@ -800,7 +799,8 @@ export class Event {
      * @param {boolean} [Details_.left] - node_removed only: nobody here asked for it
      */
     async onNodeChange(event, protocol, node_id, { left = false } = {}) {
-        log(this.app, 'INFO', 'Event',
+        // node_updated is a device answering again or re-read, many times a day.
+        log(this.app, event === 'node_updated' ? 'DEBUG' : 'INFO', 'Event',
             `Node event: event=${event} protocol=${protocol} node=${node_id}`
         );
 

@@ -583,7 +583,7 @@ export class Backup {
             this._setting_up = false;
             throw err;
         }
-        log(this.App, 'INFO', 'Backup', `Backup setup started (${actor?.email || actor?.user_id || 'unknown'})`);
+        log(this.App, 'INFO', 'Backup', `Backup setup started (${personName(actor) ?? 'unknown'})`);
         this._followSetup(asked_ms);
         return { started: true };
     }
@@ -632,7 +632,7 @@ export class Backup {
             last_run_at:      null,
             last_good_at:     null,
         }], Name_.given_names);
-        log(this.App, 'INFO', 'Backup', `Backup disk added: ${Name_.name} (${actor?.email || actor?.user_id || 'unknown'})`);
+        log(this.App, 'INFO', 'Backup', `Backup disk added: ${Name_.name} (${personName(actor) ?? 'unknown'})`);
         return { success: true, name: Name_.name };
     }
 
@@ -779,7 +779,7 @@ export class Backup {
         this._by         = personName(actor);
         this._setup_error = null;
         const started_ms = Date.now();
-        const who        = actor?.email || actor?.user_id || 'system';
+        const who        = personName(actor) ?? 'system';
 
         log(this.App, 'INFO', 'Backup', `${kind === 'first' ? 'First backup' : 'Backup'} to ${Disk?.name ?? 'no disk'} started (${who})`);
 
