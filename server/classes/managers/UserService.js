@@ -46,14 +46,12 @@
 
 import { log, buildCid, parseJsonObject } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
+import { DISPLAY_SETTINGS_DEFAULT } from '../../../shared/Shared.js';
 import { REMOVED_HOW } from './RemovedNames.js';
 
 function defaultSettings() {
     return {
-        theme:                'light',
-        time_format:          '12h',
-        date_format:          'MDY',
-        temperature:          'C',
+        ...DISPLAY_SETTINGS_DEFAULT,
         developer_mode:       0,
         show_quick_note_fab:  0,
         // The bottom nav bar, on by default. ⚠ This stamps NEW accounts only —

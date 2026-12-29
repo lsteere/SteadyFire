@@ -16,7 +16,9 @@
 // takes one away (user, 2026-12-19: not even having a device, for the Wi-Fi
 // and Thread cards). Nothing is ticked off: whether a step is done is read from
 // what exists — a protocol on, a network set up, a device, a note, a second
-// account — so it can never disagree with the server.
+// account — so it can never disagree with the server. Where doing nothing is a
+// fine answer (the default display settings, no holidays, no extra features),
+// only Dismiss can say so.
 //
 // ★ "Add your first device" WAITS FOR A NETWORK TO PUT IT ON. A new device with
 // nothing to join pairs over Bluetooth and then fails, which reads as a broken
@@ -32,7 +34,7 @@
 // ============================================================================
 
 import { useState, useEffect } from 'react';
-import { COMMANDS, canRun } from '../../../shared/Shared.js';
+import { COMMANDS, canRun, anyFeatureChosen, DISPLAY_SETTINGS_DEFAULT } from '../../../shared/Shared.js';
 import { useUser }          from '../context/UserContext.js';
 import { useOrganizer }     from '../context/OrganizerContext.jsx';
 import { hasSubsystemRoute } from '../utils/subsystemRoutes.js';
@@ -46,12 +48,14 @@ export function protocolsToSetUp(settings, user) {
 }
 
 /**
+ * @param {object[]|null} subsystems  SYSTEM_STATUS rows: whether the server has
+ *                                    a speaker; null until known
  * @param {object[]|null} onboarding  SYSTEM_STATUS: the networks a new device can
  *                                    join and which are ready; null until known
  * @returns {{ cards: string[], canFavorite: boolean, dismiss: (key) => void, hide: () => void }}
  *   canFavorite — is there anything yet the favorites heart could be tapped on
  */
-export function useGettingStarted({ active, connected, devices, routines, watches, canAddDevice, onboarding, send }) {
+export function useGettingStarted({ active, connected, devices, routines, watches, canAddDevice, subsystems, onboarding, send }) {
     const { user, settings, updateSetting } = useUser();
     const organizer = useOrganizer();
 
@@ -64,6 +68,10 @@ export function useGettingStarted({ active, connected, devices, routines, watche
     const hasRoutine  = (routines || []).some(r => !isSystemRoutine(r));
     const hasWatch    = (watches  || []).length > 0;
     const hasNote     = organizer.visible.length > 0 || organizer.dates.length > 0;
+
+    const ownDisplay  = Object.entries(DISPLAY_SETTINGS_DEFAULT).some(([key, value]) => settings?.[key] !== value);
+    const noSpeaker   = (subsystems || []).some(s => s.key === 'local_audio' && s.state === 'not_configured');
+    const canConfigure = pageAllowed(user, { page: 'server_config' });
 
     const askAccounts = offered && !dismissed.includes('invite') && (hasDevice || hasNote)
         && canRun(user, COMMANDS.USER_CREATE);
@@ -80,6 +88,7 @@ export function useGettingStarted({ active, connected, devices, routines, watche
     const ready = offered && Array.isArray(settings?.protocols) && organizer.hydrated;
     const unready = kind => (onboarding ?? []).some(N => N.kind === kind && !N.ready && hasSubsystemRoute(N.subsystem, user));
     const wanted = !ready ? [] : [
+        ['settings',  !ownDisplay],
         ['devices',   !hasDevice && protocolsToSetUp(settings, user).length > 0],
         ['wifi',      unready('wifi')],
         ['mesh',      unready('mesh')],
@@ -88,12 +97,16 @@ export function useGettingStarted({ active, connected, devices, routines, watche
         ['organizer', organizer.create && !hasNote],
         // Holidays show on Coming Up and the Organizer, and a schedule can skip
         // them, so either the Organizer or a device makes them worth choosing.
-        ['holidays',  (organizer.create || hasDevice) && settings.holidays_on === false
-                      && pageAllowed(user, { page: 'server_config' })],
-        ['location',  hasDevice && !settings.home_location_set && pageAllowed(user, { page: 'server_config' })],
+        ['holidays',  (organizer.create || hasDevice) && settings.holidays_on === false && canConfigure],
+        ['location',  hasDevice && !settings.home_location_set && canConfigure],
         ['routines',  hasDevice && !(hasRoutine && hasWatch)
                       && canRun(user, COMMANDS.ROUTINE_CREATE) && canRun(user, COMMANDS.WATCH_CREATE)],
+        // A speaker is for a routine to announce something on.
+        ['audio',     hasDevice && noSpeaker && canConfigure],
         ['invite',    askAccounts && alone === true],
+        // Last, and only once there is a routine: until then groups, kits and
+        // If / Else mean nothing to anyone.
+        ['features',  hasRoutine && !anyFeatureChosen(settings.features) && canConfigure],
     ];
 
     return {

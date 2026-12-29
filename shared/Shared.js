@@ -616,6 +616,22 @@ export function featureOn(features, key) {
     return _ABSENT_OFF.has(key) ? features?.[key] === true : features?.[key] !== false;
 }
 
+// The switches a fresh install starts with ON, as config.example.json writes
+// them: change both together. Any other one on is one a person switched on.
+const _ON_AT_INSTALL = new Set(['organizer', 'discovery', 'update_check']);
+export function anyFeatureChosen(features) {
+    return FEATURES.some(key => !_ON_AT_INSTALL.has(key) && featureOn(features, key));
+}
+
+// How a new account sees the app until it says otherwise (UserService). Shared
+// so Getting Started can tell whether somebody has made these their own.
+export const DISPLAY_SETTINGS_DEFAULT = {
+    theme:       'light',
+    time_format: '12h',
+    date_format: 'MDY',
+    temperature: 'C',
+};
+
 // ========================================================================
 // EVENTS (Server → all Clients)
 // ========================================================================

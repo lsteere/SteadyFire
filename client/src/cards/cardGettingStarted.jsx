@@ -55,6 +55,7 @@ export default function GettingStartedSection({ guide, subsystems, onboarding, o
     const needsEmail = (subsystems ?? []).some(s => s.key === 'email' && s.state === 'not_configured');
 
     const LINKS = {
+        settings:  <LinkButton onClick={nav.onSettingsManager}>{t('menu.settings')}</LinkButton>,
         devices:   <ProtocolLinks onOpenSubsystem={onOpenSubsystem} />,
         organizer: <LinkButton onClick={nav.onOrganizer}>{t('menu.organizer')}</LinkButton>,
         wifi:      <LinkButton onClick={() => onOpenSubsystem(network('wifi').subsystem)}>{t('matter.wifi_section')}</LinkButton>,
@@ -69,6 +70,8 @@ export default function GettingStartedSection({ guide, subsystems, onboarding, o
                 <LinkButton onClick={nav.onWatchesManager}>{t('menu.watches')}</LinkButton>
             </>
         ),
+        audio:     <LinkButton onClick={() => nav.onServerConfigSection('audio')}>{t('serverconfig.audio_devices')}</LinkButton>,
+        features:  <LinkButton onClick={() => nav.onServerConfigSection('features')}>{t('serverconfig.features')}</LinkButton>,
         invite: (
             <>
                 {needsEmail && (
