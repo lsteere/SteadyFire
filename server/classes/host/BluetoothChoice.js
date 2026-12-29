@@ -75,7 +75,7 @@ export async function bluetoothHeld(App) {
  */
 export async function restartForBluetooth(App, why) {
     log(App, 'WARN', 'BluetoothChoice', `${why} — restarting the server to use it`);
-    await App.Config.restart();
+    await App.Config.restart({ reason: 'bluetooth' });
 }
 
 /**

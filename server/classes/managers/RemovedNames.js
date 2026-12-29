@@ -92,7 +92,7 @@ export class RemovedNames {
      */
     async record(cids, how) {
         const removed_at = new Date().toISOString();
-        let written = 0;
+        const written = [];
         for (const cid of new Set((cids ?? []).map(recordCidOf).filter(Boolean))) {
             try {
                 if (how === REMOVED_HOW.MISSING && this.REMOVED[cid]) continue;
@@ -105,13 +105,23 @@ export class RemovedNames {
                                                      removed_at = excluded.removed_at`,
                     [cid, name, how, removed_at]);
                 this.REMOVED[cid] = { name, how, removed_at };
-                written++;
+                written.push(cid);
             } catch (error) {
                 // A removal must never fail because its name could not be kept.
                 log(this.App, 'ERROR', 'RemovedNames', 'Could not record a removed name', { cid, error });
             }
         }
-        if (written > 0) this.App.broadcastEvent(EVENTS.REMOVED_CHANGED);
+        if (written.length === 0) return;
+        this.App.broadcastEvent(EVENTS.REMOVED_CHANGED);
+
+        // One line for a device that went, not one for each of its services.
+        // Listed first by the caller, whichever of node and device it lost.
+        if (how === REMOVED_HOW.MISSING) {
+            const whole = written.find(cid => !isProtocolCid(cid) || !parseId(cid).endpoint_cid);
+            for (const cid of whole ? [whole] : written) {
+                this.App.ServerEvents?.presence('missing', cid, this.REMOVED[cid].name);
+            }
+        }
     }
 
     /**

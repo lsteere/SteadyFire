@@ -265,9 +265,12 @@ export class Host {
 
     /**
      * Reboot the machine. Comes back on its own.
+     *
+     * @param {object} actor
+     * @param {object} [by]  actingPerson(), when a person asked
      */
-    async reboot(actor) {
-        return this._power('reboot', actor);
+    async reboot(actor, by = null) {
+        return this._power('reboot', actor, by);
     }
 
     /**
@@ -275,8 +278,8 @@ export class Host {
      * the only recovery is physically cycling the power. The client is
      * responsible for making that clear before it ever calls this.
      */
-    async shutdown(actor) {
-        return this._power('poweroff', actor);
+    async shutdown(actor, by = null) {
+        return this._power('poweroff', actor, by);
     }
 
     /**
@@ -780,7 +783,7 @@ export class Host {
      * the full shutdown (flushing state, closing the database). Duplicating
      * that would mean two shutdown paths racing each other.
      */
-    async _power(verb, actor) {
+    async _power(verb, actor, by) {
         const argv = `${_SYSTEMCTL} ${verb}`;
         const who  = actor?.email || actor?.user_id || 'unknown';
 
@@ -806,7 +809,14 @@ export class Host {
         // said "going down", the exec failed 500ms later into a log nobody
         // reads, and the page sat there claiming a reboot that never happened.
         // Anything that can fail must fail before we answer.
-        await this._sudo(argv);
+        // Said first: the stop it causes can begin before this returns.
+        this.App.ServerEvents?.stopping({ reason: action, by });
+        try {
+            await this._sudo(argv);
+        } catch (error) {
+            this.App.ServerEvents?.stopping(null);
+            throw error;
+        }
 
         return { success: true, action };
     }

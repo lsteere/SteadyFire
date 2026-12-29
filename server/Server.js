@@ -66,6 +66,7 @@ import { ScheduleDoEngine } from './classes/routine/ScheduleDoEngine.js';
 import { CurveFollower }  from './classes/routine/CurveFollower.js';
 import { EventLog }          from './classes/log/EventLog.js';
 import { ChangeLog }          from './classes/log/ChangeLog.js';
+import { ServerEvents }       from './classes/log/ServerEvents.js';
 import { TelemetryLog }      from './classes/log/TelemetryLog.js';
 import { PwaServer }        from './classes/client/PwaServer.js';
 import { RemoteAccess }     from './classes/client/tunnel/RemoteAccess.js';
@@ -509,6 +510,8 @@ class AutoServer {
             this.Timer    = new Timer(this);
             this.EventLog = new EventLog(this);
             this.ChangeLog = new ChangeLog(this);
+            this.ServerEvents = new ServerEvents(this);
+            await this.ServerEvents.load();
             this.TelemetryLog = new TelemetryLog(this);
 
             // Which attributes have ever actually reported. Must run before the
@@ -738,6 +741,7 @@ class AutoServer {
             this.AutoName?.startSweeping();
 
             this.log('INFO', 'Server', 'Initialization complete');
+            this.ServerEvents.started();
 
             // Last, so the file means everything above succeeded: the server
             // update judges a new version by it (host/ReadyFile.js).
@@ -968,6 +972,8 @@ class AutoServer {
         this._shuttingDown = true;
 
         this.log('INFO', 'Server', 'Shutting down...');
+        // Early: a restart that runs out of time exits before the end of this.
+        this.ServerEvents?.stopped();
 
         // First: from here on it is no longer a server that has started.
         this.ReadyFile?.stop();
@@ -1088,6 +1094,7 @@ process.on('uncaughtException', async (error) => {
     // Into system_log, stack and all, and WAITED for: shutdown closes the
     // database next, and the journal on a Raspberry Pi may not outlive a reboot.
     // log() prints it too. Before the schema is ready it reaches the console only.
+    server.ServerEvents?.stopping({ reason: 'crash', message: error?.message ?? String(error) });
     try { await log(server, 'ERROR', 'Server', _CRASH_LINE, error); }
     catch { console.error('FATAL: Uncaught exception:', error); }
     // The one fault nothing else can cover: the server is about to go down

@@ -799,6 +799,7 @@ export class HealthMonitor {
         // The cause as it reads at the moment the outage is confirmed.
         const message = phase === 'offline' ? (this._Causes[name]?.message ?? null) : null;
         log(this.App, 'WARN', 'HealthMonitor', `Health transition → ${name} ${phase}${message ? `: ${message}` : ''}`);
+        this.App.ServerEvents?.subsystem(name, phase, message);
         try {
             // How loudly a subsystem speaks is the alert's own business, inside
             // fireSubsystem — it is a user setting now, not a constant here.

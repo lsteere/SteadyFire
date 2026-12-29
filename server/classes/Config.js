@@ -682,7 +682,7 @@ export class Config {
         // the zone: a restart re-enters applyTimezone() at boot with
         // everything downstream of it computed fresh.
         if (needsRestart) {
-            await this.restart();
+            await this.restart({ reason: 'settings' });
         }
     }
 
@@ -726,13 +726,16 @@ export class Config {
      *
      * ★ ONCE. A second request while one is under way — two Saves in a row, a
      * radio change during a save — would run the whole shutdown twice at once.
+     *
+     * @param {{reason: string, by?: object}} Why  for the event log
      */
-    async restart() {
+    async restart(Why) {
         if (this._restarting) return;
         // An update restarts the server itself, and a restart in the middle of
         // it is counted against the new version (ServerUpdate.refuseWhileBusy).
         this.App.ServerUpdate?.refuseWhileBusy();
         this._restarting = true;
+        this.App.ServerEvents?.stopping(Why);
 
         log(this.App, 'INFO', 'Config', 'Restarting server...');
         // ★ Shut down rather than just exit: Matter's store is open in this process,

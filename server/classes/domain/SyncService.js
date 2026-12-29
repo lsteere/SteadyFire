@@ -1112,6 +1112,11 @@ export class SyncService {
                 log(this.App, 'ERROR', 'SyncService._syncNode', `Device sync failed for ${Node.node_cid}`, error);
             }
 
+            // A pairing here is written down by App.Pairing, with who did it.
+            if (result === 'inserted' && !Adapter.can_pair_with_code) {
+                this.App.ServerEvents?.presence('appeared', Node.node_cid, await cidName(this.App, Node.node_cid));
+            }
+
             // The calculated readings its services are capable of — after the
             // index (what it measures) and the service rows (what hosts them).
             try {

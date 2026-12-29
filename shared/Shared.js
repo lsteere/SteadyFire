@@ -889,6 +889,31 @@ export const LOG_EVENT = Object.freeze({
     // command }. `name` is what it was called then, which outlives a deletion.
     // ★ Never a password, a lock code or anything of the Organizer's.
     CHANGE:           'change',
+    // The server itself started or stopped (App.ServerEvents). new_value
+    // 'started' — metadata { version, machine_booted_at, previous: { ended
+    // ('stopped' | 'unexpectedly'), version, last_event_at } | null } — or
+    // 'stopped', metadata { version, reason ('restart' | 'settings' |
+    // 'bluetooth' | 'reboot' | 'shutdown' | 'crash' | 'signal'), message, by }.
+    // No target_cid: it is the server's, not a device's.
+    SERVER:           'server',
+    // Somebody signed in or out, or was refused (App.ServerEvents.signIn).
+    // target_cid is the account, null when what was typed names none;
+    // new_value 'signed_in' | 'signed_out' | 'refused'; metadata = { method,
+    // why, remote, locked_minutes, by, account }. ★ Never what was typed.
+    SIGN_IN:          'sign_in',
+    // An ad-hoc timer (routine/Timer.js) was set or cancelled. target_cid is
+    // what it switches; new_value 'set' | 'cancelled'; metadata = { action,
+    // fire_at, reason ('user' | 'auto': already in that state), by }. One that
+    // ran its course needs no row: the change it made names the timer.
+    TIMER:            'timer',
+    // A subsystem confirmed down or back (HealthMonitor._fire). new_value
+    // 'offline' | 'recovered'; metadata = { subsystem, message }.
+    SUBSYSTEM:        'subsystem',
+    // A record came or went with nobody here adding or removing it: a device
+    // its vendor's account gained or lost, a service a device stopped having.
+    // target_cid is the record; new_value 'appeared' | 'missing'; metadata =
+    // { name }.
+    PRESENCE:         'presence',
 });
 
 // What a CHANGE row says was done.

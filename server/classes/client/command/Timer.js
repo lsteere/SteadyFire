@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, nodeOfflineSince } from './_shared.js';
+import { CommandError, requireParams, nodeOfflineSince, actingPerson } from './_shared.js';
 import { COMMANDS, ERRORS, retentionDays } from '../../../../shared/Shared.js';
 import { parseId, nodeCidOf } from '../../../../shared/cid.js';
 import { shownValue } from '../../../../shared/ShownValue.js';
@@ -99,7 +99,8 @@ export function timerHandlers(app) {
                 ? params.fire_at
                 : new Date(Date.now() + parseInt(params.duration_seconds, 10) * 1000).toISOString();
 
-            const result = await app.Timer.add({ timer_type: 'adhoc', target_cid, target_type, action, fire_at });
+            const result = await app.Timer.add({ timer_type: 'adhoc', target_cid, target_type, action, fire_at,
+                by: actingPerson(user) });
 
             if (!result.success) {
                 if (result.error === 'CONFLICT') {
@@ -117,7 +118,7 @@ export function timerHandlers(app) {
         [COMMANDS.TIMER_CANCEL]: async (params, user) => {
             requireParams(params, ['timer_cid']);
 
-            const cancelled = await app.Timer.cancel(params.timer_cid, 'user');
+            const cancelled = await app.Timer.cancel(params.timer_cid, 'user', actingPerson(user));
 
             if (!cancelled) {
                 throw new CommandError(ERRORS.NOT_FOUND,

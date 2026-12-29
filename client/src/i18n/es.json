@@ -696,6 +696,8 @@
   "detail.location": "Ubicación",
   "detail.timer": "Temporizador",
   "detail.timer_turns_at": "Cambia a {action} a las {time}",
+  "detail.timer_cancelled": "Cancelado",
+  "detail.timer_not_needed": "Ya no hace falta: ya está en {action}",
   "detail.or_specific_time": "O a una hora específica",
   "detail.set_timer": "Establecer temporizador",
   "detail.events": "Eventos",

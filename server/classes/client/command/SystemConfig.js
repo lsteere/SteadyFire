@@ -5,7 +5,7 @@
 // SYSTEM CONFIG HANDLERS — admin-only access to config.json and .env
 // ============================================================================
 
-import { CommandError, requireParams } from './_shared.js';
+import { CommandError, requireParams, actingPerson } from './_shared.js';
 import { sudoersRule } from '../../host/Host.js';
 import { currentTimezone, isValidTimezone, isDebugForced, RUNTIME_SECRETS } from '../../Config.js';
 import { listAdapters } from '../../host/Bluetooth.js';
@@ -379,13 +379,13 @@ export function systemConfigHandlers(app) {
             // privilege: the process exits and systemd relaunches it.
             log(app, 'WARN', 'SystemConfig',
                 `Server restart requested by ${user?.email || user?.user_id || 'unknown'}`);
-            await app.Config.restart();
+            await app.Config.restart({ reason: 'restart', by: actingPerson(user) });
             return { success: true, action: 'restart' };
         },
 
-        [COMMANDS.SYSTEM_REBOOT]:   async (_params, user) => app.Host.reboot(user),
+        [COMMANDS.SYSTEM_REBOOT]:   async (_params, user) => app.Host.reboot(user, actingPerson(user)),
 
-        [COMMANDS.SYSTEM_SHUTDOWN]: async (_params, user) => app.Host.shutdown(user),
+        [COMMANDS.SYSTEM_SHUTDOWN]: async (_params, user) => app.Host.shutdown(user, actingPerson(user)),
 
         [COMMANDS.SYSTEM_PIPER_MODEL_LIST]: async (_params, user) => {
             const voices_dir = app.config.piper_voices_dir;

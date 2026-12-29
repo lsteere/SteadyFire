@@ -53,13 +53,13 @@ export class LoginThrottle {
      * @returns {number} minutes until the lockout lapses; 0 = counted, go ahead
      */
     take(keys) {
-        const minutes = this._lockedMinutes(keys);
+        const minutes = this.lockedMinutes(keys);
         if (minutes === 0) this._count(keys);
         return minutes;
     }
 
     // Minutes until the longest lockout among `keys` lapses; 0 when none is locked.
-    _lockedMinutes(keys) {
+    lockedMinutes(keys) {
         const now = Date.now();
         let until = 0;
         for (const key of this._keys(keys)) {

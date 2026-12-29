@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, requireSelfOrAdmin, requireOutranks, isBootstrapWindow, validateNewPassword } from './_shared.js';
+import { CommandError, requireParams, actingPerson, requireSelfOrAdmin, requireOutranks, isBootstrapWindow, validateNewPassword } from './_shared.js';
 import { siteSettings } from '../../Config.js';
 import { LoginThrottle } from '../LoginThrottle.js';
 import { COMMANDS, ERRORS, EVENTS, CAP, DISCLAIMER_VERSION } from '../../../../shared/Shared.js';
@@ -71,6 +71,13 @@ export function userHandlers(app) {
         }
     }
 
+    // A counted attempt that failed. Locked now means this one began it: an
+    // attempt made while locked never gets this far.
+    function recordRefused(keys, method, why, { account = null, connection = null } = {}) {
+        app.ServerEvents?.signIn('refused', { method, why, connection,
+            person: actingPerson(account), locked_minutes: Throttle.lockedMinutes(keys) });
+    }
+
     // The signed-in person proves they know their password. Counted like a
     // sign-in, under the account, so a stolen session cannot guess freely.
     async function requireOwnPassword(current_password, user, missing = 'Current password is incorrect') {
@@ -79,7 +86,10 @@ export function userHandlers(app) {
         countAttempt(throttle_keys);
         const valid = user.password_hash != null
             && await bcrypt.compare(String(current_password), user.password_hash);
-        if (!valid) throw new CommandError(ERRORS.PASSWORD_INCORRECT, 'Current password is incorrect');
+        if (!valid) {
+            recordRefused(throttle_keys, 'own_password', 'wrong_password', { account: user });
+            throw new CommandError(ERRORS.PASSWORD_INCORRECT, 'Current password is incorrect');
+        }
         Throttle.clear(throttle_keys);
     }
 
@@ -334,6 +344,7 @@ export function userHandlers(app) {
             // not to whoever reaches the page first — see SetupCode.
             if (bootstrap) {
                 if (!app.SetupCode.matches(params.setup_code)) {
+                    recordRefused(throttle_keys, 'setup_code', 'wrong_setup_code', { connection });
                     throw new CommandError(ERRORS.SETUP_CODE_INVALID, _SETUP_CODE_WRONG);
                 }
                 Throttle.clear(throttle_keys);
@@ -367,6 +378,7 @@ export function userHandlers(app) {
                 // same bcrypt cost, same error — so login can't enumerate which
                 // emails have accounts.
                 await _burnPasswordCompare(params.password);
+                recordRefused(throttle_keys, 'password', 'unknown_account', { connection });
                 throw new CommandError(ERRORS.LOGIN_FAILED, _LOGIN_FAILED);
             }
 
@@ -379,6 +391,7 @@ export function userHandlers(app) {
                     return { needs_password_setup: true, user_id: user.user_id };
                 }
                 await _burnPasswordCompare(params.password);
+                recordRefused(throttle_keys, 'password', 'no_password_set', { account: user, connection });
                 throw new CommandError(ERRORS.LOGIN_FAILED, _LOGIN_FAILED);
             }
 
@@ -386,12 +399,14 @@ export function userHandlers(app) {
             // that exists.
             const valid = await bcrypt.compare(String(params.password), user.password_hash);
             if (!valid) {
+                recordRefused(throttle_keys, 'password', 'wrong_password', { account: user, connection });
                 // Same generic error as the unknown-email path above — see _LOGIN_FAILED.
                 throw new CommandError(ERRORS.LOGIN_FAILED, _LOGIN_FAILED);
             }
             Throttle.clear(throttle_keys);
 
             const token = await app.Session.createToken(user.user_id);
+            app.ServerEvents?.signIn('signed_in', { method: 'password', person: actingPerson(user), connection });
             return {
                 user:     app.User.parse(user),
                 token,
@@ -444,6 +459,7 @@ export function userHandlers(app) {
                 const throttle_keys = { address: connection?.address };
                 countAttempt(throttle_keys);
                 if (!app.SetupCode.matches(params.setup_code)) {
+                    recordRefused(throttle_keys, 'setup_code', 'wrong_setup_code', { connection });
                     throw new CommandError(ERRORS.SETUP_CODE_INVALID, _SETUP_CODE_WRONG);
                 }
                 Throttle.clear(throttle_keys);
@@ -468,6 +484,8 @@ export function userHandlers(app) {
             // an old one and the answer would never arrive.
             connection?.authenticated?.(updated_user, token);
             await app.Session.invalidateOthersForUser(updated_user.user_id, token);
+            app.ServerEvents?.signIn('signed_in', { method: params.invite_token ? 'link' : 'setup_code',
+                person: actingPerson(updated_user), connection });
             return { user: app.User.parse(updated_user), token, site: siteSettings(app) };   // see USER_AUTH
         },
 
@@ -501,8 +519,9 @@ export function userHandlers(app) {
             return {};
         },
 
-        [COMMANDS.USER_LOGOUT]: async (_params, _user, token) => {
+        [COMMANDS.USER_LOGOUT]: async (_params, user, token, _onProgress, connection) => {
             await app.Session.invalidateToken(token);
+            app.ServerEvents?.signIn('signed_out', { person: actingPerson(user), connection });
             return {};
         },
 
@@ -531,12 +550,14 @@ export function userHandlers(app) {
                 `SELECT * FROM user_account WHERE user_id = ?`, [user_id]
             );
             if (!user) {
+                recordRefused(throttle_keys, 'handoff', 'link_expired', { connection });
                 throw new CommandError(ERRORS.FORBIDDEN,
                     'That link has expired or was already used. Sign in with your password.');
             }
             Throttle.clear(throttle_keys);
 
             const token = await app.Session.createToken(user.user_id);
+            app.ServerEvents?.signIn('signed_in', { method: 'handoff', person: actingPerson(user), connection });
             return {
                 user:     app.User.parse(user),
                 token,

@@ -695,6 +695,8 @@
   "detail.location": "Location",
   "detail.timer": "Set a Timer",
   "detail.timer_turns_at": "Turns {action} at {time}",
+  "detail.timer_cancelled": "Cancelled",
+  "detail.timer_not_needed": "Not needed, already {action}",
   "detail.or_specific_time": "Or at a specific time",
   "detail.set_timer": "Set Timer",
   "detail.events": "View Events",

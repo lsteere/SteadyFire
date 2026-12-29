@@ -36,7 +36,7 @@
 import { useState, useEffect, Fragment } from 'react';
 import { COMMANDS, ORIGIN, LOG_EVENT, CHANGE, REPEAT_LINK, formatDurationHMS } from '../../../shared/Shared.js';
 import { parseId, ENTITY } from '../../../shared/cid.js';
-import { formatAttributeValue } from '../utils/display.js';
+import { formatAttributeValue, formatDate, formatTime } from '../utils/display.js';
 import { logAttrLabel } from '../utils/attributes.js';
 import { useUser } from '../context/UserContext.js';
 import { useLabel } from '../context/LabelContext.jsx';
@@ -338,6 +338,21 @@ function changeLines(ev, t) {
     });
 }
 
+/**
+ * What happened to a timer: "Turns off at 9:30 PM", "Cancelled". The day is
+ * added when it is not the row's own.
+ */
+function timerText(ev, settings, t) {
+    const action = t(ev.timer_action === 'on' ? 'detail.timer_on' : 'detail.timer_off');
+    if (ev.new_value !== 'set') {
+        return ev.timer_reason === 'auto' ? t('detail.timer_not_needed', { action }) : t('detail.timer_cancelled');
+    }
+    const dayOf = at => new Date(at).toLocaleDateString('en-CA',
+        settings?.timezone ? { timeZone: settings.timezone } : {});
+    const format = dayOf(ev.timer_fire_at) === dayOf(ev.timestamp) ? formatTime : formatDate;
+    return t('detail.timer_turns_at', { action, time: format(ev.timer_fire_at, settings) });
+}
+
 // ---- EventRow ---------------------------------------------------------------
 // The row frame, so the row kinds (attribute change, override hold, mode
 // switch) can never lay themselves out differently.
@@ -577,6 +592,22 @@ export function EventLogList({ send, cids = [], subjectCid = null, reloadKey = 0
                                                                 <span className={styles.eventValue}>{to}</span>
                                                             </Fragment>
                                                         ))}
+                                                        {ev.person && <>{' : '}{ev.person}</>}
+                                                    </EventRow>
+                                                );
+                                            }
+                                            // A timer set or cancelled here: "Timer : Turns off
+                                            // at 9:30 PM : Larry". What it then did is the
+                                            // device's own row, under the timer icon.
+                                            if (ev.event_type === LOG_EVENT.TIMER) {
+                                                const links = chainLinks({ cause: ev.cause, effect: ev.effect,
+                                                                           initiated_by: ev.initiated_by, t });
+                                                return (
+                                                    <EventRow key={ev.event_id} timeStr={timeStr} service={svcName}
+                                                        icons={<EventOrigin links={links} />}
+                                                        details={chainTree(links, t)}>
+                                                        {t('detail.origin_timer')}{' : '}
+                                                        <span className={styles.eventValue}>{timerText(ev, settings, t)}</span>
                                                         {ev.person && <>{' : '}{ev.person}</>}
                                                     </EventRow>
                                                 );

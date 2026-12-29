@@ -920,7 +920,7 @@ const EVENT_SUBJECT = Object.freeze({
     endpoint: Object.freeze({
         match: 'prefix',
         types: [LOG_EVENT.ATTRIBUTE_CHANGE, LOG_EVENT.OVERRIDE_HOLD, LOG_EVENT.CLUSTER_EVENT, LOG_EVENT.BAND,
-                LOG_EVENT.CHANGE],
+                LOG_EVENT.CHANGE, LOG_EVENT.TIMER],
     }),
     // …and itself: a person disabling or renaming it is recorded against its own
     // cid, which the prefix above does not reach.

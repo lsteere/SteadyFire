@@ -644,6 +644,10 @@ export function deviceHandlers(app) {
                     const meta = parseJsonObject(ev.metadata) ?? {};
                     return { ...ev, change_kind: meta.kind ?? null, change_fields: meta.fields ?? [] };
                 }
+                if (ev.event_type === LOG_EVENT.TIMER) {
+                    const meta = parseJsonObject(ev.metadata) ?? {};
+                    return { ...ev, timer_action: meta.action ?? null, timer_fire_at: meta.fire_at ?? null, timer_reason: meta.reason ?? null };
+                }
                 // Cluster events read as "what happened — who did it", shaped by
                 // the adapter because which field names the operation and which
                 // names the actor is protocol vocabulary. An adapter with nothing

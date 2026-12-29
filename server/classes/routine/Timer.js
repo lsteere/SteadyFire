@@ -47,7 +47,7 @@ import { log, buildCid, cidName, scrubCids } from '../../../shared/Utils.js';
 import { ENTITY, baseCid } from '../../../shared/cid.js';
 import { newRunReport, addProblem, failureFields, throwIfStepFailed,
          fanOutToGroup } from './RunReport.js';
-import { EVENTS, formatDurationHMS } from '../../../shared/Shared.js';
+import { EVENTS, LOG_EVENT, ORIGIN, formatDurationHMS } from '../../../shared/Shared.js';
 
 /**
  * How often the engine asks "what is due?".
@@ -214,6 +214,7 @@ export class Timer {
      * @param {string} [timer_data.target_type='cluster'] 'cluster' | 'group'
      * @param {string} timer_data.action                  'on' | 'off'
      * @param {string} timer_data.fire_at                 ISO timestamp
+     * @param {object} [timer_data.by]                    actingPerson() of who set it
      * @returns {Promise<{success: boolean, timer?: object, error?: string}>}
      */
     async add(timer_data) {
@@ -253,6 +254,7 @@ export class Timer {
 
         log(this.app, 'INFO', 'Timer',
             `Created ad-hoc timer ${timer.timer_cid} — action=${action} target=${target_cid}`);
+        this._recordRow(timer, 'set', { by: timer_data.by });
 
         return { success: true, timer };
     }
@@ -263,9 +265,10 @@ export class Timer {
      *
      * @param {string} timer_cid
      * @param {string} [reason='user']  'user' | 'auto'
+     * @param {object} [by]             actingPerson() of who cancelled it
      * @returns {Promise<boolean>} true if found and cancelled
      */
-    async cancel(timer_cid, reason = 'user') {
+    async cancel(timer_cid, reason = 'user', by = null) {
         const timer = this.TIMER_MAP[timer_cid];
 
         if (!timer) {
@@ -274,14 +277,14 @@ export class Timer {
             return false;
         }
 
-        return this._fullDelete(timer_cid, timer, reason);
+        return this._fullDelete(timer_cid, timer, reason, by);
     }
 
     /**
      * Internal: remove from TIMER_MAP, mark DB cancelled, and broadcast
      * TIMER_CANCELLED.
      */
-    async _fullDelete(timer_cid, timer, reason) {
+    async _fullDelete(timer_cid, timer, reason, by = null) {
         // Removing the row IS the cancel — the tick fires what is in the map.
         delete this.TIMER_MAP[timer_cid];
 
@@ -291,6 +294,7 @@ export class Timer {
         );
 
         log(this.app, 'INFO', 'Timer', `Timer ${timer_cid} deleted (reason: ${reason})`);
+        this._recordRow(timer, 'cancelled', { reason, by });
 
         // A cancelled override window clears its hold indicator. 'auto' is the
         // internal re-arm delete (armOverride replacing its own active window) —
@@ -306,6 +310,20 @@ export class Timer {
         });
 
         return true;
+    }
+
+    // An override window's rows are UserOverride's (LOG_EVENT.OVERRIDE_HOLD).
+    _recordRow(timer, what, { reason = null, by = null }) {
+        if (timer.timer_type !== 'adhoc') return;
+        this.app.EventLog?.record({
+            event_type:   LOG_EVENT.TIMER,
+            source:       by ? 'client' : 'system',
+            initiated_by: by ? ORIGIN.UI : ORIGIN.DEVICE,
+            target_cid:   timer.target_cid,
+            new_value:    what,
+            metadata: { action: timer.action, fire_at: timer.fire_at,
+                        ...(reason ? { reason } : {}), ...(by ? { by } : {}) },
+        });
     }
 
     /**
@@ -906,6 +924,8 @@ export class Timer {
         // Override windows are not state-seeking — a matching state must NOT
         // cancel them (the whole point is to hold against routines, not a value).
         if (timer.timer_type !== 'adhoc') return;
+        // Firing now: this is the change it is making.
+        if (timer._firing) return;
 
         // Only handle cluster targets (group auto-cancel is deferred to V2)
         if (timer.target_type !== 'cluster') return;
