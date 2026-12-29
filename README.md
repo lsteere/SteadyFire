@@ -142,7 +142,7 @@ To go back to the previous release, see [Rolling back an update](TROUBLESHOOTING
 
 1. **Switch Matter on.** In the app, open **System Settings → Protocol Adapters → Matter**, switch on **Enable Matter**, and press **Save**. The server restarts.
 2. **Wi-Fi devices only: enter your Wi-Fi details.** On the same page, under **Wi-Fi Credentials**, press **Set**, enter your network name and password, and save. A new Wi-Fi device is given these when it is added.
-3. **Thread devices only: set up a Thread border router.** See [Thread devices](OPTIONAL-FEATURES.md#thread-devices-openthread-border-router).
+3. **Thread devices only: set up a Thread border router.** See [Thread devices](OPTIONAL-FEATURES.md#thread-devices-openthread-border-router). It can be on another machine. The **Network** page's map of the Thread network, and the signal strength of Thread devices, need a Thread radio in use on this server: without one, the page says so and your devices still work.
 4. **Put the device in pairing mode** (see its instructions). A new device is usually added over Bluetooth. The server's reaches about 3 m (10 ft). An Android phone can use its own instead, next to the device, with the small [SteadyFire Helper](#steadyfire-helper-for-android) app.
 5. **Add it.** Press **+** (**Add Device**) on Home or on the Devices page, then scan the device's Matter QR code or type its setup code. A device that is found by itself shows up on Home under **Newly Discovered Devices** — press **Add** there instead. Most devices finish in under a minute; battery locks can take several.
 6. **Name it.** The device appears on Home under **Newly Commissioned Devices**, where you give it a name and a location.
@@ -184,6 +184,14 @@ This needs a system that installs its software with `apt`. Elsewhere the card sa
 
 Each night SteadyFire looks after itself in one order: the bootable backup (if you have one scheduled), then the database, then the operating system updates (if switched on). The database step checks its consistency, counts what each log keeps, and compacts it, giving deleted rows' space back to the disk, but only once at least a quarter of the file, and 20 MB, is free space. With no backup scheduled, the upkeep runs at the operating system updates' time, or 3:00 AM. The results are on the **System** card of the **System Maintenance** page.
 
+## Event history
+
+SteadyFire keeps a history of what happened: how devices changed, which watches and routines ran, and what people changed, such as disabling a device or moving it to another location, with the name of the person who did it. It also records the server's own events: starts and stops, sign-ins, refused sign-ins and timers.
+
+To see it for one device or service, open **View Events** on its page. Sign-ins, settings changes and changes to watches and routines are recorded too. They have no page of their own yet, but show in [the live log](#running-the-server) as they happen.
+
+Passwords, lock codes and anything in the Organizer are never recorded there. History is kept for 90 days unless you change it, under **Data Retention** in **System Settings**.
+
 ## Uninstall
 
 ```bash
@@ -209,6 +217,8 @@ It shows what goes and what stays, and asks before it removes anything. If the f
 - **[Security](SECURITY.md)** — encrypting the connection, sign-in limits, and reporting a vulnerability
 
 ## Vocabulary
+
+These are the main ones. In the app, **About → Words and icons** explains more of them, and what each icon means.
 
 | Term | Meaning |
 |---|---|
