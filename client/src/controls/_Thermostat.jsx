@@ -122,14 +122,15 @@ export default function ThermostatControl({ service, online, variant = 'detail',
         return false;
     }
 
-    const arrowStyle = (color) => ({
+    // Dimmed whenever a press would do nothing: offline, or at the limit.
+    const arrowStyle = (color, disabled) => ({
         background:   'none',
         border:       'none',
-        cursor:       online ? 'pointer' : 'default',
+        cursor:       disabled ? 'default' : 'pointer',
         color,
         display:      'flex',
         padding:      2,
-        opacity:      online ? 1 : 0.4,
+        opacity:      disabled ? 0.4 : 1,
     });
 
     return (
@@ -199,18 +200,21 @@ export default function ThermostatControl({ service, online, variant = 'detail',
                                 marginTop:      gap / 2,
                             }}
                         >
-                            {[1, -1].map(dir => (
-                                <button
-                                    key={dir}
-                                    type="button"
-                                    style={arrowStyle(color)}
-                                    disabled={!online || isAtLimit(attr, dir)}
-                                    aria-label={t(dir > 0 ? 'slider.increase' : 'slider.decrease', { label: t(label_key) })}
-                                    onClick={() => adjustSetpoint(attr, dir)}
-                                >
-                                    <SetpointArrowIcon down={dir < 0} tone="inherit" />
-                                </button>
-                            ))}
+                            {[1, -1].map(dir => {
+                                const disabled = !online || isAtLimit(attr, dir);
+                                return (
+                                    <button
+                                        key={dir}
+                                        type="button"
+                                        style={arrowStyle(color, disabled)}
+                                        disabled={disabled}
+                                        aria-label={t(dir > 0 ? 'slider.increase' : 'slider.decrease', { label: t(label_key) })}
+                                        onClick={() => adjustSetpoint(attr, dir)}
+                                    >
+                                        <SetpointArrowIcon down={dir < 0} tone="inherit" />
+                                    </button>
+                                );
+                            })}
                         </div>
                     );
                 })}
