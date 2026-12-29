@@ -320,6 +320,11 @@ export const RunIcon              = (props) => <Glyph d={_d('Play')} {...props} 
 // no stroke — the corners are rounded in Lucide's path itself — so CSS can bring
 // it in from nothing over the hold (fill-opacity). The bottom size rung.
 export const SwipeHintIcon        = (props) => <Glyph d={_d('Triangle')} size={ICON_SIZE_XS} stroke="none" fill="currentColor" {...props} />;
+// The thermostat's setpoint arrows: ONE triangle, turned over for `down`, so the
+// two cannot differ. As text (▲ ▼) each came from whatever font the device had.
+export const SetpointArrowIcon    = ({ down = false, ...props }) => (
+    <Glyph d={_d('Triangle')} stroke="none" fill="currentColor" style={down ? { transform: 'rotate(180deg)' } : undefined} {...props} />
+);
 export const FavoriteIcon         = (props) => <Glyph d={_d('Heart')} fill="none" {...props} />;
 export const FavoriteFilledIcon   = (props) => <Glyph d={_d('Heart')} fill="currentColor" {...props} />;
 export const LocationIcon         = (props) => <Glyph d={_d('MapPin')} {...props} />;

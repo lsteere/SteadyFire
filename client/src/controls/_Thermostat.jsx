@@ -17,6 +17,7 @@ import { useUser }                          from '../context/UserContext.js';
 import { useT }                             from '../context/I18nContext.jsx';
 import { formatAttributeValue } from '../utils/display.js';
 import { ServiceImage, CARD_ICON_HEIGHT }   from '../parts/deviceComponents.jsx';
+import { SetpointArrowIcon }                from '../utils/Icons.jsx';
 import { COMMANDS }                         from '../../../shared/Shared.js';
 
 // ⚠ THESE COORDINATES ARE PINNED TO THE TYPE'S ARTWORK. The picture comes from
@@ -42,8 +43,8 @@ const OVERLAYS = [
 
 // Up/down arrow button pairs — x/y are the centre point between the two arrows
 const SETPOINT_CONTROLS = [
-    { system_name: 'OccupiedHeatingSetpoint', x: 23,  y: 52, color: 'var(--setpoint-heat)'  },
-    { system_name: 'OccupiedCoolingSetpoint', x: 235, y: 52, color: 'var(--setpoint-cool)' },
+    { system_name: 'OccupiedHeatingSetpoint', x: 23,  y: 52, color: 'var(--setpoint-heat)', label_key: 'thermostat.heat_to' },
+    { system_name: 'OccupiedCoolingSetpoint', x: 235, y: 52, color: 'var(--setpoint-cool)', label_key: 'thermostat.cool_to' },
 ];
 
 export default function ThermostatControl({ service, online, variant = 'detail', iconHeight, send }) {
@@ -126,9 +127,8 @@ export default function ThermostatControl({ service, online, variant = 'detail',
         border:       'none',
         cursor:       online ? 'pointer' : 'default',
         color,
-        fontSize:     isDetail ? '1.65rem' : '0.75rem',
-        lineHeight:   1,
-        padding:      0,
+        display:      'flex',
+        padding:      2,
         opacity:      online ? 1 : 0.4,
     });
 
@@ -176,7 +176,7 @@ export default function ThermostatControl({ service, online, variant = 'detail',
                 {/* ── Up/down arrow controls — detail page only, never on the
                     compact card leaf. Gated on `variant`, not just `send`: the
                     card passes send too, for other controls. ── */}
-                {send && isDetail && SETPOINT_CONTROLS.map(({ system_name, x, y, color }) => {
+                {send && isDetail && SETPOINT_CONTROLS.map(({ system_name, x, y, color, label_key }) => {
                     const attr = attrs.find(a => a.system_name === system_name);
                     if (!attr) return null;
                     const gap = isDetail ? 11 : 5;
@@ -199,8 +199,18 @@ export default function ThermostatControl({ service, online, variant = 'detail',
                                 marginTop:      gap / 2,
                             }}
                         >
-                            <button style={arrowStyle(color)} disabled={!online || isAtLimit(attr,  1)} onClick={() => adjustSetpoint(attr,  1)}>▲</button>
-                            <button style={arrowStyle(color)} disabled={!online || isAtLimit(attr, -1)} onClick={() => adjustSetpoint(attr, -1)}>▼</button>
+                            {[1, -1].map(dir => (
+                                <button
+                                    key={dir}
+                                    type="button"
+                                    style={arrowStyle(color)}
+                                    disabled={!online || isAtLimit(attr, dir)}
+                                    aria-label={t(dir > 0 ? 'slider.increase' : 'slider.decrease', { label: t(label_key) })}
+                                    onClick={() => adjustSetpoint(attr, dir)}
+                                >
+                                    <SetpointArrowIcon down={dir < 0} tone="inherit" />
+                                </button>
+                            ))}
                         </div>
                     );
                 })}

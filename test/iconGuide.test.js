@@ -23,6 +23,8 @@ const LEFT_OUT = {
     CopyIcon: 'Duplicate, in a menu', DeveloperIcon: 'a card heading', ServerIcon: 'a tab',
     // Decoration: points from a watch to the routine named after it.
     CornerDownRightIcon: 'pointer',
+    // Up and down beside the setpoint each one moves.
+    SetpointArrowIcon: 'thermostat arrows',
     // Means whatever the person who picked it says.
     ChosenIcon: 'picked by a person',
 };
