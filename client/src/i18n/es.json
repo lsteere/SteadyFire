@@ -1984,6 +1984,7 @@
   "thread.radio_unnamed": "Radio {id}",
   "thread.radio_firmware": "Firmware {firmware}",
   "thread.radio_serial": "Número de serie {serial}",
+  "thread.radio_select": "Seleccionar radio",
   "thread.radio_change": "Cambiar radio",
   "thread.radio_looking": "Buscando…",
   "thread.radio_sheet_title": "Elige una radio Thread",

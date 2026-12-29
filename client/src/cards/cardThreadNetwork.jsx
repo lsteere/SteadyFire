@@ -46,7 +46,8 @@
 //                      and the card follows its stages and ninja's count.
 //                      The line to run from a shell stays beside it.
 //   Change radio       which radio our own border router drives: USB, or one
-//                      on the network (found, or typed by address), or none —
+//                      on the network (found, or typed by address), or none
+//                      (the button then reads Select radio) —
 //                      this server then uses another border router. Changed
 //                      through the server's root chooser, which asks the radio
 //                      first and restarts the border router (BorderRouterRow).
@@ -706,7 +707,7 @@ function BorderRouterRow({ send, protocol, lead, InUse, Needed_By_, Others_, sho
                 <div className="col items-start">
                     <button className="btn btn-secondary font-md py-xs px-md"
                             disabled={looking || asking} onClick={look}>
-                        {t(looking ? 'thread.radio_looking' : 'thread.radio_change')}
+                        {t(looking ? 'thread.radio_looking' : InUse.kind === 'none' ? 'thread.radio_select' : 'thread.radio_change')}
                     </button>
                 </div>
             )}
