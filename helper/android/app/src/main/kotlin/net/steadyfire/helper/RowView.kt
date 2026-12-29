@@ -95,11 +95,14 @@ class RowView(
         }
         field.hint = wanted.placeholder
         if (was) return
+        // From here, not only around the text: setting the type or the filters
+        // reports the field as changed too, still empty, and the server took that
+        // for a person clearing the code it had just filled in.
+        filling = true
         field.inputType = if (wanted.numeric) InputType.TYPE_CLASS_PHONE
         else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         field.imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         field.filters = arrayOf(InputFilter.LengthFilter(wanted.max))
-        filling = true
         field.setText(wanted.value)
         filling = false
         field.setSelection(field.text.length)
