@@ -828,6 +828,8 @@ export default function App() {
                 refetchWatches();
             }
             TimerEvents.emit();
+        } else if (event === EVENTS.CREDENTIAL_NAMES_READ) {
+            refetchWatches();
         } else if (event === EVENTS.ORGANIZER_CHANGED) {
             // A card changed server-side (e.g. the AI created one). Fan to
             // OrganizerContext so it re-syncs live.

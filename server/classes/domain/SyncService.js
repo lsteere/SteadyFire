@@ -308,6 +308,9 @@ export class SyncService {
         // removes the race and covers reconnects for free.
         await this.App.UserOverride.load();
 
+        // Who each lock's codes belong to, read before anyone opens the app.
+        this.App.DeviceService.readCredentialNames(this.App.DeviceService.credentialServices(Adapter.protocol));
+
         // The mesh, the moment there is an index to place it on. The walk is
         // memory-only, so a restart forgot every Thread signal until the
         // telemetry poller's first pass — a minute after boot, and never on an

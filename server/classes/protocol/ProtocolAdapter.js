@@ -1651,7 +1651,7 @@ export class ProtocolAdapter {
      * ONE is a field with nothing to choose — unless the field may arrive
      * EMPTY, when that one still tells events apart — and the editor leaves it
      * out. Synchronous: anything read from the device is read beforehand
-     * (warmEventFieldChoices).
+     * (DeviceService.warmCredentialNames).
      *
      * @param {string} cluster_cid
      * @param {number} event_id
@@ -1688,6 +1688,17 @@ export class ProtocolAdapter {
      */
     async credentialNames(cluster_cid, refresh = false) {
         return new Map();
+    }
+
+    /**
+     * Would credentialNames answer from the cache? False means a device read,
+     * which a list of everything must not wait for.
+     *
+     * @param {string} cluster_cid
+     * @returns {boolean}
+     */
+    credentialNamesKnown(cluster_cid) {
+        return true;
     }
 
     /**

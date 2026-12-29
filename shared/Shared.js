@@ -762,6 +762,10 @@ export const EVENTS = {
     // and after each fire. An Allow schedule has no armed event: it gates, it
     // never fires.
     SCHEDULE_DO_ARMED:      'schedule_do.armed',
+
+    // Who a lock's codes belong to has just been read from the lock, so a watch
+    // that names a person can be shown with the name. No payload.
+    CREDENTIAL_NAMES_READ:  'credential.namesRead',
 };
 
 // ========================================================================

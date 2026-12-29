@@ -34,6 +34,10 @@ export class MatterCredentials {
         SET:  'SetUser',
     };
 
+    // How long a lock must report no further user change before its names are
+    // read again.
+    static REREAD_QUIET_MS = 10_000;
+
     // DoorLock attributes that bound what a lock can hold.
     static ATTRIBUTE = {
         TOTAL_USERS:    17,  // uint16 — how many user slots exist at all
@@ -61,11 +65,32 @@ export class MatterCredentials {
         // and read when a timeline row needs to say WHO opened the door rather
         // than paying a device round-trip per row.
         this._credentialNames = new Map();
+        this._CHANGES  = new Map();   // cluster_cid → how many user changes it has reported
+        this._READING  = new Map();   // cluster_cid → the names read under way (shared)
+        this._REREAD   = new Map();   // cluster_cid → timer reading them again after a change
     }
 
-    /** Drop a service's cached names — the lock reported a user change. */
+    /**
+     * Drop a service's cached names — the lock reported a user change — and read
+     * them again once it has been quiet for a while. One change arrives as
+     * several events, and the access-codes card reads the list itself after its
+     * own, which leaves nothing to do here.
+     */
     forget(cluster_cid) {
         this._credentialNames.delete(cluster_cid);
+        this._CHANGES.set(cluster_cid, (this._CHANGES.get(cluster_cid) ?? 0) + 1);
+        clearTimeout(this._REREAD.get(cluster_cid));
+        const timer = setTimeout(() => {
+            this._REREAD.delete(cluster_cid);
+            this.app.DeviceService.readCredentialNames([cluster_cid]);
+        }, MatterCredentials.REREAD_QUIET_MS);
+        timer.unref?.();
+        this._REREAD.set(cluster_cid, timer);
+    }
+
+    /** Can names() answer without asking the lock? */
+    known(cluster_cid) {
+        return this._credentialNames.has(cluster_cid) || !this.supports(cluster_cid);
     }
 
     /**
@@ -121,7 +146,8 @@ export class MatterCredentials {
         };
         if (!include_codes) return limits;
 
-        const codes = [];
+        const codes   = [];
+        const changes = this._CHANGES.get(cluster_cid);
 
         // Bounded by the slot count however the walk moves, so a lock that
         // misreports NextUserIndex costs one wasted pass and not a hang.
@@ -147,8 +173,11 @@ export class MatterCredentials {
 
         // Warm the name cache from the same read. A timeline that says who
         // opened the door needs slot → name, and this is the one place that
-        // pairing is already in hand.
-        this._credentialNames.set(cluster_cid, new Map(codes.map(c => [c.index, c.name])));
+        // pairing is already in hand. Not if a change was reported meanwhile:
+        // this read may be from before it.
+        if (this._CHANGES.get(cluster_cid) === changes) {
+            this._credentialNames.set(cluster_cid, new Map(codes.map(c => [c.index, c.name])));
+        }
 
         return { ...limits, used: codes.length, codes };
     }
@@ -168,7 +197,13 @@ export class MatterCredentials {
         }
         if (!this.supports(cluster_cid)) return new Map();
 
-        await this.list(cluster_cid);          // fills the cache
+        // Fills the cache. Shared: the lock serves one read at a time, about a
+        // second for each user.
+        if (!this._READING.has(cluster_cid)) {
+            this._READING.set(cluster_cid,
+                this.list(cluster_cid).finally(() => this._READING.delete(cluster_cid)));
+        }
+        await this._READING.get(cluster_cid);
         return this._credentialNames.get(cluster_cid) ?? new Map();
     }
 

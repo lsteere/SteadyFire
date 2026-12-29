@@ -2211,6 +2211,57 @@ export class DeviceService {
     }
 
     /**
+     * Read beforehand what an adapter answers from a cache — a lock's slot
+     * names, so a UserIndex can be offered as "Who" and a timeline row can say
+     * who opened the door. Once per cluster, never per row; the adapter caches
+     * and the lock invalidates on every change.
+     *
+     * A device that is not answering is not asked (it would only time out), and
+     * a read that fails is not fatal: things are then described without names.
+     *
+     * ★ Waits for the DEVICE, about a second for each user of a lock. Only for
+     * something about that one service; a list of everything uses
+     * readCredentialNames instead (prd 2026-12-28: the watch list took 5 s).
+     *
+     * @param {string[]} cluster_cids
+     * @returns {Promise<boolean>} whether any names were read that were not known
+     */
+    async warmCredentialNames(cluster_cids) {
+        let read = false;
+        for (const cluster_cid of new Set(cluster_cids)) {
+            const { protocol, node_cid } = parseId(cluster_cid);
+            const Adapter = this.app.adapterFor(protocol);
+            if (!Adapter || Adapter.credentialNamesKnown(cluster_cid)) continue;
+            if (!this.getNode(node_cid)?.isAvailable()) continue;
+            try {
+                await Adapter.credentialNames(cluster_cid);
+                read ||= Adapter.credentialNamesKnown(cluster_cid);
+            } catch (err) {
+                log(this.app, 'DEBUG', 'DeviceService', `Could not read who the codes of ${cluster_cid} belong to: ${err.message}`);
+            }
+        }
+        return read;
+    }
+
+    /**
+     * warmCredentialNames without waiting: the clients are told when names
+     * arrive, so what was sent without them is asked for again.
+     *
+     * @param {string[]} cluster_cids
+     */
+    readCredentialNames(cluster_cids) {
+        this.warmCredentialNames(cluster_cids).then(read => {
+            if (read) this.app.broadcastEvent(EVENTS.CREDENTIAL_NAMES_READ, {});
+        }).catch(err => log(this.app, 'WARN', 'DeviceService', 'Reading access code names failed', err));
+    }
+
+    /** Every service of a protocol that holds access codes. */
+    credentialServices(protocol) {
+        return Object.keys(this.CLUSTERS)
+            .filter(cluster_cid => parseId(cluster_cid).protocol === protocol && this.credentialsSupported(cluster_cid));
+    }
+
+    /**
      * Read the access credentials a service holds.
      *
      * @param {string}  cluster_cid

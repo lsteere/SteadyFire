@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, eventSubjectWhere, tidyEventWhere, warmEventFieldChoices, nodeOfflineSince } from './_shared.js';
+import { CommandError, requireParams, eventSubjectWhere, tidyEventWhere, nodeOfflineSince } from './_shared.js';
 // Beside buildServicePojo, which is the shape these columns exist to feed.
 import { SERVICE_POJO_COLUMNS } from '../../managers/DeviceProjection.js';
 import { referencesTo } from '../../storage/CidReferences.js';
@@ -614,9 +614,9 @@ export function deviceHandlers(app) {
             const attrDict = app.Dictionaries?.ATTRIBUTE_DICT;
 
             // Who opened the door: slot names read once for the page, not per
-            // row (warmEventFieldChoices). Without them a row names the METHOD
+            // row (warmCredentialNames). Without them a row names the METHOD
             // ("Keypad") instead of the person, which is the useful half.
-            await warmEventFieldChoices(app,
+            await app.DeviceService.warmCredentialNames(
                 events.filter(ev => ev.event_type === LOG_EVENT.CLUSTER_EVENT && ev.target_cid)
                       .map(ev => ev.target_cid));
 

@@ -413,9 +413,8 @@ export class MatterAdapter extends ProtocolAdapter {
 
         // ★ THE LOCK TELLS US WHEN OUR NAMES WENT STALE. Every add and
         // clear arrives as a LockUserChange, so the cache is invalidated
-        // by the device rather than by a timer nobody can tune. Dropped
-        // rather than re-read: the next reader pays for the refresh, and
-        // an event burst then costs one read instead of one per event.
+        // by the device rather than by a timer nobody can tune. Read again
+        // once the lock is quiet, so an event burst costs one read.
         if (Resolved.event_name === 'LockUserChange') {
             this._Credentials.forget(buildId(this.Fabric.fabric_cid, node_id, endpoint_id, cluster_id));
         }
@@ -496,6 +495,7 @@ export class MatterAdapter extends ProtocolAdapter {
     supportsCredentials(cluster_cid)                 { return this._Credentials.supports(cluster_cid); }
     async listCredentials(cluster_cid, include_codes = true) { return this._Credentials.list(cluster_cid, include_codes); }
     async credentialNames(cluster_cid, refresh = false)      { return this._Credentials.names(cluster_cid, refresh); }
+    credentialNamesKnown(cluster_cid)                { return this._Credentials.known(cluster_cid); }
     describeClusterEvent(cluster_cid, event_name, fields)    { return this._Credentials.describeEvent(cluster_cid, event_name, fields); }
     async addCredential(cluster_cid, code)                   { return this._Credentials.add(cluster_cid, code); }
     async changeCredentialPin(cluster_cid, index, pin)       { return this._Credentials.changePin(cluster_cid, index, pin); }
