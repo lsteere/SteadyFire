@@ -82,7 +82,7 @@ constantly (plugs, bulbs, switches) keep that window open forever and work
 perfectly. Devices that stay quiet to save battery often miss the window, and
 the kernel **silently discards their reports** — including their periodic
 subscription keepalives and even their attempts to re-establish a secure
-session. Nothing is ever logged anywhere, because the Matter software never
+session. SteadyFire logs nothing about it, because the Matter software never
 receives the packets.
 
 The delayed response you *do* eventually get comes from the controller's own
@@ -92,9 +92,14 @@ that line repeating every cycle is the telltale sign of this problem), the
 controller reaches out itself, and the device's stale report rides in on that
 exchange.
 
-**Fix:** allow inbound traffic from your devices. For Thread devices, the
-simplest safe rule is to accept everything arriving on the Thread radio
-interface — only your own commissioned, encrypted Thread mesh exists on it:
+**Fix:** allow inbound traffic from your devices. Which rule you need for
+Thread devices depends on whether this server runs its own Thread border
+router. `ip link show wpan0` tells you: it lists the interface if it does, and
+says it does not exist if it doesn't.
+
+*With its own border router*, the simplest safe rule is to accept everything
+arriving on the Thread radio interface — only your own commissioned, encrypted
+Thread mesh exists on it:
 
 ```
 sudo ufw allow in on wpan0
@@ -103,10 +108,31 @@ sudo ufw allow in on wpan0
 (For firewalld: add `wpan0` to a trusted zone. For raw nftables/iptables:
 accept input on `wpan0`.)
 
+*Without one*, Thread messages reach this server through another border router
+on your network, so they arrive on the regular network interface and the
+`wpan0` rule does nothing. This also happens to a server that **used to** have
+a Thread radio: the symptom starts when the radio is removed or switched off.
+Allow Matter messages from local (`fd…`) addresses instead, with your own
+interface name in place of `wlan0` (`eth0` on a wired server):
+
+```
+sudo ufw allow in on wlan0 proto udp from fd00::/8 port 5540 to any
+```
+
+(5540 is the port the devices send *from*, which doesn't change.)
+
+To see whether `ufw` is dropping device messages, look for them in the kernel
+log. Any lines here from your devices' addresses confirm it:
+
+```
+sudo journalctl -k | grep "UFW BLOCK" | grep "SPT=5540"
+```
+
 If you have quiet **Wi-Fi** Matter devices showing the same symptom, you will
 also need to allow inbound UDP from your LAN subnet, since their traffic
-arrives on your regular network interface and a port-based rule is impossible
-(the controller's port is ephemeral).
+arrives on your regular network interface and the `fd…` rule above may not
+match their addresses. A rule for the controller's own port is impossible,
+because that port is ephemeral.
 
 ### The whole Thread network went dark after the USB radio was unplugged
 
