@@ -1426,7 +1426,6 @@ export default function ServiceDetailPage({
                         </div>
                     )}
 
-
                     {/* Action row: Favorite · Time-curve or Offline status (centered) · Timer · Power.
                         THE page's only star, keyed to the service the page is scoped
                         to. It had a twin in the page header holding the whole-device
@@ -1584,7 +1583,27 @@ export default function ServiceDetailPage({
                     (the pointer above stands in for them). */}
                 {!inKit && (<>
 
-                    {/* Behaviors — the FIRST card of the stack, the order a
+                    {/* Active Timers — same card as the home page, filtered to this
+                        device: adhoc/override timers, hold-watch countdowns, and
+                        manual holds. First in the stack, straight under the action
+                        row (user, 2026-12-29). Navigation is disabled (devices=[])
+                        since we're already on this device. */}
+                    {(deviceTimers.length > 0 || deviceReminders.length > 0 || deviceManualHolds.length > 0) && (
+                        <ActiveTimerCard
+                            ownPage
+                            timers={deviceTimers}
+                            reminders={deviceReminders}
+                            manualHolds={deviceManualHolds}
+                            devices={[]}
+                            groups={groups}
+                            onCancel={cancelTimer}
+                            onCancelReminder={cancelReminder}
+                            onReleaseHold={releaseHold}
+                            onNavigate={() => {}}
+                        />
+                    )}
+
+                    {/* Behaviors — the first of the standing cards, the order a
                         group's and a kit's page use (user decision, 2026-11-12).
                         Real devices use the per-service launcher: the
                         device is a container, the service is the atomic subject, so
@@ -1614,24 +1633,6 @@ export default function ServiceDetailPage({
                                 <ChevyRightIcon />
                             </div>
                         </div>
-                    )}
-
-                    {/* Active Timers — same card as the home page, filtered to this
-                        device: adhoc/override timers, hold-watch countdowns, and
-                        manual holds. Navigation is disabled (devices=[]) since we're
-                        already on this device. */}
-                    {(deviceTimers.length > 0 || deviceReminders.length > 0 || deviceManualHolds.length > 0) && (
-                        <ActiveTimerCard
-                            timers={deviceTimers}
-                            reminders={deviceReminders}
-                            manualHolds={deviceManualHolds}
-                            devices={[]}
-                            groups={groups}
-                            onCancel={cancelTimer}
-                            onCancelReminder={cancelReminder}
-                            onReleaseHold={releaseHold}
-                            onNavigate={() => {}}
-                        />
                     )}
 
                     {/* The service's name, in the one control that draws an

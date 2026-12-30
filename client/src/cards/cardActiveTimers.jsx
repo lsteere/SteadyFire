@@ -64,8 +64,14 @@ export function buildReminders(watches, routines) {
 // ── ActiveTimerCard ──────────────────────────────────────────────────────────
 // Renders the active timer dashboard card. Receives the timer list and
 // callbacks for cancel and navigation.
+//
+// `ownPage`: the card is on the page of the service it is about. The page names
+// the service, so the card leaves out its title and each row's name, and the
+// row's one line — what is running — is drawn as the name would be. With the
+// server out of reach there are no rows, only a line that needs the title to
+// mean anything, so the title comes back.
 
-export default function ActiveTimerCard({ timers, reminders, manualHolds, devices, groups, onCancel, onCancelReminder, onReleaseHold, onNavigate }) {
+export default function ActiveTimerCard({ ownPage = false, timers, reminders, manualHolds, devices, groups, onCancel, onCancelReminder, onReleaseHold, onNavigate }) {
     const { t } = useT();
     const { stale } = useConnection() ?? {};
     const { fromCid } = useLabel();
@@ -142,40 +148,50 @@ export default function ActiveTimerCard({ timers, reminders, manualHolds, device
 
     return (
         <>
-            <div className="grid-section-header font-lg row">
-                <span>{t('home.active_timers')}</span>
-                {!stale && <span className="count-badge">{items.length}</span>}
-            </div>
+            {(!ownPage || stale) && (
+                <div className="grid-section-header font-lg row">
+                    <span>{t('home.active_timers')}</span>
+                    {!stale && <span className="count-badge">{items.length}</span>}
+                </div>
+            )}
             <div className="card">
                 {/* A countdown kept ticking here would claim the server is
                     still timing it (bannerConnection.jsx). */}
                 {stale && <NeedsServer />}
-                {!stale && items.map(item => (
-                    <div
-                        key={item.key}
-                        className="drawer-item drawer-item--spread"
-                        style={{ cursor: item.navCid ? 'pointer' : 'default' }}
-                        onClick={() => item.navCid && onNavigate(item.navCid)}
-                    >
-                        <div className="min-w-0">
-                            <div className="name font-lg">{item.title}</div>
-                            <div className="font-sm dim">{item.subtitle}</div>
-                        </div>
-                        {/* Cancel/release is policy-gated per row — the three row
-                            kinds route to different commands (timer.cancel /
-                            watch.hold.cancel / override.hold.release), so e.g. a
-                            plain user can release their own manual hold but not
-                            cancel a watch hold. */}
-                        {canRun(user, item.command) && (
-                            <button
-                                className="btn btn-secondary font-sm shrink-0 py-xs px-md"
-                                onClick={e => { e.stopPropagation(); item.onCancel(); }}
+                {/* Plain blocks, not .drawer-item: the card's own padding is all
+                    the edge they need. */}
+                {!stale && (
+                    <div className="col gap-md">
+                        {items.map(item => (
+                            <div
+                                key={item.key}
+                                style={{ cursor: item.navCid ? 'pointer' : 'default' }}
+                                onClick={() => item.navCid && onNavigate(item.navCid)}
                             >
-                                {t(item.cancelLabel || 'common.cancel')}
-                            </button>
-                        )}
+                                {/* The name has the whole width; the button is pinned to the
+                                    bottom right, beside the detail line. Next to the name it
+                                    took that side of the card and made the name wrap. */}
+                                {!ownPage && <div className="name font-lg">{item.title}</div>}
+                                <div className={`row${ownPage ? '' : ' items-end mt-xs'}`}>
+                                    <div className={`grow ${ownPage ? 'name font-lg' : 'font-sm dim'}`}>{item.subtitle}</div>
+                                    {/* Cancel/release is policy-gated per row — the three row
+                                        kinds route to different commands (timer.cancel /
+                                        watch.hold.cancel / override.hold.release), so e.g. a
+                                        plain user can release their own manual hold but not
+                                        cancel a watch hold. */}
+                                    {canRun(user, item.command) && (
+                                        <button
+                                            className="btn btn-secondary font-sm shrink-0 py-xs px-md"
+                                            onClick={e => { e.stopPropagation(); item.onCancel(); }}
+                                        >
+                                            {t(item.cancelLabel || 'common.cancel')}
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                        ))}
                     </div>
-                ))}
+                )}
             </div>
         </>
     );
