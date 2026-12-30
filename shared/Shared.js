@@ -725,6 +725,11 @@ export const EVENTS = {
     // whole override map, patched onto that service's projection.
     PLACEMENTS_CHANGED:        'reading.placementsChanged',
 
+    // A curve's value moved on (the clock reached its next point), or the curve
+    // was edited or deleted. Patched onto every service that follows it.
+    // { curve_cid, ...Curve.serviceFields } — the fields are null once deleted.
+    CURVE_CHANGED:             'curve.changed',
+
     // Notification inbox — a new app notification posted / an inbox row acked
     NOTIFICATION_POSTED:       'notification.posted',
     NOTIFICATION_ACKED:        'notification.acked',

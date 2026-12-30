@@ -51,7 +51,7 @@ export class CurveFollower {
 
     /** Arm every curve that at least one service follows. Called once at startup. */
     load() {
-        const followed = new Set(Object.values(this.app.DeviceService.LEVEL_CURVE_CIDS ?? {}));
+        const followed = this._followed();
         for (const curve_cid of followed) this.rearm(curve_cid);
         log(this.app, 'INFO', 'CurveFollower', `${followed.size} followed curve(s) armed`);
     }
@@ -95,11 +95,13 @@ export class CurveFollower {
 
     /**
      * Re-arm every followed curve. Called when the home location or region changes —
-     * armed sun/holiday-relative edges were computed with old data.
+     * armed sun/holiday-relative edges were computed with old data, and so was the
+     * value clients are showing.
      */
     reloadAll() {
         for (const curve_cid of [...this.ARMED]) this.cancel(curve_cid);
         this.load();
+        for (const curve_cid of this._followed()) this.app.Curve.announce(curve_cid);
     }
 
     /** Nothing to tear down — Timer.shutdown() clears the countdowns. */
@@ -111,6 +113,11 @@ export class CurveFollower {
     // ========================================================================
     // PRIVATE
     // ========================================================================
+
+    /** The curves at least one service follows. */
+    _followed() {
+        return new Set(Object.values(this.app.DeviceService.LEVEL_CURVE_CIDS ?? {}));
+    }
 
     _key(curve_cid) {
         return `curve::${curve_cid}`;
@@ -126,6 +133,9 @@ export class CurveFollower {
      * edge came — after a clock corrected at boot, it is what puts the light right.
      */
     async _fire(curve_cid) {
+        // First, and whatever the devices do: the curve's value moved by the
+        // clock, and a service that is off or held still shows it.
+        this.app.Curve.announce(curve_cid);
         const endpoints = this.app.DeviceService.endpointsForLevelCurve(curve_cid);
         for (const endpoint_cid of endpoints) {
             try {

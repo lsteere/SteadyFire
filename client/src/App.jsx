@@ -105,7 +105,7 @@ const OrganizerPage        = lazyPage(() => import('./pages/pageOrganizer.jsx'))
 const OrganizerArchivedPage = lazyPage(() => import('./pages/pageOrganizerArchived.jsx'));
 const NoteEditPage          = lazyPage(() => import('./pages/pageNoteEdit.jsx'));
 
-import { applyClusterStateToDevices, applyCalcValueToDevices, applyBandToDevices, applyPlacementsToDevices } from './utils/clusterState.js';
+import { applyClusterStateToDevices, applyCalcValueToDevices, applyBandToDevices, applyPlacementsToDevices, applyCurveToDevices } from './utils/clusterState.js';
 import { nodeCidOf, firstServiceEpFilter, containerHoldsDevice } from './utils/helpers.js';
 import { useNavStack } from './hooks/useNavStack.js';
 import { holdMsOf } from './hooks/useHoldToFire.js';
@@ -774,7 +774,11 @@ export default function App() {
                                 if (data.endpoint_cid === s.endpoint_cid) {
                                     const servicePatch = {};
                                     if (data.service_image !== undefined) servicePatch.service_image = data.service_image;
-                                    if (data.level_curve_cid !== undefined) servicePatch.level_curve_cid = data.level_curve_cid;
+                                    if (data.level_curve_cid !== undefined) {
+                                        servicePatch.level_curve_cid   = data.level_curve_cid;
+                                        servicePatch.level_curve_name  = data.level_curve_name;
+                                        servicePatch.level_curve_value = data.level_curve_value;
+                                    }
                                     if (data.user_override_seconds !== undefined) servicePatch.user_override_seconds = data.user_override_seconds;
                                     if (data.override_engages_hold !== undefined) servicePatch.override_engages_hold = data.override_engages_hold;
                                     if (data.override_indicator_cid !== undefined) servicePatch.override_indicator_cid = data.override_indicator_cid;
@@ -868,6 +872,8 @@ export default function App() {
             setDevices(prev => applyBandToDevices(prev, data));
         } else if (event === EVENTS.PLACEMENTS_CHANGED) {
             setDevices(prev => applyPlacementsToDevices(prev, data));
+        } else if (event === EVENTS.CURVE_CHANGED) {
+            setDevices(prev => applyCurveToDevices(prev, data));
         } else if (event === EVENTS.REMOVED_CHANGED) {
             refetchRemoved();
         } else if (event === EVENTS.RANGES_CHANGED) {

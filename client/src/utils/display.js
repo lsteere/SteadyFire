@@ -232,8 +232,9 @@ export function formatWallWeekday(ymdStr, weekday = 'short') {
 }
 
 // Format a timestamp as "Today, 8:10 PM", "Yesterday, 8:10 PM", or "Apr 26, 8:10 PM".
-// Respects the user's time_format (12h/24h) and timezone settings.
-export function formatDateTime(timestamp, settings) {
+// Respects the user's time_format (12h/24h) and timezone settings. `short` is
+// for a card's value line, where room is tight: "Today, 8:10P".
+export function formatDateTime(timestamp, settings, { short = false } = {}) {
     if (!timestamp) return null;
     const d      = new Date(timestamp);
     const tzOpts = settings?.timezone ? { timeZone: settings.timezone } : {};
@@ -244,9 +245,11 @@ export function formatDateTime(timestamp, settings) {
     const yestStr  = new Date(Date.now() - 86400000).toLocaleDateString('en-CA', tzOpts);
     const itemStr  = d.toLocaleDateString('en-CA', tzOpts);
 
-    const time = d.toLocaleTimeString(undefined, {
+    const full = d.toLocaleTimeString(undefined, {
         hour: 'numeric', minute: '2-digit', hour12: is12h, ...tzOpts,
     });
+    // "PM" and Spanish "p. m." alike; a 24-hour time has neither.
+    const time = short ? full.replace(/\s*([ap])\.?\s*m\.?$/i, (_, half) => half.toUpperCase()) : full;
 
     if (itemStr === todayStr) return `Today, ${time}`;
     if (itemStr === yestStr)  return `Yesterday, ${time}`;
@@ -258,11 +261,12 @@ export function formatDateTime(timestamp, settings) {
 // beside. When that attribute has no recorded change yet, falls back to the
 // device's first-seen date (node.date_commissioned), labelled "Added <date>" so
 // it can never be misread as the attribute's own change moment. Null when neither
-// is available. Centralised so the card and the service detail hero agree.
-export function serviceTimestampLabel(primaryAttr, firstSeen, settings, t) {
-    const own = formatDateTime(primaryAttr?.last_changed ?? null, settings);
+// is available. Centralised so the card and the service detail hero agree; the
+// card passes `short` (formatDateTime).
+export function serviceTimestampLabel(primaryAttr, firstSeen, settings, t, { short = false } = {}) {
+    const own = formatDateTime(primaryAttr?.last_changed ?? null, settings, { short });
     if (own) return own;
-    const added = formatDateTime(firstSeen ?? null, settings);
+    const added = formatDateTime(firstSeen ?? null, settings, { short });
     return added ? t('device.added_on', { date: added }) : null;
 }
 

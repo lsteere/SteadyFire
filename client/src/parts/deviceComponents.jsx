@@ -7,11 +7,12 @@
 // Shared device-related components used across multiple pages.
 
 import { useState } from 'react';
-import { getServiceIcon, getEndpointIcon, serviceImageKey, ProtoBadge, ThreadBadge, WifiIcon, BatteryIndicator, signalOf, DeviceIcon, GroupIcon, ScheduleDoIcon, KIND_ICONS, ICON_SIZE_XS } from '../utils/Icons.jsx';
+import { getServiceIcon, getEndpointIcon, serviceImageKey, ProtoBadge, ThreadBadge, WifiIcon, BatteryIndicator, signalOf, DeviceIcon, GroupIcon, ScheduleDoIcon, CurveIcon, KIND_ICONS, ICON_SIZE_SM, ICON_SIZE_XS } from '../utils/Icons.jsx';
 import { formatPascalCase } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
 import { pickImageState } from '../../../shared/ImageStates.js';
 import { readingValueText } from '../utils/display.js';
+import { levelText } from '../utils/level.js';
 import { qualifyLabel, compareLabels } from '../utils/labels.js';
 import { readingCid, readingLabel, serviceWorstBand, wearsRange } from '../utils/attributes.js';
 import { placements } from '../utils/placements.js';
@@ -285,6 +286,30 @@ export function EndpointIcon({ svc, iconHeight = CARD_ICON_HEIGHT, online, varia
             }
             {stacked && <PictureChip svc={svc} online={online} variant={variant} />}
         </div>
+    );
+}
+
+// CurveValue — the brightness the service's time-curve holds right now, beside
+// the curve's icon: what an automatic on would come up at, whether or not the
+// light is on. Not a chip: chips are attributes, with a Range and a placement.
+// `named` adds the curve's name (the device page has room; a card's is the
+// tooltip). Nothing when no curve is followed, or it cannot be worked out (sun
+// times with no home location).
+export function CurveValue({ svc, named = false }) {
+    const { t } = useT();
+    if (svc?.level_curve_value == null) return null;
+    const name  = svc.level_curve_name;
+    const value = levelText(svc.level_curve_value);
+    return (
+        // bottom: in a line of text, an inline-flex box takes its baseline from
+        // the icon, which lifts the value off the words beside it.
+        // No gap on a card: the number tucks in against the glyph, whose own
+        // blank edge is space enough, so the pair reads as one value.
+        <span className="row-inline gap-xs dim" style={{ verticalAlign: 'bottom', ...(named ? {} : { gap: 0 }) }}
+              title={name ? `${t('curvepicker.title')}: ${name}` : t('curvepicker.title')}>
+            <CurveIcon size={ICON_SIZE_SM} className="shrink-0" />
+            <span>{named && name ? `${name} · ${value}` : value}</span>
+        </span>
     );
 }
 

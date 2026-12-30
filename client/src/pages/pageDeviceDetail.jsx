@@ -21,7 +21,7 @@ import ToggleButton from '../parts/buttonToggle.jsx';
 import { deviceLabel, serviceLabel, locationPathFull, offlineWhy } from '../utils/labels.js';
 import { applyClusterStateToDevices } from '../utils/clusterState.js';
 import { IMPORTANCE_LEVELS, importanceLevel, removeBlockReason, disableTarget } from '../utils/helpers.js';
-import { EndpointIcon, DeviceBadges, ServiceArtwork, DeviceKindIcon, ReadingTags } from '../parts/deviceComponents.jsx';
+import { EndpointIcon, DeviceBadges, ServiceArtwork, DeviceKindIcon, ReadingTags, CurveValue } from '../parts/deviceComponents.jsx';
 import MoveNetworkButton from '../parts/buttonMoveNetwork.jsx';
 import ShareDeviceSheet  from '../parts/sheetShareDevice.jsx';
 import Header                          from '../parts/header.jsx';
@@ -1427,37 +1427,39 @@ export default function ServiceDetailPage({
                     )}
 
 
-                    {/* Action row: Favorite · Offline status (centered) · Timer · Power.
+                    {/* Action row: Favorite · Time-curve or Offline status (centered) · Timer · Power.
                         THE page's only star, keyed to the service the page is scoped
                         to. It had a twin in the page header holding the whole-device
                         favorite; that granularity is retired (migration 2081) and the
                         header star with it, so this one no longer excludes anything.
 
-                        ★ margin-auto, not space-between. The row is flex-end so the
-                        timer/power group stays right; pushing the star left with
-                        `auto` keeps that true whether or not the star renders, where
-                        space-between would drag the group across the row the moment
-                        the star was absent. */}
+                        ★ A GRID, not a flex row: equal outer columns keep the middle
+                        on the page's center line, under the slider, whatever sits
+                        either side, and each part keeps its column when another is
+                        absent. A long middle wraps instead of reaching the buttons. */}
                     {/* No padding-bottom: the bars stack below opens with its own
                         p-md, and the two stacked put a space-sm and a space-md
                         between this row and the service strip. One gap is the
                         stack's; this row only owns the one above it. */}
-                    <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', padding: 'var(--space-sm) var(--space-md) 0', flexShrink: 0 }}>
-                        {!isGroup && targetService && onToggleFavorite && (
-                            <span style={{ marginRight: 'auto' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', gap: 'var(--space-sm)', padding: 'var(--space-sm) var(--space-md) 0', flexShrink: 0 }}>
+                        <div className="row">
+                            {!isGroup && targetService && onToggleFavorite && (
                                 <FavoriteButton
                                     cid={targetService.endpoint_cid}
                                     favorites={favorites}
                                     onToggle={cid => onToggleFavorite(cid)}
                                 />
-                            </span>
-                        )}
-                        {!online && (
-                            <div style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', whiteSpace: 'nowrap' }}>
-                                <OfflineLabel since={device?.offline_since} why={offlineWhy(device)} />
-                            </div>
-                        )}
-                        <div className="row gap-md">
+                            )}
+                        </div>
+                        {/* The time-curve's value now, shown and not changed here
+                            (the Behaviors page's job). Offline, the middle
+                            belongs to the Offline label. */}
+                        <div className="font-md text-center">
+                            {online
+                                ? <CurveValue svc={liveService} named />
+                                : <OfflineLabel since={device?.offline_since} why={offlineWhy(device)} />}
+                        </div>
+                        <div className="row gap-md" style={{ justifySelf: 'end' }}>
                             {/* Timer — opens the timer sheet; accent + countdown when one is set.
                                 A timer fires a command at the device, so offline it can't
                                 do its job and the button is disabled. An already-running

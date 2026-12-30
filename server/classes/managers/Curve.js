@@ -17,10 +17,11 @@
 // chooses to read a 0), never baked into the curve itself.
 //
 // Curve composes App.Sun for time anchors (fixed / sunrise / sunset ± offset)
-// via the shared pure resolver in CurveMath.js. It owns no timers and emits
-// no events — it is a pure value source, loaded into memory at startup and
-// cached, with the cache refreshed on every edit (mirrors how Dictionaries and
-// the other in-memory managers behave).
+// via the shared pure resolver in CurveMath.js. It owns no timers — it is a
+// value source, loaded into memory at startup and cached, with the cache
+// refreshed on every edit (mirrors how Dictionaries and the other in-memory
+// managers behave). It tells clients when a curve reads differently
+// (announce); CurveFollower calls that as the clock reaches each point.
 //
 // Mounted on App.Curve. (The pure row math lives beside it, in CurveMath.js.)
 // ============================================================================
@@ -28,6 +29,7 @@
 import { log, buildCid }   from '../../../shared/Utils.js';
 import { AutoName }        from './AutoName.js';
 import { ENTITY } from '../../../shared/cid.js';
+import { EVENTS } from '../../../shared/Shared.js';
 import { evaluateCurveRows } from './CurveMath.js';
 import { REMOVED_HOW } from './RemovedNames.js';
 
@@ -91,6 +93,29 @@ export class Curve {
         if (!curve) return null;
         const value = evaluateCurveRows(curve.rows, this.App.Sun, at);
         return (typeof value === 'number') ? value : null;
+    }
+
+    /**
+     * What a service that follows this curve says about it: which curve, its
+     * name, and its value now as a percent (null when it cannot be worked out).
+     * The service projection, an assignment and CURVE_CHANGED all send these.
+     *
+     * @param {string|null} curve_cid  null = follows no curve
+     */
+    serviceFields(curve_cid) {
+        return {
+            level_curve_cid:   curve_cid ?? null,
+            level_curve_name:  this.CURVES[curve_cid]?.name ?? null,
+            level_curve_value: this.evaluate(curve_cid),
+        };
+    }
+
+    /** Tell clients what a curve reads now. A deleted one reads as no curve. */
+    announce(curve_cid) {
+        this.App.broadcastEvent?.(EVENTS.CURVE_CHANGED, {
+            curve_cid,
+            ...this.serviceFields(this.CURVES[curve_cid] ? curve_cid : null),
+        });
     }
 
     // ========================================================================
@@ -160,6 +185,7 @@ export class Curve {
         await this._describe(curve_cid);
         // Row times may have changed — re-arm the follower's next edge for it.
         this.App.CurveFollower?.rearm(curve_cid);
+        this.announce(curve_cid);
         log(this.App, 'INFO', 'Curve', `Curve updated: ${name}`);
         return this.getById(curve_cid);
     }
@@ -195,6 +221,7 @@ export class Curve {
         await this.App.RemovedNames.record([curve_cid], REMOVED_HOW.DELETED);
         await this.App.Database.run(`DELETE FROM curve WHERE curve_cid = ?`, [curve_cid]);
         delete this.CURVES[curve_cid];
+        this.announce(curve_cid);
         log(this.App, 'INFO', 'Curve', `Curve deleted: ${curve_cid}`);
     }
 

@@ -471,7 +471,7 @@ export function deviceHandlers(app) {
                 // need arming, and a displaced one may have lost its last subscriber.
                 if (prev_curve_cid && prev_curve_cid !== curve_cid) app.CurveFollower?.rearm(prev_curve_cid);
                 if (curve_cid) app.CurveFollower?.rearm(curve_cid);
-                announce(params, { endpoint_cid, level_curve_cid: curve_cid });
+                announce(params, { endpoint_cid, ...app.Curve.serviceFields(curve_cid) });
             }
             // state_verification is the opt-in "Layer 3": after the adapter ack,
             // also await the state-change echo confirming the device reached the

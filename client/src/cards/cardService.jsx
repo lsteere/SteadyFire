@@ -54,7 +54,7 @@ import { useSeverity } from '../context/SeverityContext.jsx';
 import { useUser } from '../context/UserContext.js';
 import { FavoriteButton, KIND_ICONS } from '../utils/Icons.jsx';
 import ToggleButton from '../parts/buttonToggle.jsx';
-import { EndpointIcon, DeviceBadges, ServiceArtwork } from '../parts/deviceComponents.jsx';
+import { EndpointIcon, DeviceBadges, ServiceArtwork, CurveValue } from '../parts/deviceComponents.jsx';
 import { controlFor } from '../controls/index.js';
 import { FallbackBoundary } from '../parts/errorBoundary.jsx';
 import { useT } from '../context/I18nContext.jsx';
@@ -68,9 +68,10 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
     const CustomControl = controlFor(svc);
     const isOn = onOffAttr?.is_active === true;
 
-    // Value line — identical in both modes: brightness % (for dimmables) +
-    // last-changed time, colored by on/off. (A sensor's reading is shown on
-    // its icon via the custom control.)
+    // Value line — identical in both modes: brightness % (for dimmables), the
+    // time-curve's value when it follows one, and the last-changed time,
+    // colored by on/off. (A sensor's reading is shown on its icon via the
+    // custom control.)
     const levelPct = (() => {
         // Not when the headline already IS the level's cluster — the % would print twice.
         if (!levelAttr || primaryAttr?.cluster_cid === levelAttr.cluster_cid || levelAttr.value == null) return null;
@@ -82,7 +83,9 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
     // attributes — otherwise a leak sensor's "no leak" reading borrows the time a
     // sibling attribute (WiFi RSSI, battery) last reported. When that attribute
     // has no recorded history, falls back to the device's first-seen ("Added …").
-    const lastChanged = serviceTimestampLabel(primaryAttr, svc.date_commissioned, settings, t);
+    const lastChanged = serviceTimestampLabel(primaryAttr, svc.date_commissioned, settings, t, { short: true });
+
+    const hasCurve = svc.level_curve_value != null;
 
     // Standalone carries the parent device's chrome; embedded shows the bare
     // service name only.
@@ -173,10 +176,11 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
 
                 {saysOffline ? (
                     <OfflineLabel since={sa?.offlineSince} why={sa?.offlineWhy} />
-                ) : (levelPct || lastChanged) && (
+                ) : (levelPct || hasCurve || lastChanged) && (
                     <div className={`${isOn ? 'primary-value' : 'dim'} font-md`}>
                         {levelPct && <span>{levelPct}</span>}
-                        {lastChanged && <span className="dim">{levelPct ? ' | ' : ''}{lastChanged}</span>}
+                        {hasCurve && <span className="dim">{levelPct ? ' | ' : ''}<CurveValue svc={svc} /></span>}
+                        {lastChanged && <span className="dim">{levelPct || hasCurve ? ' | ' : ''}{lastChanged}</span>}
                     </div>
                 )}
 

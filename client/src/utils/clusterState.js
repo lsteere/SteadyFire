@@ -171,6 +171,19 @@ export function applyBandToDevices(devices, data) {
     });
 }
 
+// Updates the device list when a curve reads differently (EVENTS.CURVE_CHANGED):
+// its value moved with the clock, or it was renamed, edited or deleted. The
+// payload's level_curve_* fields replace the ones on every service following it.
+export function applyCurveToDevices(devices, { curve_cid, ...fields }) {
+    return devices.map(device => {
+        if (!device.services?.some(s => s.level_curve_cid === curve_cid)) return device;
+        return {
+            ...device,
+            services: device.services.map(s => s.level_curve_cid === curve_cid ? { ...s, ...fields } : s),
+        };
+    });
+}
+
 /**
  * A service's or kit's placements changed (EVENTS.PLACEMENTS_CHANGED): the
  * whole override map and the whole order replace the ones on that service — a

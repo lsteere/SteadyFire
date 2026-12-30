@@ -391,11 +391,8 @@ export class DeviceProjection {
 
         // Per-service config, present on every service POJO. level_curve_cid is a
         // reference into the reusable App.Curve library ("brightness by time of
-        // day"); the resolved name rides along for display.
-        const level_curve_cid  = s.level_curve_cid ?? null;
-        const level_curve_name = level_curve_cid
-            ? (this.App.Curve?.getById(level_curve_cid)?.name ?? null)
-            : null;
+        // day"); its name and value right now ride along for display.
+        const curve_fields = this.App.Curve.serviceFields(s.level_curve_cid);
         // The per-instance service-image OVERRIDE, shipped RAW — never collapsed
         // with the type default below it.
         //
@@ -421,8 +418,7 @@ export class DeviceProjection {
             // The service or group lit while a hold lasts, as picked.
             override_indicator_cid:  s.override_indicator_cid ?? null,
             has_interlock:           this.App.Interlocks.has(s.endpoint_cid),
-            level_curve_cid,
-            level_curve_name,
+            ...curve_fields,
             // Opt-in state verification ("Layer 3"): await the state-change echo
             // confirming a command reached its commanded value (default off).
             state_verification:      s.state_verification === 1,
@@ -1160,8 +1156,7 @@ export class DeviceProjection {
             override_engages_hold:   false,
             override_indicator_cid:  null,
             has_interlock:           parts.some(p => p.svc.has_interlock) || this.App.Interlocks.has(Kit_.kit_cid),
-            level_curve_cid:         null,
-            level_curve_name:        null,
+            ...this.App.Curve.serviceFields(null),
             state_verification:      false,
             enabled:                 1,
             kit_cid:                 null,
