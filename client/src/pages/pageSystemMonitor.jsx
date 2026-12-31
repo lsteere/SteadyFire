@@ -39,21 +39,23 @@ import PowerCard               from '../cards/cardPower.jsx';
 import BackupCard              from '../cards/cardBackup.jsx';
 import OsUpdatesCard           from '../cards/cardOsUpdates.jsx';
 import ServerUpdateCard        from '../cards/cardServerUpdate.jsx';
-import { subsystemRoute }      from '../utils/subsystemRoutes.js';
+import { hasSubsystemRoute, subsystemRoute } from '../utils/subsystemRoutes.js';
 import { useSystemStatus }     from '../hooks/useSystemStatus.js';
 import { ResourceTable }       from '../parts/hostResources.jsx';
 import DatabaseTable           from '../parts/tableDatabase.jsx';
 import { useT }                from '../context/I18nContext.jsx';
+import { useUser }             from '../context/UserContext.js';
 
 // ---- Helpers ----------------------------------------------------------------
 
-function UpdateBadge({ version }) {
-    const { t } = useT();
-    return (
-        <span className="badge-warning">
-            {t('matter.update_available', { version })}
-        </span>
-    );
+// Opens the Server Update card, for those who may see it.
+function UpdateBadge({ version, onOpen }) {
+    const { t }    = useT();
+    const { user } = useUser();
+    const text     = t('matter.update_available', { version });
+    return hasSubsystemRoute('server_update', user)
+        ? <button type="button" className="badge-warning" onClick={onOpen}>{text}</button>
+        : <span className="badge-warning">{text}</span>;
 }
 
 // Devices and services per protocol and connection, with a total. The rows are
@@ -147,7 +149,10 @@ export default function SystemMonitorPage({ open, send, onClose, onOpenSubsystem
                             <div>
                                 <div className="font-md row wrap">
                                     {t('matter.version_line', { app: info.app_version })}
-                                    {info.app_update_available && <UpdateBadge version={info.app_latest_version} />}
+                                    {info.app_update_available && (
+                                        <UpdateBadge version={info.app_latest_version}
+                                            onOpen={() => handleOpenSubsystem('server_update')} />
+                                    )}
                                 </div>
                                 <div className="font-md">
                                     {t('matter.schema_line', { schema: info.schema_version })}
