@@ -22,7 +22,7 @@
 // gathered from every list rather than from one.
 //
 // ★ A DUE DATE (user, 2026-12-09) is set from the calendar button that sits
-//   beside Save while an item is edited — the row at rest keeps its four
+//   beside Save while an item is edited — the row at rest keeps its three
 //   icons. Once set, a line under the item says it ("Due Fri, Dec 12 ·
 //   3:00 PM", "Overdue · …" once past and not done), and tapping that line
 //   opens the same sheet (onDue). The item is then on the Calendar tab.
@@ -42,7 +42,7 @@ import SwipeRow             from '../parts/rowSwipe.jsx';
 import {
     ShareIcon, AddIcon, CircleIcon, CircleCheckIcon,
     UnsyncedIcon, StarIcon, StarFilledIcon,
-    DragIcon, ArchiveIcon, MoveIcon, EditIcon, FavoriteIcon, FavoriteFilledIcon,
+    ArchiveIcon, MoveIcon, EditIcon, FavoriteIcon, FavoriteFilledIcon,
     SaveIcon, DueIcon, ICON_SIZE_SM,
 } from '../utils/Icons.jsx';
 import CardMenu             from '../parts/cardMenu.jsx';
@@ -91,7 +91,7 @@ function _beginItemEdit(el, setEditing) {
 // keeps focus until the click ends the edit.
 const _noFocus = (e) => e.preventDefault();
 
-export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onText, onRemove, onArchive, onBlockedArchive, onStar, onMove, onDue, onSlide, follow, focusId, clearFocus }) {
+export function TodoItem({ item, index, count = 0, dataAttr, dnd, canReorder, onToggle, onText, onRemove, onArchive, onBlockedArchive, onStar, onMove, onDue, onSlide, follow, focusId, clearFocus }) {
     const { t } = useT();
     const { settings } = useUser();
     const taRef = useRef(null);
@@ -128,7 +128,9 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
                 completed row with it: the touched row reports through onSlide,
                 the rest wear it as `follow` (useSlideGroups in useSwipeRow.js).
                 Off while the text is edited: a press held still there is
-                placing the caret or selecting, and arming would claim it. */}
+                placing the caret or selecting, and arming would claim it.
+                The same hold, then up or down, moves the item in its list
+                (`reorder`). */}
             <SwipeRow
                 className={styles.todoRow}
                 background="var(--surface2)"
@@ -141,6 +143,7 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
                 onBlockedSwipeRight={onArchive ? null : onBlockedArchive}
                 onSlide={onSlide}
                 follow={follow}
+                reorder={canReorder ? dnd.reorderFor(index, count) : null}
             >
                 {/* btn-bare, not btn-icon: .btn's align-self:center would drop the
                     box to the middle of a wrapped item instead of its first line. */}
@@ -150,8 +153,8 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
                 </button>
                 <div className="card-flow-text clearfix">
                     {!item.text && <span className={styles.todoPlaceholder} aria-hidden="true">{t('notes.todo_placeholder')}</span>}
-                    {/* Edit · move · star · drag, floated to the top-right so the editable text
-                        below wraps around them (drag sits rightmost). These live OUTSIDE
+                    {/* Edit · move · star, floated to the top-right so the editable text
+                        below wraps around them. These live OUTSIDE
                         the contentEditable: with no non-editable node inside the editable,
                         the caret model only ever sees the text, so new rows place the caret
                         correctly in Chrome/Samsung/Firefox. */}
@@ -159,7 +162,7 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
                         text focused, so the click ends the edit rather than the
                         blur unmounting the button first). The text is kept as
                         it is typed; Save is the way out. Otherwise: Edit ·
-                        Move · star · drag. */}
+                        Move · star. */}
                     {editing ? (
                     <span className="row-actions card-flow-actions">
                         {/* The due date, set from here (see the file header):
@@ -210,16 +213,6 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
                                 {item.high_priority ? <StarFilledIcon tone="accent-amber" /> : <StarIcon tone="muted" />}
                             </button>
                         )}
-                        {canReorder && (
-                            <span
-                                className="btn btn-icon drag-handle"
-                                title={t('common.drag_reorder')}
-                                onPointerDown={e => { e.stopPropagation(); dnd.onPointerDown(e, index); }}
-                                onPointerMove={dnd.onPointerMove}
-                                onPointerUp={dnd.onPointerUp}
-                                onPointerCancel={dnd.onPointerCancel}
-                            ><DragIcon /></span>
-                        )}
                     </span>
                     )}
                     <div
@@ -257,7 +250,7 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
 
 // ── NoteCard ─────────────────────────────────────────────────────────────────
 
-export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabled, onTitle, onOpen, onAddItem, onMarkAllComplete, onItem, onToggleItem, onRemoveItems, onArchiveItems, onBlockedArchiveItem, onReorderItems, onMoveItem, onItemDue, onShare, onDelete, onArchive, onItemStar, onBlockedDelete, favorites, onToggleFavorite, collapsed, onToggleCollapsed, focusId, clearFocus }) {
+export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, cardCount = 0, reorderEnabled, onTitle, onOpen, onAddItem, onMarkAllComplete, onItem, onToggleItem, onRemoveItems, onArchiveItems, onBlockedArchiveItem, onReorderItems, onMoveItem, onItemDue, onShare, onDelete, onArchive, onItemStar, onBlockedDelete, favorites, onToggleFavorite, collapsed, onToggleCollapsed, focusId, clearFocus }) {
     const { t } = useT();
     const [editing,   setEditing]   = useState(false);
     const [titleDraft, setTitleDraft] = useState(card.title);
@@ -347,10 +340,12 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
             {/* Slide left deletes, slide right archives. Grabbed by the HEADER,
                 moves the whole card — the rule every card with its own sliding
                 rows follows (cardDevice.jsx). The body is for reading, and each
-                to-do row slides on its own. */}
+                to-do row slides on its own. The same hold, then up or down,
+                moves the card among the others (`reorder`), which a card that
+                cannot slide still does — on Home, or one shared with you. */}
             <SwipeRow
                 className={`card ${styles.noteCard}`}
-                disabled={!swipeActive || editing}
+                disabled={!(swipeActive || canReorderCards) || editing}
                 handle="[data-note-handle]"
                 holdOnControls
                 onDelete={canDelete ? onDelete : null}
@@ -358,11 +353,11 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                 onSwipeRight={canArchive ? onArchive : null}
                 rightLabel="notes.archiving"
                 rightIcon={<ArchiveIcon />}
+                reorder={canReorderCards ? cardDnd.reorderFor(index, cardCount) : null}
             >
             {/* The whole header collapses the card — the chevron is the visible
-                affordance, not the only target. cardActivate keeps the buttons,
-                the drag handle and the rename editor on
-                their own clicks. */}
+                affordance, not the only target. cardActivate keeps the buttons
+                and the rename editor on their own clicks. */}
             <div data-note-handle="" className={`card-header--sticky pointer row wrap ${styles.noteHeader}`}
                  onClick={cardActivate(editing ? null : onToggleCollapsed)}>
                 {/* Standalone collapse chevron (ICON_SIZE) leads every header. */}
@@ -447,17 +442,6 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                             ))}
                         </CardMenu>
                     )}
-
-                    {canReorderCards && (
-                        <span
-                            className="btn btn-icon drag-handle shrink-0"
-                            title={t('common.drag_reorder')}
-                            onPointerDown={e => { e.stopPropagation(); cardDnd.onPointerDown(e, index); }}
-                            onPointerMove={cardDnd.onPointerMove}
-                            onPointerUp={cardDnd.onPointerUp}
-                            onPointerCancel={cardDnd.onPointerCancel}
-                        ><DragIcon /></span>
-                    )}
                 </div>
                 )}
             </div>
@@ -478,6 +462,7 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                                 key={item.item_id}
                                 item={item}
                                 index={i}
+                                count={card.items.length}
                                 dataAttr={itemDataAttr}
                                 dnd={itemDnd}
                                 canReorder={canReorderItems}

@@ -20,7 +20,7 @@
 //   onClose()        — dismiss the page (pop the nav stack)
 //   navGuardRef      — ref the page populates while dirty so back-navigation prompts
 
-import { CancelIcon, CheckIcon, DragIcon, FavoriteButton, AddIcon, ModeGlyph, ChosenIcon, RunIcon, serviceImageKey } from '../utils/Icons.jsx';
+import { CancelIcon, CheckIcon, FavoriteButton, AddIcon, ModeGlyph, ChosenIcon, RunIcon, serviceImageKey } from '../utils/Icons.jsx';
 import SaveButton from '../parts/buttonSave.jsx';
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon, watchImageMaps } from '../parts/deviceComponents.jsx';
 import { useState, useRef, useEffect, useId } from 'react';
@@ -628,7 +628,7 @@ export default function RoutineEditPage({
     const { groups: slideGroups, report: reportSlide } = useSlideGroups();
 
     // ── Drag reorder ─────────────────────────────────────────────────────────
-    const { onPointerDown: onActionDragDown, onPointerMove: onActionDragMove, onPointerUp: onActionDragUp, onPointerCancel: onActionDragCancel, getRowStyle: getActionRowStyle } = useDragReorder(
+    const actionDrag = useDragReorder(
         'action-row',
         (from, to) => {
             const arr = [...editActions];
@@ -2691,7 +2691,7 @@ export default function RoutineEditPage({
                                                     <div className="drawer-body">{renderActionForm()}</div>
                                                 </div>
                                             )}
-                                            <div data-action-row={index} style={getActionRowStyle(index)}
+                                            <div data-action-row={index} style={actionDrag.getRowStyle(index)}
                                                  className={indented[index] ? 'pl-md' : ''}>
                                                 {/* --compact: the list's own gap already separates
                                                     steps, and the full row padding on top of it left
@@ -2702,6 +2702,7 @@ export default function RoutineEditPage({
                                                     their own clicks. */}
                                                 <SwipeRow className={`item-row item-row--compact${isShape ? '' : ' pointer'}${action.is_dangling ? ` ${styles.actionBroken}` : ''}`}
                                                     disabled={!!actionForm}
+                                                    reorder={editActions.length > 1 ? actionDrag.reorderFor(index, editActions.length) : null}
                                                     onClick={isShape ? undefined : () => {
                                                         if (isEditing) { setClosingActionIndex(index); }
                                                         else if (!actionForm) { setClosingActionIndex(null); openEditActionForm(index); }
@@ -2729,7 +2730,6 @@ export default function RoutineEditPage({
                                                                     <AddIcon />
                                                                 </button>
                                                             )}
-                                                            {editActions.length > 1 && !actionForm && <span className="btn btn-icon drag-handle" title={t('common.drag_reorder')} onClick={e => e.stopPropagation()} onPointerDown={e => onActionDragDown(e, index)} onPointerMove={onActionDragMove} onPointerUp={onActionDragUp} onPointerCancel={onActionDragCancel}><DragIcon /></span>}
                                                         </div>
                                                     </div>
                                                     <div className="pl-xs">

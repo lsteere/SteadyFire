@@ -1493,13 +1493,6 @@ h1 img {
     height: var(--icon-size);
 }
 
-.drag-handle {
-    touch-action: none;
-    user-select: none;
-    -webkit-user-select: none;
-    cursor: grab;
-}
-
 /* The floating copy useDragReorder drags (every reorderable list): its
    CONTENTS dim, its surface and shadow do not, so it reads as one solid thing
    picked up rather than a see-through smudge over the rows sliding beneath.
@@ -2227,7 +2220,7 @@ h1 img {
        top-right corner, so the text shortens its lines beside the badges and
        then continues FULL WIDTH underneath them. A Notes to-do row
        (cardNote.jsx) wears the same two classes, so its text wraps round its
-       flag · star · drag icons the same way.
+       flag · star icons the same way.
 
    A flex row cannot do that last part: a flex item is a box, and a box can only
    ever sit BESIDE its siblings — which is what pinned every line short of the
@@ -2443,7 +2436,7 @@ button.reading-tag { border: none; font-family: inherit; cursor: pointer; }
 
 /* ── Device-family icon rung ───────────────────────────────────────────────
    A device / group / kit card carries more glyphs than any other card in the
-   app — protocol, Thread, signal, battery, favorite, drag handle, the
+   app — protocol, Thread, signal, battery, favorite, the
    container marker beside the name — all crowded around a name that has to
    stay the loudest thing on the row. So the whole family runs ONE RUNG DOWN
    the ladder in Icons.jsx: ICON_SIZE → ICON_SIZE_SM. The LADDER is untouched,
@@ -2457,8 +2450,7 @@ button.reading-tag { border: none; font-family: inherit; cursor: pointer; }
 
    This lives in CSS, not in a `size` prop, because Glyph emits the rung as an
    SVG width/height ATTRIBUTE, which a stylesheet overrides. One rule therefore
-   moves every glyph on the card — including the drag handles each page builds
-   itself — instead of threading a size through DeviceBadges, FavoriteButton
+   moves every glyph on the card instead of threading a size through DeviceBadges, FavoriteButton
    and every caller.
 
    ★ THE THREAD REPEATER PIP COMES DOWN TOO, and it is the one glyph that could
@@ -3022,7 +3014,7 @@ html[data-stale] .subsystem-icons { opacity: 0.5; }
     min-width: 0;
 }
 
-/* Fixed-width slot that CENTERS one icon (favorite, drag handle) in a stack of
+/* Fixed-width slot that CENTERS one icon (favorite) in a stack of
    them. The icons themselves differ in width, so right-aligning alone leaves
    the column ragged; the slot is the widest icon rung so they line up with each
    other and with the power button below. */

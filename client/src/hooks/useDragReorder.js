@@ -6,21 +6,26 @@
 // ============================================================================
 // Reusable drag-to-reorder hook using pointer capture and a floating clone —
 // the one every reorderable list in the app uses, whether a column of rows or
-// a grid of tiles. Drag activates only after a long press (LONG_PRESS_MS). If
-// the pointer moves more than CANCEL_MOVE_PX before the timer fires, the press
-// is treated as a scroll gesture and no drag starts.
+// a grid of tiles. There is no drag handle anywhere: the item itself is held,
+// then dragged.
 //
 // Usage:
-//   const { onPointerDown, onPointerMove, onPointerUp, getRowStyle } =
-//       useDragReorder('mode-row', (from, to) => reorderFn(from, to));
+//   const drag = useDragReorder('mode-row', (from, to) => reorderFn(from, to));
 //
-//   // In JSX — put data attr + style on the row, events on the drag handle:
-//   <div data-mode-row={index} style={getRowStyle(index)}>
-//       <span onPointerDown={e => onPointerDown(e, index)}
-//             onPointerMove={onPointerMove}
-//             onPointerUp={onPointerUp}
-//             onPointerCancel={onPointerCancel}>⠿</span>
-//   </div>
+//   // A row or a card: SwipeRow owns the hold — up or down then moves it and
+//   // sideways slides it — and hands the press over already held (`reorder` in
+//   // useSwipeRow.js). A row that has nothing to slide is still a SwipeRow.
+//   <div data-mode-row={index} style={drag.getRowStyle(index)}>
+//       <SwipeRow reorder={drag.reorderFor(index, rows.length)} …>
+//
+//   // A Home tile (barTile.jsx), which never slides and scrolls sideways: the
+//   // tile takes the pointer handlers itself, and the hold is this hook's own
+//   // (LONG_PRESS_MS; travel past CANCEL_MOVE_PX first is a scroll).
+//   <div data-mode-row={index} style={drag.getRowStyle(index)}
+//        onPointerDown={e => drag.onPointerDown(e, index)}
+//        onPointerMove={drag.onPointerMove}
+//        onPointerUp={drag.onPointerUp}
+//        onPointerCancel={drag.onPointerCancel}>
 //
 // Parameters:
 //   dataAttr  — the data attribute name, e.g. 'mode-row' → data-mode-row
@@ -110,11 +115,12 @@ function edgeSpeed(y, { top, bottom }) {
 export function useDragReorder(dataAttr, onReorder) {
     const dragState = useRef({ active: false });
     const pending   = useRef(null);  // pre-activation state while waiting for long press
+    const claimed   = useRef(false); // a held row may be lifted next (reorderFor)
     const [dragFrom, setDragFrom] = useState(null);
     const [dragOver, setDragOver] = useState(null);
 
     // Lock body scroll while a drag is active. A finger can't scroll the page
-    // anyway (the touchmove blocker below, and .drag-handle's touch-action);
+    // anyway (the touchmove blocker below);
     // this holds it still under a desktop wheel too, so the only scroll during
     // a drag is the edge's, which the drop target accounts for. It engages
     // only after the long press, so a scroll gesture — cancelled within
@@ -126,7 +132,7 @@ export function useDragReorder(dataAttr, onReorder) {
     // showing its long-press menu first.
     useEffect(() => {
         function preventScroll(e) {
-            if (dragState.current.active) e.preventDefault();
+            if ((claimed.current || dragState.current.active) && e.cancelable) e.preventDefault();
         }
         function preventContextMenu(e) {
             if (pending.current || dragState.current.active) e.preventDefault();
@@ -207,12 +213,16 @@ export function useDragReorder(dataAttr, onReorder) {
         return best;
     }
 
-    // Called by the long-press timer — creates the clone and activates drag.
-    function activateDrag() {
+    // A tile's long press landed.
+    function activatePending() {
         const p = pending.current;
         if (!p) return;
         pending.current = null;
+        activateDrag(p);
+    }
 
+    // Creates the clone and activates the drag.
+    function activateDrag(p) {
         const { handle, rowEl, rect, index, pointerId, currentX, currentY } = p;
 
         const clone = rowEl.cloneNode(true);
@@ -220,6 +230,9 @@ export function useDragReorder(dataAttr, onReorder) {
         // Its contents dim while it is held (.drag-clone in index.css): the
         // sign that the hold took and the item is now moving.
         clone.classList.add('drag-clone');
+        // A row lifted out of its own hold is still ringed as armed; the ring is
+        // the slide's, and the copy is what is seen.
+        clone.querySelectorAll('.swipe-armed').forEach(el => el.classList.remove('swipe-armed'));
         clone.style.cssText = [
             `position:fixed`,
             `top:${rect.top}px`,
@@ -293,9 +306,8 @@ export function useDragReorder(dataAttr, onReorder) {
     }
 
     // Choose the drop target from the clone's place. Target by the dragged
-    // item's own centre, not the pointer's: where the finger grabbed the handle
-    // (a to-do's sits top-right) would otherwise bias every decision toward
-    // one side. The scroll since activation is added back: the snapshot is
+    // item's own centre, not the pointer's: where the finger took hold (a card's
+    // header) would otherwise bias every decision toward one side. The scroll since activation is added back: the snapshot is
     // where the items WERE, and the list has moved up by that much since.
     function retarget(ds) {
         const deltaX   = ds.column ? 0 : ds.x - ds.startX;
@@ -316,7 +328,7 @@ export function useDragReorder(dataAttr, onReorder) {
 
         cancelPending();
 
-        const timer = setTimeout(activateDrag, LONG_PRESS_MS);
+        const timer = setTimeout(activatePending, LONG_PRESS_MS);
         pending.current = {
             handle,
             rowEl,
@@ -328,6 +340,39 @@ export function useDragReorder(dataAttr, onReorder) {
             currentY:  e.clientY,
             pointerId: e.pointerId,
             timer,
+        };
+    }
+
+    // Lift a row whose press was held elsewhere (SwipeRow). `from` is where the
+    // finger sat when the hold landed, so the item starts under the finger and
+    // not behind it by the travel that chose the direction.
+    function lift(e, index, from) {
+        cancelPending();
+        const handle = e.currentTarget;
+        const rowEl  = handle.closest(`[data-${dataAttr}]`);
+        activateDrag({
+            handle, rowEl, index,
+            rect:      rowEl.getBoundingClientRect(),
+            pointerId: e.pointerId,
+            currentX:  from.x,
+            currentY:  from.y,
+        });
+        onPointerMove(e);
+    }
+
+    // Row `index` as SwipeRow's `reorder`: the row is its own handle. `claim`
+    // keeps the browser from scrolling with a press that is held but has not yet
+    // chosen a direction. `up` / `down` say which ways the row has to go, for its
+    // edge triangles: the first has no up, the last no down.
+    function reorderFor(index, count) {
+        return {
+            up:     index > 0,
+            down:   index < count - 1,
+            claim:  on => { claimed.current = on; },
+            lift:   (e, from) => lift(e, index, from),
+            move:   onPointerMove,
+            drop:   onPointerUp,
+            cancel: onPointerCancel,
         };
     }
 
@@ -404,5 +449,5 @@ export function useDragReorder(dataAttr, onReorder) {
         return { transform: `translate(${dx}px, ${dy}px)`, transition: 'transform 150ms ease' };
     }
 
-    return { onPointerDown, onPointerMove, onPointerUp, onPointerCancel, getRowStyle };
+    return { onPointerDown, onPointerMove, onPointerUp, onPointerCancel, getRowStyle, reorderFor };
 }

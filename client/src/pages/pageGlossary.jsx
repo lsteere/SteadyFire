@@ -31,7 +31,7 @@ import StatusPip    from '../parts/statusPip.jsx';
 import {
     AddIcon, ActionIcon, ArchiveIcon, BackIcon, BackupIcon, BatteryIndicator, BeginningIcon, BluetoothIcon,
     BorderRouterIcon, ButtonIcon, CalcIcon, CalendarGridIcon, CancelIcon, CategoryIcon, CheckIcon, ChevyRightIcon,
-    CircleCheckIcon, CircleIcon, CurveIcon, DatabaseIcon, DecreaseIcon, DeleteIcon, DeviceIcon, DragIcon, DueIcon,
+    CircleCheckIcon, CircleIcon, CurveIcon, DatabaseIcon, DecreaseIcon, DeleteIcon, DeviceIcon, DueIcon,
     EditIcon, EnabledIcon, EveryDayIcon, EyeIcon, EyeOffIcon, FavoriteFilledIcon, FavoriteIcon, FilterIcon,
     FingerprintIcon, ForwardIcon, GlobeIcon, GroupIcon, HandIcon, IncreaseIcon, InfoIcon, IssueIcon, KeypadIcon,
     KitIcon, LocationIcon, LockIcon, LogsIcon, LoopIcon, MailIcon, MenuIcon, ModeIcon, MoveIcon, NetworkIcon,
@@ -89,7 +89,6 @@ const GROUPS = [
         { key: 'delete',   glyph: <DeleteIcon /> },
         { key: 'run',      glyph: <RunIcon /> },
         { key: 'favorite', glyph: <><FavoriteIcon /><FavoriteFilledIcon tone={AMBER} /></> },
-        { key: 'drag',     glyph: <DragIcon /> },
         { key: 'slides',   glyph: <SwipeHintIcon /> },
         { key: 'move',     glyph: <MoveIcon /> },
         { key: 'filter',   glyph: <FilterIcon /> },

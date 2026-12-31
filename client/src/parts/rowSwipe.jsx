@@ -36,7 +36,8 @@
 //
 // Edge triangles say a row slides at all: one for each way it can go, on that
 // side and pointing that way. LEFT: it slides left — delete, or remove. RIGHT:
-// it slides right — out of service, or its action (archive, restore). The side
+// it slides right — out of service, or its action (archive, restore). TOP and
+// BOTTOM: the held row can be moved up or down its list (`reorder`). The side
 // carries the meaning, not a colour. Invisible at rest; while a press counts
 // down the hold it fills in, solid exactly as the row arms — the only cue there
 // is that a row must be HELD before it moves.
@@ -67,17 +68,22 @@ const HINT_DELAY_MS = 100;
 
 // The edge triangles for one sliding row. Rendered AFTER the moving element, inside
 // the same positioned wrap, so they paint above it without the row having to be
-// positioned itself. Nothing shows while the row is offset or counting down a
-// delete: the reveal gutter is saying it then.
+// positioned itself. Nothing shows while the row slides or counts down a delete:
+// the reveal gutter is saying it then.
 //   slidesLeft / slidesRight — a way the row goes; its triangle sits on that
 //                  side, pointing that way
+//   movesUp / movesDown — the same, for a row that can be moved in its list
+//   restsOpen    — out of service: the pause band already says which way it
+//                  slides, so only up and down show
 //   atTop        — the gesture starts only in the row's header (`handle`), so
 //                  the triangles sit beside that, not centred on what it carries
 //   swipe        — the useSwipeRow result
-function SwipeHints({ slidesLeft, slidesRight, atTop = false, swipe }) {
-    if ((!slidesLeft && !slidesRight) || swipe.dx !== 0 || swipe.pending) return null;
+function SwipeHints({ slidesLeft, slidesRight, movesUp = false, movesDown = false, restsOpen = false, atTop = false, swipe }) {
+    if (!(slidesLeft || slidesRight || movesUp || movesDown) || swipe.dragging || swipe.pending) return null;
+    const sides = !restsOpen && swipe.dx === 0;
     const held = swipe.holding || swipe.armed;
-    const cls  = `${styles.hint}${atTop ? ` ${styles.hintTop}` : ''}${held ? ` ${styles.hintHeld}` : ''}`;
+    const edge = `${styles.hint}${held ? ` ${styles.hintHeld}` : ''}`;   // up and down: the row's own edges
+    const cls  = `${edge}${atTop ? ` ${styles.hintTop}` : ''}`;
     // Waits out a tap, then fills over the rest of the hold: solid as the row arms.
     const delay = Math.min(HINT_DELAY_MS, swipe.holdMs);
     const style = held ? {
@@ -85,8 +91,10 @@ function SwipeHints({ slidesLeft, slidesRight, atTop = false, swipe }) {
         '--swipe-hold-ms':    `${swipe.holdMs - delay}ms`,
     } : undefined;
     return (<>
-        {slidesLeft  && <span aria-hidden="true" className={`${cls} ${styles.hintLeft}`}  style={style}><SwipeHintIcon /></span>}
-        {slidesRight && <span aria-hidden="true" className={`${cls} ${styles.hintRight}`} style={style}><SwipeHintIcon /></span>}
+        {sides && slidesLeft  && <span aria-hidden="true" className={`${cls} ${styles.hintLeft}`}  style={style}><SwipeHintIcon /></span>}
+        {sides && slidesRight && <span aria-hidden="true" className={`${cls} ${styles.hintRight}`} style={style}><SwipeHintIcon /></span>}
+        {movesUp     && <span aria-hidden="true" className={`${edge} ${styles.hintUp}`}    style={style}><SwipeHintIcon /></span>}
+        {movesDown   && <span aria-hidden="true" className={`${edge} ${styles.hintDown}`}  style={style}><SwipeHintIcon /></span>}
     </>);
 }
 
@@ -125,11 +133,14 @@ export default function SwipeRow({
     // see the note in useSwipeRow.js.
     handle     = null,
     // A hold on a button arms the slide too — for rows whose hold has one
-    // meaning (Notes). A drag handle or a field still keeps its press.
+    // meaning (Notes). A field still keeps its press.
     holdOnControls = false,
     // Rows that slide as one — see `onSlide` / `follow` in useSwipeRow.js.
     onSlide    = null,
     follow     = null,
+    // The held row also moves up and down its list: useDragReorder's
+    // reorderFor(index, count). Null where it slides only.
+    reorder    = null,
     background = 'var(--card-bg, var(--surface))',   // opaque color that covers the reveal gutter
     className  = '',
     style,
@@ -153,6 +164,7 @@ export default function SwipeRow({
         holdOnControls,
         onSlide,
         follow,
+        reorder,
     });
 
     // A row that is tappable as a whole (onClick passed through rowProps) must
@@ -275,9 +287,9 @@ export default function SwipeRow({
             >
                 {children}
             </div>
-            {/* Resting open, the pause band already says which way it goes. */}
-            {live && !(detent && open) && (
-                <SwipeHints swipe={swipe} atTop={!!handle}
+            {live && (
+                <SwipeHints swipe={swipe} atTop={!!handle} restsOpen={detent && open}
+                    movesUp={!!reorder?.up} movesDown={!!reorder?.down}
                     slidesLeft={!!(onDelete || onBlockedDelete)}
                     slidesRight={!!(onDisable || onBlockedDisable || acts || onBlockedSwipeRight)} />
             )}

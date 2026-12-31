@@ -109,11 +109,14 @@ import { isEnabled } from '../../../shared/Utils.js';
 // forbids anyway — it would kill the gesture over the empty space a child
 // spans). Remove the handle and they fight: one drag arms both.
 //
+// `reorder` (Home's favourites) is where the held card can also be moved to, up
+// or down: useDragReorder's reorderFor. It starts wherever the card's slide does.
+//
 // This component draws the .card itself, so a caller adds nothing around it;
 // what a caller needs INSIDE the card (Home's Acknowledge) goes in `footer`.
 // ============================================================================
 
-export default function DeviceSummary({ device, devices = null, send, locations, onControl, favorites, onToggleFavorite, onOpenService = null, onOpenKit = null, dragHandle = null, serviceCid = null, swipe = null, footer = null }) {
+export default function DeviceSummary({ device, devices = null, send, locations, onControl, favorites, onToggleFavorite, onOpenService = null, onOpenKit = null, reorder = null, serviceCid = null, swipe = null, footer = null }) {
 
     const { t } = useT();
     const { forDevice } = useSeverity();
@@ -240,7 +243,8 @@ export default function DeviceSummary({ device, devices = null, send, locations,
             <SwipeRow
                 className="card"
                 data-severity={sevLevel || undefined}
-                disabled={!kitSwipe}
+                disabled={!kitSwipe && !reorder}
+                reorder={reorder}
                 onDelete={kitSwipe?.onDelete}
                 undo={false}
                 onBlockedDisable={kitSwipe?.onBlockedDisable}
@@ -263,7 +267,6 @@ export default function DeviceSummary({ device, devices = null, send, locations,
                                       : null,
                         ...(devices ? kitBadges(device, devices, t) : {}),
                         tier:         device.importance,
-                        dragHandle,
                     }}
                 />
                 {footer}
@@ -292,7 +295,8 @@ export default function DeviceSummary({ device, devices = null, send, locations,
             <SwipeRow
                 className="card"
                 data-severity={sevLevel || undefined}
-                disabled={!soloSwipe}
+                disabled={!soloSwipe && !reorder}
+                reorder={reorder}
                 onDelete={soloSwipe?.onDelete}
                 undo={false}                     // it only ever explains
                 onDisable={soloSwipe?.onDisable}
@@ -324,7 +328,6 @@ export default function DeviceSummary({ device, devices = null, send, locations,
                         offlineSince: device.offline_since,
                         offlineWhy:   offlineWhy(device),
                         tier: device.importance,
-                        dragHandle,
                     }}
                 />
                 {footer}
@@ -364,7 +367,8 @@ export default function DeviceSummary({ device, devices = null, send, locations,
                 className="card"
                 data-severity={sevLevel || undefined}
                 handle={rowsLive ? '[data-device-handle]' : null}
-                disabled={!headerSwipe}
+                disabled={!headerSwipe && !reorder}
+                reorder={reorder}
                 onDelete={headerSwipe?.onDelete}
                 undo={false}                     // removal confirms, or a toast says why not
                 onDisable={headerSwipe?.onDisable}
@@ -394,7 +398,7 @@ export default function DeviceSummary({ device, devices = null, send, locations,
                     <div className="card-flow-text clearfix">
                         {/* Badges sit on the header's top row, inline with the favorite,
                             so a wrapping device title can't drag them onto a second line. */}
-                        {((isMemberContainer && onToggleFavorite) || dragHandle || device.protocol || device.is_thread || (online && device.wifi_rssi != null) || (online && device.mesh_rssi != null) || (online && device.battery != null)) && (
+                        {((isMemberContainer && onToggleFavorite) || device.protocol || device.is_thread || (online && device.wifi_rssi != null) || (online && device.mesh_rssi != null) || (online && device.battery != null)) && (
                             <div className="row-actions gap-xs card-flow-actions">
                                 <DeviceBadges protocol={device.protocol} isThread={device.is_thread} repeaterRole={device.repeater_role} meshNetwork={device.mesh_network} wifiRssi={device.wifi_rssi} radio={device.signal_radio} meshRssi={device.mesh_rssi} battery={device.battery} online={online} />
                                 {isMemberContainer && onToggleFavorite && (
@@ -407,9 +411,6 @@ export default function DeviceSummary({ device, devices = null, send, locations,
                                             on one card cannot answer two questions; see 2081. */}
                                         <FavoriteButton cid={device.device_cid} favorites={favorites} onToggle={() => onToggleFavorite(device.device_cid)} />
                                     </span>
-                                )}
-                                {dragHandle && (
-                                    <span className="icon-slot">{dragHandle}</span>
                                 )}
                             </div>
                         )}

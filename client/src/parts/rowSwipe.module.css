@@ -76,8 +76,15 @@
     pointer-events: none;
     z-index: var(--z-sticky-card);
 }
+/* The copy of a lifted row: it is moving, not sliding. */
+:global(.drag-clone) .hint { display: none; }
 .hintLeft  { left:  calc(var(--swipe-gutter, var(--card-pad, var(--space-md))) / -2); translate: -50% -50%; }
 .hintRight { right: calc(var(--swipe-gutter, var(--card-pad, var(--space-md))) / -2); translate:  50% -50%; }
+
+/* Up and down sit ON the row's top and bottom edges, half out: rows are stacked
+   with only a small gap, and further in is the row's own text. */
+.hintUp   { top: 0;    left: 50%; translate: -50% -50%; }
+.hintDown { top: 100%; left: 50%; translate: -50% -50%; }
 
 /* The row IS a card (the triangles follow it as siblings): its own padding is
    inside it, and --card-pad is published on the card, not on this wrap — hence
@@ -92,9 +99,10 @@
 .hintTop.hintRight { top: 0; translate:  50% 0; }
 :global(.card) ~ .hintTop { top: var(--space-md); }
 
-/* Lucide's triangle points up; each turns to point the way its side slides. */
+/* Lucide's triangle points up; each of the others turns to point its own way. */
 .hintLeft  :global(.icon) { rotate: -90deg; }
 .hintRight :global(.icon) { rotate:  90deg; }
+.hintDown  :global(.icon) { rotate: 180deg; }
 
 /* Invisible at rest. A press waits out a tap (--swipe-hint-delay), then the
    fill comes in linearly over the rest of the hold, solid the instant the row

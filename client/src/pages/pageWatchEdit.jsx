@@ -69,7 +69,7 @@ import { nodeCidOf, newKey, kitOfMember } from '../utils/helpers.js';
 import { brokenCauseCids } from '../../../shared/Broken.js';
 import { AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../shared/Utils.js';
 import { useDragReorder }  from '../hooks/useDragReorder.js';
-import { CancelIcon, CheckIcon, DragIcon, AddIcon, ModeGlyph, serviceImageKey } from '../utils/Icons.jsx';
+import { CancelIcon, CheckIcon, AddIcon, ModeGlyph, serviceImageKey } from '../utils/Icons.jsx';
 import SaveButton from '../parts/buttonSave.jsx';
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel } from '../parts/deviceComponents.jsx';
 import Page                from '../parts/page.jsx';
@@ -1322,7 +1322,7 @@ export default function WatchEditPage({
     }
 
     // ── Drag reorder ─────────────────────────────────────────────────────────
-    const { onPointerDown: onSourceDragDown, onPointerMove: onSourceDragMove, onPointerUp: onSourceDragUp, onPointerCancel: onSourceDragCancel, getRowStyle: getSourceRowStyle } = useDragReorder(
+    const sourceDrag = useDragReorder(
         'source-row',
         (from, to) => {
             const arr = [...editSources];
@@ -1939,12 +1939,12 @@ export default function WatchEditPage({
 
                             return (
                                 <div key={source._key ?? index}>
-                                    <div data-source-row={index} style={{ ...getSourceRowStyle(index), ...(srcBroken ? { background: 'var(--attention-wash)', borderRadius: 'var(--radius-sm)' } : {}) }}>
+                                    <div data-source-row={index} style={{ ...sourceDrag.getRowStyle(index), ...(srcBroken ? { background: 'var(--attention-wash)', borderRadius: 'var(--radius-sm)' } : {}) }}>
                                         {/* The whole row opens the When, the Run lines
-                                            beneath its title included. Only the drag
-                                            handle stops its own click. */}
+                                            beneath its title included. */}
                                         <SwipeRow className="item-row pointer"
                                             disabled={!!sourceForm}
+                                            reorder={editSources.length > 1 ? sourceDrag.reorderFor(index, editSources.length) : null}
                                             onDelete={() => deleteSource(source._key)}
                                             onDisable={isEnabled(source.enabled) ? () => setSourceEnabled(index, false) : undefined}
                                             onEnable={!isEnabled(source.enabled) ? () => setSourceEnabled(index, true)  : undefined}
@@ -1955,16 +1955,6 @@ export default function WatchEditPage({
                                             }}>
                                             <div className="item-header">
                                                 <span className="font-md row-inline gap-sm flex-1">{index + 1}: {sourceIcon(source)}{sourceSummary(source)}{source.target_type === 'band' && source.recurring_interval_minutes ? ` ${t('watchedit.reminds_badge', { min: source.recurring_interval_minutes })}` : ''}</span>
-                                                <div className="row-actions">
-                                                    {editSources.length > 1 && !sourceForm && (
-                                                        <span className="btn btn-icon drag-handle" title={t('common.drag_reorder')}
-                                                            onClick={e => e.stopPropagation()}
-                                                            onPointerDown={e => onSourceDragDown(e, index)}
-                                                            onPointerMove={onSourceDragMove}
-                                                            onPointerUp={onSourceDragUp}
-                                                            onPointerCancel={onSourceDragCancel}><DragIcon /></span>
-                                                    )}
-                                                </div>
                                             </div>
                                             {srcBroken && (
                                                 <div className="pl-xs">

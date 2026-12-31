@@ -67,6 +67,14 @@
 // the old touch-and-slide behaviour. Nothing does now — Notes did, until it
 // took the hold like everywhere else (2026-10-29).
 //
+// A row that also MOVES (`reorder`, from useDragReorder's reorderFor). One hold,
+// two answers: once armed, sideways slides the row and up or down lifts it to be
+// put somewhere else in its list. This hook owns the hold and the choice; the
+// moving itself is useDragReorder's, handed over whole. Two timers on one press
+// is what this avoids. A list whose hold is set to 0 still slides on touch, but
+// lifting always takes a hold, or the list could not be scrolled. A row with
+// nothing to slide (a note card on Home, an attribute in its sheet) is lifted whichever way it is dragged.
+//
 // Grab HERE, move ALL OF IT (`handleSelector`). By default the element you press
 // is the element that slides, which is right for a plain row. A card that
 // contains its own swipeable rows needs the two separated: the press must start
@@ -109,6 +117,10 @@ import { MOVE_SLOP as _ARM_SLOP } from './useLongPress.js';
 // so the only question left is "has the finger started moving sideways yet",
 // not "which of two gestures is this".
 const _AXIS_LOCK = 4;
+// The same travel for a row that can also be lifted: there IS a second gesture
+// to choose between, so wait until the direction is past a finger's wobble (six
+// pixels was not), then the larger axis wins. Well short of any commit distance.
+const _DIRECTION_LOCK = 10;
 // Marks the armed row so CSS can show it lifted; also suppresses the text
 // selection / callout a long press would otherwise raise (same job as .pressing).
 const _ARM_CLASS = 'swipe-armed';
@@ -217,10 +229,12 @@ export function useSwipeRow(
         holdMs: holdMsOverride = null,
         handleSelector = null,
         // A hold that starts on a button arms the slide too (Notes): only a
-        // drag handle or a field keeps its press (isOwnPressTarget).
+        // field keeps its press (isOwnPressTarget).
         holdOnControls = false,
         onSlide = null,
         follow = null,
+        // Lets the held row be moved up and down its list — see `reorder` above.
+        reorder = null,
     } = {},
 ) {
     const { settings } = useUser() ?? {};
@@ -237,7 +251,10 @@ export function useSwipeRow(
     const dxRef         = useRef(restAt);
     const startRef      = useRef(null);   // { x, y } the slide is measured from, or null while idle
     const lastPosRef    = useRef(null);   // { x, y } of the most recent move, for re-basing at the arm
-    const axisRef       = useRef(null);   // 'x' | 'y' | null until locked
+    const axisRef       = useRef(null);   // 'x' sliding | 'y' lifted (reorder) | null until locked
+    const liftableRef   = useRef(false);  // held long enough to lift (reorder rows only)
+    const reorderRef    = useRef(reorder);  // the latest render's: a list can renumber mid-press
+    reorderRef.current  = reorder;
     const baseRef       = useRef(restAt); // resting offset captured at gesture start
     const draggingRef   = useRef(false);
     const timerRef      = useRef(null);   // pending-undo timeout handle
@@ -260,6 +277,7 @@ export function useSwipeRow(
 
     const allowLeft  = !!onDismiss || !!onBlockedLeft;
     const allowRight = !!onSwipeRight || !!onBlockedRight;
+    const slides     = allowLeft || allowRight || detent;   // false: the row only moves (`reorder`)
 
     const set = (v) => { dxRef.current = v; setDx(v); };
 
@@ -268,6 +286,8 @@ export function useSwipeRow(
     const disarm = useCallback(() => {
         if (holdTimerRef.current) { clearTimeout(holdTimerRef.current); holdTimerRef.current = null; }
         armedRef.current = false;
+        liftableRef.current = false;
+        reorderRef.current?.claim(false);
         setArmed(false);
         setHolding(false);
         if (elRef.current) { elRef.current.classList.remove(_ARM_CLASS); elRef.current = null; }
@@ -311,6 +331,7 @@ export function useSwipeRow(
         pointerRef.current = null;
         startRef.current = null;
         lastPosRef.current = null;
+        if (axisRef.current === 'y') reorderRef.current?.cancel();
         axisRef.current  = null;
         draggingRef.current = false;
         setDragging(false);
@@ -323,6 +344,11 @@ export function useSwipeRow(
     useEffect(() => () => {
         if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
         if (pressElRef.current) { pressElRef.current = null; _livePresses--; }
+        // Unreleased, the claim would keep the page from scrolling for good.
+        if (liftableRef.current) {
+            reorderRef.current?.claim(false);
+            if (axisRef.current === 'y') reorderRef.current?.cancel();
+        }
         commitNowRef.current?.();
     }, []);
 
@@ -349,7 +375,11 @@ export function useSwipeRow(
         // handle). Cleared further down instead, a header slide left the flag
         // set and SwipeRow's click guard ate the next tap anywhere on the card.
         swipedRef.current = false;
-        // A press that starts ON A CONTROL (button, input, drag handle, a live
+        // A sheet opened from inside the row (its help, a picker) is drawn
+        // elsewhere on the page, but React still bubbles its presses to here.
+        // They are not on the row.
+        if (!e.currentTarget.contains(e.target)) { startRef.current = null; return; }
+        // A press that starts ON A CONTROL (button, input, a live
         // service control …) is that control's, not the row's — arm nothing, so
         // the touch reaches it untouched. This is the ONLY place the swipe opts
         // out: a child must never blanket-stopPropagation pointerdown, because
@@ -383,10 +413,12 @@ export function useSwipeRow(
         }
 
         // Arm immediately when no hold is configured; otherwise start counting.
+        // A row that can be lifted counts a hold even then: see `reorder` above.
         armedRef.current = !holdMs;
-        if (!holdMs) return;
+        const armMs = holdMs || (reorderRef.current ? SWIPE_HOLD_MS_DEFAULT : 0);
+        if (!armMs) return;
         elRef.current = e.currentTarget;
-        setHolding(true);
+        setHolding(!!holdMs);
         holdTimerRef.current = setTimeout(() => {
             holdTimerRef.current = null;
             // THE SLIDE IS MEASURED FROM HERE, not from where the finger landed.
@@ -398,6 +430,12 @@ export function useSwipeRow(
             // hold's job is finished at this instant; the slide starts here.
             if (lastPosRef.current) startRef.current = lastPosRef.current;
             armedRef.current = true;
+            // From here up and down are the row's too, so the browser must not
+            // start a scroll with them.
+            if (reorderRef.current) {
+                liftableRef.current = true;
+                reorderRef.current.claim(true);
+            }
             setArmed(true);
             setHolding(false);
             elRef.current?.classList.add(_ARM_CLASS);
@@ -406,12 +444,13 @@ export function useSwipeRow(
             // gesture, so a release without a slide must not read as a tap and
             // open the row. (Same flag the swipe-end uses — see wasSwipe.)
             swipedRef.current = true;
-        }, holdMs);
+        }, armMs);
     }, [restAt, holdMs, handleSelector, holdOnControls]);
 
     const onPointerMove = useCallback((e) => {
         if (pointerRef.current !== e.pointerId) return;
         if (!startRef.current) return;
+        if (axisRef.current === 'y') { reorderRef.current?.move(e); return; }
         const ddx = e.clientX - startRef.current.x;
         const ddy = e.clientY - startRef.current.y;
 
@@ -429,6 +468,24 @@ export function useSwipeRow(
             return;
         }
 
+        // ★ ARMED, ON A ROW THAT CAN BE LIFTED — choose, once, by the larger
+        // axis. Either answer does something, so a misread wobble moves the row
+        // rather than leaving it ringed and dead.
+        if (!axisRef.current && liftableRef.current) {
+            if (Math.hypot(ddx, ddy) <= _DIRECTION_LOCK) return;
+            if ((!slides || Math.abs(ddy) > Math.abs(ddx)) && reorderRef.current) {
+                axisRef.current = 'y';
+                reorderRef.current.lift(e, startRef.current);
+                return;
+            }
+        }
+
+        // Slides on touch, still waiting to be liftable: travel is not a hold.
+        if (holdTimerRef.current && Math.hypot(ddx, ddy) > _ARM_SLOP) {
+            clearTimeout(holdTimerRef.current);
+            holdTimerRef.current = null;
+        }
+
         // ★ ARMED — THE ONLY AXIS LEFT IS X. There is no vertical verdict to
         // reach: the hold already claimed the press, and if the user does pan
         // vertically the BROWSER decides that (touch-action: pan-y), takes the
@@ -436,8 +493,9 @@ export function useSwipeRow(
         // on it ourselves off six pixels of travel was the fickleness — a 3px/4px
         // wobble leaving the hold read as "vertical" and killed the slide for the
         // rest of the touch, with the row sitting there ringed and unresponsive.
-        if (!axisRef.current && Math.abs(ddx) > _AXIS_LOCK) {
+        if (!axisRef.current && slides && Math.abs(ddx) > _AXIS_LOCK) {
             axisRef.current = 'x';
+            if (holdTimerRef.current) { clearTimeout(holdTimerRef.current); holdTimerRef.current = null; }
             // Now that it IS a horizontal swipe, capture the pointer so the
             // gesture keeps tracking even if it leaves the row.
             e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -458,7 +516,7 @@ export function useSwipeRow(
             if (!allowRight) v = Math.min(0, v);
         }
         set(v);
-    }, [allowLeft, allowRight, detent, restOpenPx, disarm]);
+    }, [allowLeft, allowRight, slides, detent, restOpenPx, disarm]);
 
     const commit = useCallback((dir) => {
         if (undoMs > 0 && (dir === 'left' || dir === 'right')) {
@@ -494,6 +552,14 @@ export function useSwipeRow(
         // Mark the release click as the gesture's own, for _commitPendingOnTap.
         // If none comes (a pointercancel sends none), the next press clears it.
         if (swipedRef.current) _gestureClick = true;
+        // Lifted: the drop is useDragReorder's. The row itself never slid.
+        if (axisRef.current === 'y') {
+            axisRef.current  = null;
+            startRef.current = null;
+            if (e?.type === 'pointerup') reorderRef.current?.drop(e);
+            else                         reorderRef.current?.cancel();
+            return;
+        }
         if (!startRef.current) return;
         startRef.current = null;
         draggingRef.current = false;

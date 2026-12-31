@@ -63,7 +63,7 @@ import { useRangesOffer } from '../hooks/useFeature.js';
 import { KIT_PROTOCOL } from '../../../shared/KitTypes.js';
 import heroStyles from './pageDeviceDetail.module.css';
 import { useUser } from '../context/UserContext.js';
-import { AddIcon, DragIcon, FavoriteButton, LocationIcon, DeveloperIcon, ForwardIcon, serviceImageKey } from '../utils/Icons.jsx';
+import { AddIcon, FavoriteButton, LocationIcon, DeveloperIcon, ForwardIcon, serviceImageKey } from '../utils/Icons.jsx';
 import { ServiceOptionIcon, DeviceKindIcon, DeviceBadges } from '../parts/deviceComponents.jsx';
 import { SignalSheet, BatterySheet, hasSignalHistory, hasBatteryHistory } from '../parts/sheetUnitHistory.jsx';
 import { RangeViewProvider } from '../parts/sheetRange.jsx';
@@ -450,17 +450,6 @@ export default function ContainerDetailPage({
                                         // edge; the page's edge is only the rollup.
                                         member:       true,
                                     }}
-                                    dragHandle={(
-                                        <span
-                                            className="btn btn-icon drag-handle"
-                                            title={t('common.drag_reorder')}
-                                            onPointerDown={e => memberDrag.onPointerDown(e, i)}
-                                            onPointerMove={memberDrag.onPointerMove}
-                                            onPointerUp={memberDrag.onPointerUp}
-                                            onPointerCancel={memberDrag.onPointerCancel}
-                                            onClick={e => e.stopPropagation()}
-                                        ><DragIcon /></span>
-                                    )}
                                 />
                                 </div>
                             );
@@ -471,7 +460,8 @@ export default function ContainerDetailPage({
                                 style={memberDrag.getRowStyle(i)}
                             >
                                 {i > 0 && <div className="drawer-divider" />}
-                                <SwipeRow onDelete={() => removeGroupMember(svc.member_cluster_cid)} undoLabel="common.removing">
+                                <SwipeRow onDelete={() => removeGroupMember(svc.member_cluster_cid)} undoLabel="common.removing"
+                                          reorder={groupRows.length > 1 ? memberDrag.reorderFor(i, groupRows.length) : null}>
                                     {card}
                                 </SwipeRow>
                             </div>

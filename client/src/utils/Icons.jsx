@@ -151,7 +151,6 @@ const _FILE_MAP = {
     ArrowLeft:           'arrow-left',
     ArrowLeftToLine:     'arrow-left-to-line',
     ArrowDownNarrowWide: 'arrow-down-narrow-wide',
-    ArrowUpDown:         'arrow-down-up',       // variant: down-up in place of up-down
     ChevronRightIcon:    'chevron-right',
     CirclePlus:          'circle-plus',
     Plus:                'plus',
@@ -314,7 +313,6 @@ export const DeleteIcon           = (props) => <Glyph d={_d('Trash2')} {...props
 export const CopyIcon             = (props) => <Glyph d={_d('Copy')} {...props} />;
 export const MoveIcon             = (props) => <Glyph d={_d('CornerDownRight')} {...props} />;
 export const CornerDownRightIcon  = (props) => <Glyph d={_d('CornerDownRight')} {...props} />;
-export const DragIcon             = (props) => <Glyph d={_d('ArrowUpDown')} {...props} />;
 export const RunIcon              = (props) => <Glyph d={_d('Play')} {...props} />;
 // The edge marker on a row that slides (SwipeHints in rowSwipe.jsx). Fill only,
 // no stroke — the corners are rounded in Lucide's path itself — so CSS can bring

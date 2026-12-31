@@ -190,7 +190,7 @@ export function importanceLevel(key) {
 // handler off an inner text node or making every child stopPropagation.
 // Anything else that must not activate its card opts out with data-no-activate
 // (e.g. an icon column hosting a live control).
-const _CONTROL_SELECTOR = 'button, input, textarea, select, a, .drag-handle, [data-no-activate]';
+const _CONTROL_SELECTOR = 'button, input, textarea, select, a, [data-no-activate]';
 
 // "I answer my own tap" — NOT the same claim as being a control. A name span
 // that long-presses to rename must keep the row's tap handler off itself (the
@@ -200,12 +200,12 @@ const _CONTROL_SELECTOR = 'button, input, textarea, select, a, .drag-handle, [da
 // whose name spans the full width: the gesture never armed anywhere.
 const _OWN_TAP_SELECTOR = '[data-own-tap]';
 
-// The controls that own a HELD press, not just a tap — a drag handle's hold is
-// its drag, a field's is placing the caret. Narrower than _CONTROL_SELECTOR for
+// The controls that own a HELD press, not just a tap — a field's hold is
+// placing the caret. Narrower than _CONTROL_SELECTOR for
 // a row whose hold has ONE meaning (Notes): there a button's tap is still the
 // button's, but holding it arms the row's slide, and the release click is eaten
 // by SwipeRow's guard. Never for rows with hold-to-fire buttons (useHoldToFire).
-const _OWN_PRESS_SELECTOR = 'input, textarea, select, .drag-handle, [data-no-activate]';
+const _OWN_PRESS_SELECTOR = 'input, textarea, select, [data-no-activate]';
 
 // Does this event start on a nested control rather than on the card itself?
 // Shared by BOTH row-level gestures — the tap (cardActivate below) and the

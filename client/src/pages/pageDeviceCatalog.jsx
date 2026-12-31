@@ -31,9 +31,10 @@ import { COMMANDS } from '../../../shared/Shared.js';
 import { COMPARISONS, isRangeOperator } from '../../../shared/Severity.js';
 import { isDefaultImageRow, isLevelImageRow, IMAGE_SUBJECT, LEVEL_OPERATORS, HEADLINE_CAPTIONS, SERVICE_RANKS, SERVICE_RANK_DEFAULT } from '../../../shared/ImageStates.js';
 import { LEVELS } from '../../../shared/Ranges.js';
-import { AddIcon, DeleteIcon, DragIcon, serviceImageVariants, protocolIcon, KIND_ICONS, ServerIcon } from '../utils/Icons.jsx';
+import { AddIcon, DeleteIcon, serviceImageVariants, protocolIcon, KIND_ICONS, ServerIcon } from '../utils/Icons.jsx';
 import SaveButton from '../parts/buttonSave.jsx';
 import { useDragReorder } from '../hooks/useDragReorder.js';
+import SwipeRow from '../parts/rowSwipe.jsx';
 import Page               from '../parts/page.jsx';
 import CollapseCard       from '../parts/cardCollapse.jsx';
 import ServiceImagePicker from '../parts/pickerServiceImage.jsx';
@@ -267,43 +268,40 @@ function ImageStateList({ typeKey, rows, onChange, image, attrOpts, values, shee
                 const choices = values[_attrKey(r.cluster_id, r.attribute_id)] ?? null;
                 const op = COMPARISONS.find(C_ => C_.op === r.comparison_operator);
                 return (
-                    <div key={i} className="pl-sm" {...{ [`data-${dragAttr}`]: i }} style={drag.getRowStyle(i)}>
-                        <div className="drawer-item drawer-item--spread">
-                            {conds.length > 1 && (
-                                <span className="btn btn-icon drag-handle" title={t('common.drag_reorder')}
-                                    onPointerDown={e => drag.onPointerDown(e, i)}
-                                    onPointerMove={drag.onPointerMove}
-                                    onPointerUp={drag.onPointerUp}
-                                    onPointerCancel={drag.onPointerCancel}><DragIcon /></span>
-                            )}
-                            <span className="font-sm name">
-                                {level
-                                    ? `${r.image_state} — ${t('devicecatalog.image_state_worst_level')} ${op ? t(op.i18n) : ''} ${r.internal_value}`
-                                    : `${r.image_state} — ${attrName(r)} ${op ? t(op.i18n) : ''} `
-                                        + `${r.internal_value ?? ''}${range ? `–${r.threshold_value ?? ''}` : ''}`}
-                            </span>
-                            <button className="btn btn-icon btn-icon--small" title={t('common.remove')}
-                                onClick={() => commit(conds.filter((_, j) => j !== i))}><DeleteIcon /></button>
-                        </div>
-                        {sheetField(t('devicecatalog.image_state_image'), variantOpts, r.image_state,
-                            v => patchCond(i, { image_state: v }))}
-                        {sheetField(t('devicecatalog.image_state_attribute'), subjectOpts,
-                            level ? WORST : _attrKey(r.cluster_id, r.attribute_id), v => setSubject(i, v))}
-                        {/* A worst-level row is equal to a level, or — on the
-                            last one — that level or worse. */}
-                        {sheetField(t('devicecatalog.image_state_comparison'), level ? levelOpOpts : opOpts,
-                            r.comparison_operator, v => patchCond(i, { comparison_operator: v }))}
-                        {level
-                            ? sheetField(t('devicecatalog.image_state_level'), levelOpts, String(r.internal_value),
-                                v => patchCond(i, { internal_value: v }))
-                            : choices && !range
-                            ? sheetField(t('devicecatalog.image_state_value'),
-                                choices.map(v => ({ value: v, label: v })), r.internal_value,
-                                v => patchCond(i, { internal_value: v }))
-                            : typedField(t('devicecatalog.image_state_value'), r.internal_value,
-                                v => patchCond(i, { internal_value: v }))}
-                        {range && typedField(t('devicecatalog.image_state_upper'), r.threshold_value,
-                            v => patchCond(i, { threshold_value: v }))}
+                    // Held, a state moves up or down; it has nothing to slide.
+                    <div key={i} {...{ [`data-${dragAttr}`]: i }} style={drag.getRowStyle(i)}>
+                        <SwipeRow className="pl-sm" disabled={conds.length < 2}
+                                  reorder={conds.length > 1 ? drag.reorderFor(i, conds.length) : null}>
+                            <div className="drawer-item drawer-item--spread">
+                                <span className="font-sm name">
+                                    {level
+                                        ? `${r.image_state} — ${t('devicecatalog.image_state_worst_level')} ${op ? t(op.i18n) : ''} ${r.internal_value}`
+                                        : `${r.image_state} — ${attrName(r)} ${op ? t(op.i18n) : ''} `
+                                            + `${r.internal_value ?? ''}${range ? `–${r.threshold_value ?? ''}` : ''}`}
+                                </span>
+                                <button className="btn btn-icon btn-icon--small" title={t('common.remove')}
+                                    onClick={() => commit(conds.filter((_, j) => j !== i))}><DeleteIcon /></button>
+                            </div>
+                            {sheetField(t('devicecatalog.image_state_image'), variantOpts, r.image_state,
+                                v => patchCond(i, { image_state: v }))}
+                            {sheetField(t('devicecatalog.image_state_attribute'), subjectOpts,
+                                level ? WORST : _attrKey(r.cluster_id, r.attribute_id), v => setSubject(i, v))}
+                            {/* A worst-level row is equal to a level, or — on the
+                                last one — that level or worse. */}
+                            {sheetField(t('devicecatalog.image_state_comparison'), level ? levelOpOpts : opOpts,
+                                r.comparison_operator, v => patchCond(i, { comparison_operator: v }))}
+                            {level
+                                ? sheetField(t('devicecatalog.image_state_level'), levelOpts, String(r.internal_value),
+                                    v => patchCond(i, { internal_value: v }))
+                                : choices && !range
+                                ? sheetField(t('devicecatalog.image_state_value'),
+                                    choices.map(v => ({ value: v, label: v })), r.internal_value,
+                                    v => patchCond(i, { internal_value: v }))
+                                : typedField(t('devicecatalog.image_state_value'), r.internal_value,
+                                    v => patchCond(i, { internal_value: v }))}
+                            {range && typedField(t('devicecatalog.image_state_upper'), r.threshold_value,
+                                v => patchCond(i, { threshold_value: v }))}
+                        </SwipeRow>
                     </div>
                 );
             })}

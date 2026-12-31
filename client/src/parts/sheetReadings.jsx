@@ -14,7 +14,7 @@
 //     star: its switch puts it under the image or nowhere, never a chip
 //     (2026-10-23; it was a switch of its own on the settings card), and a
 //     second, "On cards", leaves it off the cards while the page keeps it,
-//   · every other row in the order its chips show in, dragged by its handle
+//   · every other row in the order its chips show in, held and dragged
 //     (the headline stays first — it is what the service is about, and the
 //     catalog's, never a person's),
 //   · per calculated reading — the service makes every one it can, by itself
@@ -51,8 +51,9 @@ import Sheet from './sheet.jsx';
 import HelpButton, { HelpBody, HelpItem } from './helpBody.jsx';
 import { useRangePicker } from './pickerRange.jsx';
 import { useCalcWalk }    from './calcWalk.jsx';
-import { ForwardIcon, CalcIcon, StarFilledIcon, DragIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { ForwardIcon, CalcIcon, StarFilledIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useDragReorder } from '../hooks/useDragReorder.js';
+import SwipeRow from './rowSwipe.jsx';
 import { placements } from '../utils/placements.js';
 import { readingLabel, canWearRange } from '../utils/attributes.js';
 import { readingValueText } from '../utils/display.js';
@@ -275,73 +276,70 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
         const isHeadline = it === headline;
         const rangeable = it.kind === 'reading' && canWearRange(r) && Ranges_.shown;
         const onCards   = it.placement === PLACEMENT.PICTURE;
+        const movable   = index != null && draggable;
         return (
-            <div key={it.key} className="drawer-item drawer-item--stack"
-                 {...(index != null ? { 'data-reading-row': index, style: drag.getRowStyle(index) } : {})}>
-                <div className="row w-full">
-                    {/* A calculated attribute wears the calculator, so it
-                        reads as worked out, not reported. */}
-                    <span className={`row gap-xs font-md grow${isCalc && Calc_.canRename ? ' pointer' : ''}`}
-                          onClick={isCalc && Calc_.canRename ? () => Calc_.startRename(r) : undefined}>
-                        {it.key === P_.subject && <StarFilledIcon size={ICON_SIZE_SM} tone="accent-amber" />}
-                        {isCalc && <CalcIcon size={ICON_SIZE_SM} />}
-                        {nameOf(it)}
-                    </span>
-                    {valueChip(it)}
-                    {canPlace
-                        ? (
-                            <label className="toggle-switch" title={shownWord(it, shown)}>
-                                <input type="checkbox" checked={shown}
-                                       onChange={e => setShown(it, e.target.checked)} />
-                                <span className="toggle-slider" />
-                            </label>
-                        )
-                        : <span className="font-sm dim shrink-0">{shownWord(it, shown)}</span>}
-                    {index != null && draggable && (
-                        <span className="btn btn-icon drag-handle" title={t('common.drag_reorder')}
-                              onPointerDown={e => drag.onPointerDown(e, index)}
-                              onPointerMove={drag.onPointerMove}
-                              onPointerUp={drag.onPointerUp}
-                              onPointerCancel={drag.onPointerCancel}><DragIcon /></span>
-                    )}
-                </div>
-                {/* Only while it is under the image is there a card to leave
-                    it off; otherwise the switch stays, greyed, to say so. */}
-                {isHeadline && (
+            // Held, a row moves up or down; it has nothing to slide.
+            <div key={it.key} {...(index != null ? { 'data-reading-row': index, style: drag.getRowStyle(index) } : {})}>
+                <SwipeRow className="drawer-item drawer-item--stack" disabled={!movable}
+                          reorder={movable ? drag.reorderFor(index, others.length) : null}>
                     <div className="row w-full">
-                        <span className="font-sm dim grow">{t('readings.on_cards')}</span>
+                        {/* A calculated attribute wears the calculator, so it
+                            reads as worked out, not reported. */}
+                        <span className={`row gap-xs font-md grow${isCalc && Calc_.canRename ? ' pointer' : ''}`}
+                              onClick={isCalc && Calc_.canRename ? () => Calc_.startRename(r) : undefined}>
+                            {it.key === P_.subject && <StarFilledIcon size={ICON_SIZE_SM} tone="accent-amber" />}
+                            {isCalc && <CalcIcon size={ICON_SIZE_SM} />}
+                            {nameOf(it)}
+                        </span>
+                        {valueChip(it)}
                         {canPlace
                             ? (
-                                <label className="toggle-switch" title={t('readings.on_cards')}>
-                                    <input type="checkbox" checked={shown && onCards} disabled={!shown}
-                                           onChange={e => setOnCards(it, e.target.checked)} />
+                                <label className="toggle-switch" title={shownWord(it, shown)}>
+                                    <input type="checkbox" checked={shown}
+                                           onChange={e => setShown(it, e.target.checked)} />
                                     <span className="toggle-slider" />
                                 </label>
                             )
-                            : <span className="font-sm dim shrink-0">
-                                  {shown && onCards ? t('readings.shown') : t('readings.hidden')}
-                              </span>}
+                            : <span className="font-sm dim shrink-0">{shownWord(it, shown)}</span>}
                     </div>
-                )}
-                {(rangeable || isCalc) && (
-                    <div className="row wrap gap-sm">
-                        {rangeable && (
-                            <RangeLines reading={r} pick={Ranges_.pick} onPick={() => setSub('range')} />
-                        )}
-                        {/* The kind, only when the name does not already say it
-                            — the default name IS the kind's words — and what
-                            that kind means: the number alone does not say
-                            whether small is good or bad. */}
-                        {isCalc && r.name !== Calc_.kindLabel(r.kind) && (
-                            <span className="font-sm dim">{Calc_.kindLabel(r.kind)}</span>
-                        )}
-                        {isCalc && (
-                            <HelpButton title={Calc_.kindLabel(r.kind)}>
-                                <HelpBody lead={t(`calc.info_${r.kind}`)} />
-                            </HelpButton>
-                        )}
-                    </div>
-                )}
+                    {/* Only while it is under the image is there a card to leave
+                        it off; otherwise the switch stays, greyed, to say so. */}
+                    {isHeadline && (
+                        <div className="row w-full">
+                            <span className="font-sm dim grow">{t('readings.on_cards')}</span>
+                            {canPlace
+                                ? (
+                                    <label className="toggle-switch" title={t('readings.on_cards')}>
+                                        <input type="checkbox" checked={shown && onCards} disabled={!shown}
+                                               onChange={e => setOnCards(it, e.target.checked)} />
+                                        <span className="toggle-slider" />
+                                    </label>
+                                )
+                                : <span className="font-sm dim shrink-0">
+                                      {shown && onCards ? t('readings.shown') : t('readings.hidden')}
+                                  </span>}
+                        </div>
+                    )}
+                    {(rangeable || isCalc) && (
+                        <div className="row wrap gap-sm">
+                            {rangeable && (
+                                <RangeLines reading={r} pick={Ranges_.pick} onPick={() => setSub('range')} />
+                            )}
+                            {/* The kind, only when the name does not already say it
+                                — the default name IS the kind's words — and what
+                                that kind means: the number alone does not say
+                                whether small is good or bad. */}
+                            {isCalc && r.name !== Calc_.kindLabel(r.kind) && (
+                                <span className="font-sm dim">{Calc_.kindLabel(r.kind)}</span>
+                            )}
+                            {isCalc && (
+                                <HelpButton title={Calc_.kindLabel(r.kind)}>
+                                    <HelpBody lead={t(`calc.info_${r.kind}`)} />
+                                </HelpButton>
+                            )}
+                        </div>
+                    )}
+                </SwipeRow>
             </div>
         );
     };
@@ -359,7 +357,7 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
                                      <HelpItem term={<span className="row gap-xs"><StarFilledIcon size={ICON_SIZE_SM} tone="accent-amber" />{t('readings.headline')}</span>}
                                                desc={t('help.readings.under_image')} />
                                      <HelpItem term={t('readings.on_cards')} desc={t('help.readings.on_cards')} />
-                                     {canOrder && <HelpItem term={<span className="row gap-xs"><DragIcon size={ICON_SIZE_SM} />{t('common.drag_reorder')}</span>}
+                                     {canOrder && <HelpItem term={t('help.readings.order_term')}
                                                             desc={t('help.readings.order')} />}
                                      {Ranges_.shown && <HelpItem term={`${t('range.label')} …`} desc={t('help.readings.range')} />}
                                      <HelpItem term={<span className="row gap-xs"><CalcIcon size={ICON_SIZE_SM} />{t('help.readings.calc_term')}</span>}

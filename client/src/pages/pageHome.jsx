@@ -29,7 +29,7 @@ import { dateRows, rowsBetween, comingUpRows, overlapPairs, overlapNotes, nextRe
 import { useWakeAt } from '../hooks/useWakeAt.js';
 import { useToggleItem } from '../hooks/useToggleItem.js';
 import { completeAll } from '../utils/organizer.js';
-import { FavoriteIcon, FavoriteFilledIcon, DragIcon, RunIcon, ForwardIcon, getIconUrl, ICON_SIZE_XS } from '../utils/Icons.jsx';
+import { FavoriteIcon, FavoriteFilledIcon, RunIcon, ForwardIcon, getIconUrl, ICON_SIZE_XS } from '../utils/Icons.jsx';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import { useDeviceSwipe } from '../hooks/useDeviceSwipe.jsx';
 import { useProtocolSwitchOff } from '../hooks/useProtocolSwitchOff.jsx';
@@ -377,7 +377,7 @@ export default function HomePage({
         });
     });
 
-    // Note cards draw their own handle (NoteCard's cardDnd), as on the Organizer page.
+    // Note cards are moved as on the Organizer page (NoteCard's cardDnd).
     const notesDrag = useDragReorder('note-card', (from, to) => {
         setOrderedFavNotes(prev => {
             const next = reorder(prev, from, to);
@@ -386,25 +386,6 @@ export default function HomePage({
             return next;
         });
     });
-
-    // Drag handle node — the only draggable target on a favourite card. Long-press
-    // (handled by useDragReorder) on the icon activates reorder. Passed into the
-    // card content components so they can place it (next to Run / upper-right).
-    function renderDragHandle(drag, index) {
-        return (
-            <span
-                className="btn btn-icon drag-handle"
-                title={t('common.drag_reorder')}
-                onPointerDown={e => drag.onPointerDown(e, index)}
-                onPointerMove={drag.onPointerMove}
-                onPointerUp={drag.onPointerUp}
-                onPointerCancel={drag.onPointerCancel}
-                onClick={e => e.stopPropagation()}
-            >
-                <DragIcon />
-            </span>
-        );
-    }
 
     // ── Derived issue grouping (cause → effect) ────────────────────────────────
     // Current Issues groups breakage UNDER the offline device that caused it.
@@ -1150,6 +1131,7 @@ export default function HomePage({
                             index={index}
                             cardDnd={notesDrag}
                             canReorderCards={orderedFavNotes.length > 1}
+                            cardCount={orderedFavNotes.length}
                             reorderEnabled
                             isOwner={card.owner_user_id === organizer.user_id}
                             onTitle={title => organizer.patchEntry(card.entry_id, { title })}
@@ -1209,7 +1191,7 @@ export default function HomePage({
                                     onOpenService={(svc) => onControl(nodeCidOf(svc.endpoint_cid), svc.endpoint_cid, null)}
                                     favorites={favorites}
                                     onToggleFavorite={null}
-                                    dragHandle={renderDragHandle(devicesDrag, index)}
+                                    reorder={orderedFavDevices.length > 1 ? devicesDrag.reorderFor(index, orderedFavDevices.length) : null}
                                     swipe={swipeFor(device)}
                                 />
                             </div>

@@ -28,7 +28,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useDragReorder }   from '../hooks/useDragReorder.js';
 import Sheet, { newItemOption } from './sheet.jsx';
 import SwipeRow        from './rowSwipe.jsx';
-import { DragIcon, AddIcon, ActionIcon } from '../utils/Icons.jsx';
+import { AddIcon, ActionIcon } from '../utils/Icons.jsx';
 import RoutineValueField    from './routineValue.jsx';
 // routineDisplayName is used directly for the PICKER label, which names a
 // routine rather than a link: there is no caller yet, so no value to show.
@@ -98,7 +98,7 @@ export default function RoutineList({
 
     const dragAttr = `al-row-${String(dragKey ?? label).replace(/\s+/g, '-').toLowerCase()}`;
 
-    const { onPointerDown, onPointerMove, onPointerUp, onPointerCancel, getRowStyle } = useDragReorder(
+    const drag = useDragReorder(
         dragAttr,
         (from, to) => {
             const arr = [...linked];
@@ -298,8 +298,9 @@ export default function RoutineList({
                     }}
                     data-placeholder={`${dragAttr}-${index}`}
                     {...{ [`data-${dragAttr}`]: index }}
-                    style={{ ...getRowStyle(index), ...(missing ? { background: 'var(--attention-wash)', borderRadius: 'var(--radius-sm)' } : {}) }}>
+                    style={{ ...drag.getRowStyle(index), ...(missing ? { background: 'var(--attention-wash)', borderRadius: 'var(--radius-sm)' } : {}) }}>
                     <SwipeRow className="item-row" onDelete={() => removeItem(item)} undoLabel="common.removing"
+                        reorder={linked.length > 1 ? drag.reorderFor(index, linked.length) : null}
                         onDisable={holdable && isEnabled(item.enabled) ? () => setItemEnabled(index, false) : undefined}
                         onEnable={holdable && !isEnabled(item.enabled) ? () => setItemEnabled(index, true)  : undefined}
                         open={holdable && !isEnabled(item.enabled)}>
@@ -308,15 +309,6 @@ export default function RoutineList({
                                 onClick={canOpen ? () => onOpenItem(item) : undefined}>
                                 {item.execution_order}: <ActionIcon />{rowName(item)}
                             </span>
-                            <div className="row-actions">
-                                {linked.length > 1 && (
-                                    <span className="btn btn-icon drag-handle" title={t('common.drag_reorder')}
-                                        onPointerDown={e => onPointerDown(e, index)}
-                                        onPointerMove={onPointerMove}
-                                        onPointerUp={onPointerUp}
-                                        onPointerCancel={onPointerCancel}><DragIcon /></span>
-                                )}
-                            </div>
                         </div>
                         {missing && (
                             <div className="pl-xs">

@@ -45,7 +45,7 @@
 //   reported the outage. See announceOffline.
 //   <ServiceCard … standalone={{ label, kind, locationName, note, protocol, isThread,
 //       wifiRssi, meshRssi, radio, battery, signalTitle, batteryTitle,
-//       offlineSince, offlineWhy, dragHandle }} />
+//       offlineSince, offlineWhy }} />
 
 import { serviceTimestampLabel } from '../utils/display.js';
 import { serviceLabel } from '../utils/labels.js';
@@ -60,7 +60,7 @@ import { FallbackBoundary } from '../parts/errorBoundary.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import OfflineLabel from '../parts/offlineLabel.jsx';
 
-export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelAttr = null, online = true, deviceOnline = false, send, onOpen = null, standalone = null, favorite = null, dragHandle = null }) {
+export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelAttr = null, online = true, deviceOnline = false, send, onOpen = null, standalone = null, favorite = null }) {
     const { settings } = useUser();
     const { t } = useT();
     const { forDevice } = useSeverity();
@@ -113,9 +113,8 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
     // the name, location and value lines wrap around the badges and continue
     // full width underneath them. The power button is pegged to the card's
     // bottom-right corner, out of the flow entirely. See .card-flow.
-    const handle = dragHandle ?? sa?.dragHandle;
     const hasBadges = !!(sa && (sa.protocol || sa.isThread || (online && sa.wifiRssi != null) || (online && sa.meshRssi != null) || (online && sa.battery != null)));
-    const hasTop = hasBadges || favorite || handle;
+    const hasTop = hasBadges || favorite;
 
     return (
         <div className={`card-flow card-flow--device${sa?.member ? ' card-flow--member' : ''}`} data-severity={sevLevel || undefined} style={{ cursor: onOpen ? 'pointer' : 'default' }} onClick={cardActivate(onOpen ? () => onOpen(svc) : null)}>
@@ -144,11 +143,10 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
 
             <div className="card-flow-text clearfix">
 
-                {/* Corner cluster — badges + favorite/drag, floated top-right so
+                {/* Corner cluster — badges + favorite, floated top-right so
                     the text below wraps around it. Badges live here, inline with
                     the favorite, so a wrapping title can't drag them onto a
-                    second line. The drag handle can come in as a top-level prop
-                    (embedded member rows) or via standalone. */}
+                    second line. */}
                 {hasTop && (
                     <div className="row-actions gap-xs card-flow-actions">
                         {sa && <DeviceBadges protocol={sa.protocol} isThread={sa.isThread} repeaterRole={sa.repeaterRole} meshNetwork={sa.meshNetwork} wifiRssi={sa.wifiRssi} meshRssi={sa.meshRssi} radio={sa.radio} battery={sa.battery} online={online} signalTitle={sa.signalTitle} batteryTitle={sa.batteryTitle} />}
@@ -156,9 +154,6 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
                             <span className="icon-slot">
                                 <FavoriteButton cid={favorite.cid} favorites={favorite.favorites} onToggle={() => favorite.onToggle(favorite.cid)} />
                             </span>
-                        )}
-                        {handle && (
-                            <span className="icon-slot">{handle}</span>
                         )}
                     </div>
                 )}
@@ -188,8 +183,8 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
                     the service PAGE's. The worst band still shows under the
                     picture (EndpointIcon). */}
 
-                {/* The toggle sits in the SAME fixed .icon-slot as the favorite/drag
-                    icons above it, so the two are centered on one vertical line. The
+                {/* The toggle sits in the SAME fixed .icon-slot as the favorite
+                    icon above it, so the two are centered on one vertical line. The
                     glyphs differ in width (the toggle keeps the full rung, the star
                     runs one down), so pegging the button's own edge to the card's
                     left it half a rung off the star it lines up under. */}

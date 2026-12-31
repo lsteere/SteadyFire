@@ -402,6 +402,7 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
                         index={index}
                         cardDnd={cardDnd}
                         canReorderCards={!filtersActive && shown.length > 1}
+                        cardCount={shown.length}
                         reorderEnabled={!filtersActive}
                         isOwner={card.owner_user_id === user_id}
                         onTitle={title => patchEntry(card.entry_id, { title })}

@@ -84,7 +84,7 @@
     font-size: var(--font-size-md);
 }
 
-/* The row's text column is .card-flow-text and its flag · move · star · drag
+/* The row's text column is .card-flow-text and its flag · move · star
    cluster is .row-actions + .card-flow-actions — the same float the device
    cards use, so the text wraps round the icons and the column grows to contain
    them even when the text is shorter. */
