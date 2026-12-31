@@ -22,7 +22,7 @@
 // gathered from every list rather than from one.
 //
 // ★ A DUE DATE (user, 2026-12-09) is set from the calendar button that sits
-//   beside Save while an item is edited — the row at rest keeps its three
+//   beside Save while an item is edited — the row at rest keeps its two
 //   icons. Once set, a line under the item says it ("Due Fri, Dec 12 ·
 //   3:00 PM", "Overdue · …" once past and not done), and tapping that line
 //   opens the same sheet (onDue). The item is then on the Calendar tab.
@@ -31,7 +31,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useSlideGroups, followOf } from '../hooks/useSwipeRow.js';
 import { useDragReorder }   from '../hooks/useDragReorder.js';
-import { cardActivate }     from '../utils/helpers.js';
+import { cardActivate, isControlTarget } from '../utils/helpers.js';
 import { itemDue }          from '../utils/dates.js';
 import { houseNow }         from '../utils/display.js';
 import { useUser }          from '../context/UserContext.js';
@@ -62,23 +62,37 @@ function _ceSetText(el, text) {
     if (text) el.appendChild(document.createTextNode(text));
 }
 
-// ── Read until asked ─────────────────────────────────────────────────────────
-// A to-do item is READ-ONLY until its Edit button is pressed, so a thumb
-// working the list (scrolling, sliding, stopping a fling) never drops a caret
-// in and raises the keyboard. (Double tap to edit is gone, user 2026-11-29:
-// on both kinds of card.) The editable state is switched on the DOM element
-// itself, synchronously, before focus — iOS raises a keyboard only for a focus
-// made inside the user's own gesture, and waiting for React's render would put
-// it outside. React's prop then agrees on the next render.
+// ── Read until tapped ────────────────────────────────────────────────────────
+// A to-do item is READ-ONLY until it is tapped (user, 2026-12-31; there is no
+// Edit button), as a text note opens on a tap. Read-only until then because a
+// thumb working the list must never drop a caret in: a scroll sends no tap, and
+// SwipeRow eats the one a hold ends with. The editable state is switched on the
+// DOM element itself, synchronously, before focus — iOS raises a keyboard only
+// for a focus made inside the user's own gesture, and waiting for React's render
+// would put it outside. React's prop then agrees on the next render.
 
-// Begin editing a to-do item's contentEditable, caret at the end of its text.
-function _beginItemEdit(el, setEditing) {
+// The caret place nearest a tap, or null when the tap was not on the text.
+function _caretAt(el, x, y) {
+    const P_ = document.caretPositionFromPoint?.(x, y);
+    const range = P_ ? document.createRange() : document.caretRangeFromPoint?.(x, y) ?? null;
+    if (P_) range.setStart(P_.offsetNode, P_.offset);
+    if (!range || !el.contains(range.startContainer)) return null;
+    range.collapse(true);
+    return range;
+}
+
+// Begin editing a to-do item's contentEditable: caret where it was tapped
+// (`tap`, a click event), else at the end of its text.
+function _beginItemEdit(el, setEditing, tap = null) {
     if (!el) return;
     el.contentEditable = 'true';
     el.focus();
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    range.collapse(false);
+    let range = tap ? _caretAt(el, tap.clientX, tap.clientY) : null;
+    if (!range) {
+        range = document.createRange();
+        range.selectNodeContents(el);
+        range.collapse(false);
+    }
     const sel = window.getSelection();
     sel.removeAllRanges();
     sel.addRange(range);
@@ -101,11 +115,11 @@ export function TodoItem({ item, index, count = 0, dataAttr, dnd, canReorder, on
 
     // contentEditable is uncontrolled: the browser owns the typed text nodes so
     // the text can flow around the floated icons (a textarea can't wrap around a
-    // float). Only sync DOM ← props when the field isn't focused, so typing
-    // never loses the caret.
+    // float). Only sync DOM ← props when the field isn't being typed in, so
+    // typing never loses the caret.
     useEffect(() => {
         const el = taRef.current;
-        if (!el || document.activeElement === el) return;
+        if (!el || (el.isContentEditable && document.activeElement === el)) return;
         if (_ceText(el) !== (item.text || '')) _ceSetText(el, item.text || '');
     }, [item.text]);
 
@@ -144,16 +158,23 @@ export function TodoItem({ item, index, count = 0, dataAttr, dnd, canReorder, on
                 onSlide={onSlide}
                 follow={follow}
                 reorder={canReorder ? dnd.reorderFor(index, count) : null}
+                // A tap anywhere on the row but its buttons edits the text.
+                onClick={editing ? undefined : cardActivate(e => _beginItemEdit(taRef.current, setEditing, e))}
+                // While editing, a press on the row's own empty space must not
+                // end the edit — the tap would only start it again.
+                onMouseDown={editing ? e => {
+                    if (!isControlTarget(e) && !taRef.current?.contains(e.target)) e.preventDefault();
+                } : undefined}
             >
                 {/* btn-bare, not btn-icon: .btn's align-self:center would drop the
                     box to the middle of a wrapped item instead of its first line. */}
-                <button className="btn-bare shrink-0" onClick={onToggle}
+                <button className={`btn-bare shrink-0 ${styles.todoCheck}`} onClick={onToggle}
                         title={item.done ? t('notes.todo_mark_undone') : t('notes.todo_mark_done')}>
                     {item.done ? <CircleCheckIcon /> : <CircleIcon />}
                 </button>
                 <div className="card-flow-text clearfix">
                     {!item.text && <span className={styles.todoPlaceholder} aria-hidden="true">{t('notes.todo_placeholder')}</span>}
-                    {/* Edit · move · star, floated to the top-right so the editable text
+                    {/* Move · star, floated to the top-right so the editable text
                         below wraps around them. These live OUTSIDE
                         the contentEditable: with no non-editable node inside the editable,
                         the caret model only ever sees the text, so new rows place the caret
@@ -161,7 +182,7 @@ export function TodoItem({ item, index, count = 0, dataAttr, dnd, canReorder, on
                     {/* Editing: Save is the only icon (its mousedown keeps the
                         text focused, so the click ends the edit rather than the
                         blur unmounting the button first). The text is kept as
-                        it is typed; Save is the way out. Otherwise: Edit ·
+                        it is typed; Save is the way out. Otherwise:
                         Move · star. */}
                     {editing ? (
                     <span className="row-actions card-flow-actions">
@@ -188,13 +209,6 @@ export function TodoItem({ item, index, count = 0, dataAttr, dnd, canReorder, on
                     </span>
                     ) : (
                     <span className="row-actions card-flow-actions">
-                        <button
-                            className="btn btn-icon"
-                            onClick={() => _beginItemEdit(taRef.current, setEditing)}
-                            title={t('common.edit')}
-                        >
-                            <EditIcon />
-                        </button>
                         {onMove && (
                             <button
                                 className="btn btn-icon"
@@ -222,6 +236,13 @@ export function TodoItem({ item, index, count = 0, dataAttr, dnd, canReorder, on
                         suppressContentEditableWarning
                         role="textbox"
                         aria-readonly={!editing}
+                        // From a keyboard: Tab reaches the text, Enter edits it.
+                        tabIndex={0}
+                        onKeyDown={editing ? undefined : e => {
+                            if (e.key !== 'Enter') return;
+                            e.preventDefault();
+                            _beginItemEdit(taRef.current, setEditing);
+                        }}
                         onMouseDown={editing ? undefined : _noFocus}
                         onBlur={() => setEditing(false)}
                         onInput={e => onText(_ceText(e.currentTarget))}

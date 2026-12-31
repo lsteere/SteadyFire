@@ -84,7 +84,18 @@
     font-size: var(--font-size-md);
 }
 
-/* The row's text column is .card-flow-text and its flag · move · star
+/* The checkbox takes presses over everything left of the text — the row's edge,
+   its full height and the gap — so a near miss ticks the item rather than
+   opening it for editing. The margins give back what the padding takes: nothing
+   moves. */
+.todoRow .todoCheck {
+    align-self: stretch;
+    align-items: flex-start;
+    margin: calc(-1 * var(--space-sm)) calc(-1 * var(--space-sm)) calc(-1 * var(--space-sm)) calc(-1 * var(--space-xs));
+    padding: var(--space-sm) var(--space-sm) var(--space-sm) var(--space-xs);
+}
+
+/* The row's text column is .card-flow-text and its move · star
    cluster is .row-actions + .card-flow-actions — the same float the device
    cards use, so the text wraps round the icons and the column grows to contain
    them even when the text is shorter. */
@@ -165,13 +176,17 @@
     --pip-ring: var(--card-bg, var(--surface));
 }
 
-/* Read until Edit (cardNote.jsx): no caret and no text cursor while a to-do
-   item is read-only, so a tap cannot look like it started editing.
-   :read-only matches a contenteditable="false" div and stops matching the
-   moment it becomes editable. */
+/* Read until tapped (cardNote.jsx): no caret while a to-do item is read-only,
+   so a scroll cannot look like it started editing. Reached from a keyboard it
+   shows the focus, which .editable-text hides. :read-only matches a
+   contenteditable="false" div and stops matching the moment it becomes
+   editable. */
 .readText:read-only {
     caret-color: transparent;
-    cursor: default;
+}
+.readText:read-only:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
 }
 
 /* Done: struck through here, greyed by .dim beside it. ⚠ No color here —
