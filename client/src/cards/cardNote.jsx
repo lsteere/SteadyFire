@@ -134,7 +134,7 @@ export function TodoItem({ item, index, count = 0, dataAttr, dnd, canReorder, on
     }, [focusId]); // eslint-disable-line react-hooks/exhaustive-deps
 
     return (
-        <div className={styles.todoRowWrap} {...{ [`data-${dataAttr}`]: index }} data-item-id={item.item_id}
+        <div className={`${styles.todoRowWrap}${editing ? ` ${styles.todoEditing}` : ''}`} {...{ [`data-${dataAttr}`]: index }} data-item-id={item.item_id}
              style={dnd.getRowStyle(index)}>
             {/* Slide left removes the item; slide right archives it. An item
                 archives only once complete — until then the right slide explains
