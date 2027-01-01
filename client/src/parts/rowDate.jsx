@@ -8,7 +8,7 @@
 // ONE layout for a reminder, a holiday and a special date (user, 2026-11-23):
 //
 //   Thu, Nov 27                                 in 4 days    ← Coming Up only
-//   Thanksgiving                        All day · Holiday    ← name · time frame
+//   ● Thanksgiving                                All day    ← name · time frame
 //   Show on Coming Up: On the day ›                          ← `onNotice` only (List view)
 //
 // On the Reminders tab a row is listed under its day's date line (`day`),
@@ -17,10 +17,10 @@
 // Coming Up on Home has no date lines, so each row there carries its own.
 //
 // A date shared with you carries the share glyph. A house date (a special date
-// or holiday) says so in WORDS — "Holiday", "Special date" — not with the house
-// glyph, which means the Home page everywhere else. A holiday that lands on a
-// weekend may give another day off; that is said under its time frame —
-// "observed Fri, Jul 3" — on the one row, never a second row (migration 5013).
+// or holiday) never wears the house glyph, which means the Home page everywhere
+// else. A holiday that lands on a weekend may give another day off; that is
+// said under its time frame — "observed Fri, Jul 3" — on the one row, never a
+// second row (migration 5013).
 //
 // The third line is the Reminders tab's List view's (`onNotice`, user
 // 2026-11-24): whether and how early the date is on Coming Up, opened by
@@ -39,8 +39,10 @@
 // fade says it (user, 2026-11-24).
 //
 // What it is counted under on the Calendar — "Holiday", "To-do", or its own
-// category — ends the time frame, with the dot of the colour its bar wears
-// (user, 2026-12-22). The word is what says it; the dot ties it to the bar.
+// category — is a dot of its bar's colour in front of the name, with no word
+// (user, 2027-01-01): the dot's tooltip names it, and so does the key under the
+// month. Coming Up has no bars and no key, so there the word stays, ending the
+// time frame after the dot.
 //
 // `details` ([{ key, body, who }]) are drawn under the name, written out in
 // full — where the caller gives them: every view of the Calendar tab (user,
@@ -49,9 +51,9 @@
 // italic, a dash in front of their first line (user, same day).
 //
 // A TO-DO ITEM with a due date (kind 'todo', user 2026-12-09) is a row like a
-// reminder's, said in words ("All day · To-do", "3:00 PM · To-do"), with the
-// item's own check circle in front (`onToggleDone`), so it can be checked off
-// from the Calendar; Coming Up draws no circle (user, 2026-12-22). Not done past its time, it says "Overdue".
+// reminder's, with the item's own check circle in front (`onToggleDone`), so it
+// can be checked off from the Calendar; Coming Up draws no circle (user,
+// 2026-12-22). Not done past its time, it says "Overdue".
 //
 // `onSnooze` draws the alarm clock at the row's right edge, which puts the line
 // away until later or dismisses it — Coming Up's alone (user, 2026-12-22): a button rather than
@@ -85,6 +87,7 @@ export default function DateRow({ row, now, day, overlaps, details, onNotice, on
                    : row.kind === 'todo'  ? t('dates.kind_todo')
                    : row.category ? categoryName(row.category, t)
                    : null;
+    const dot = row.category && <CategoryDot color={row.category.color} name={day ? kindWord : undefined} />;
     return (
         <div className="list-row" data-phase={phase ?? undefined} data-static={!onClick || undefined}
              onClick={onClick}>
@@ -104,11 +107,11 @@ export default function DateRow({ row, now, day, overlaps, details, onNotice, on
                 )}
                 <span className="row items-start gap-sm">
                     {row.kind === 'shared' && <ShareIcon title={t('dates.shared_with_you')} />}
-                    <span className="flex-1 min-w-0">{row.name || t('dates.untitled')}</span>
+                    <span className="flex-1 min-w-0">{day && dot && <>{dot} </>}{row.name || t('dates.untitled')}</span>
                     <span className="col gap-xs shrink-0 text-right dim font-sm">
                         <span>
                             {W_.frame}
-                            {kindWord && <> · {row.category && <CategoryDot color={row.category.color} />} {kindWord}</>}
+                            {!day && kindWord && <> · {dot} {kindWord}</>}
                         </span>
                         {row.observed && <span>{t('dates.observed', { when: formatWallDate(row.observed, today) })}</span>}
                     </span>
