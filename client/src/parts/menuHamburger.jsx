@@ -37,6 +37,7 @@ export default function MenuHamburger() {
     const { user } = useUser();
     const { t } = useT();
     const [open, setOpen] = useState(false);
+    const mayMaintain = pageAllowed(user, { page: 'system_monitor' });
 
     function go(fn) { setOpen(false); fn(); }
 
@@ -64,14 +65,11 @@ export default function MenuHamburger() {
             ))}
             <div className="drawer-divider" />
             <div className="drawer-item" onClick={() => go(onSettingsManager)}><SettingsIcon />{t('menu.settings')}</div>
-            {/* Gated by pageAccess, like the seven above: read-level, so it sits
-                outside the admin block below rather than inside it. */}
-            {pageAllowed(user, { page: 'system_monitor' }) && (
-                <div className="drawer-item" onClick={() => go(onSystemMonitor)}>
-                    <SystemMonitorIcon />{t('maintenance.title')}
-                </div>
-            )}
-            {(canRun(user, COMMANDS.USER_GET_ALL) || canRun(user, COMMANDS.SYSTEM_CONFIG_GET)) && (
+            {/* System Maintenance sits just above System Settings (user,
+                2027-01-01). It is read-level, gated by pageAccess like the
+                seven above, so this block also shows for someone who can open
+                only that. */}
+            {(mayMaintain || canRun(user, COMMANDS.USER_GET_ALL) || canRun(user, COMMANDS.SYSTEM_CONFIG_GET)) && (
                 <>
                     <div className="drawer-divider" />
                     <Gate run={COMMANDS.USER_GET_ALL}>
@@ -79,6 +77,11 @@ export default function MenuHamburger() {
                             <UserAdminIcon />{t('menu.user_admin')}
                         </div>
                     </Gate>
+                    {mayMaintain && (
+                        <div className="drawer-item" onClick={() => go(onSystemMonitor)}>
+                            <SystemMonitorIcon />{t('maintenance.title')}
+                        </div>
+                    )}
                     <Gate run={COMMANDS.SYSTEM_CONFIG_GET}>
                         <div className="drawer-item" onClick={() => go(onServerConfig)}>
                             <ServerConfigIcon />{t('menu.server_admin')}
