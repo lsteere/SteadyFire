@@ -271,8 +271,7 @@ export function OrganizerProvider({ send, connected, children }) {
     function deleteEntry(entry_id) {
         patchEntry(entry_id, { deleted: 1 });
     }
-    // Takes a LIST: sliding a completed row deletes every completed row, so one
-    // gesture is one commit rather than N.
+    // Takes a LIST, as archiveItems does: "Delete completed" is one commit.
     function deleteItems(entry_id, item_ids) {
         patchItems(entry_id, items => items.filter(it => !item_ids.includes(it.item_id)));
     }
@@ -291,6 +290,7 @@ export function OrganizerProvider({ send, connected, children }) {
     // Archive to-do items — works offline. Drop them from the active list and tag
     // their ids in `archive_item_ids`, which rides the next sync; the server
     // archives those ids (keeping them in history) before pruning removed rows.
+    // Takes a LIST: "Archive completed" is one commit, not one per item.
     function archiveItems(entry_id, item_ids) {
         commit(prev => prev.map(c =>
             c.entry_id === entry_id

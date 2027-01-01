@@ -29,7 +29,6 @@
 // ============================================================================
 
 import { useState, useEffect, useRef } from 'react';
-import { useSlideGroups, followOf } from '../hooks/useSwipeRow.js';
 import { useDragReorder }   from '../hooks/useDragReorder.js';
 import { cardActivate, isControlTarget } from '../utils/helpers.js';
 import { itemDue }          from '../utils/dates.js';
@@ -40,7 +39,7 @@ import { CollapseChevron }  from '../parts/cardCollapse.jsx';
 import ModalConfirm         from '../parts/modalConfirm.jsx';
 import SwipeRow             from '../parts/rowSwipe.jsx';
 import {
-    ShareIcon, AddIcon, CircleIcon, CircleCheckIcon,
+    ShareIcon, AddIcon, DeleteIcon, CircleIcon, CircleCheckIcon,
     UnsyncedIcon, StarIcon, StarFilledIcon,
     ArchiveIcon, MoveIcon, EditIcon, FavoriteIcon, FavoriteFilledIcon,
     SaveIcon, DueIcon, ICON_SIZE_SM,
@@ -49,8 +48,9 @@ import CardMenu             from '../parts/cardMenu.jsx';
 import styles from './cardNote.module.css';
 
 // ── TodoItem ─────────────────────────────────────────────────────────────────
-// One checklist row: checkbox + editable text, swipe-left to remove. A slide on
-// a completed row carries every completed row with it (see slideTargets).
+// One checklist row: checkbox + editable text, swipe-left to remove. Every row
+// slides alone, a completed one too (user, 2027-01-01): "Archive completed" and
+// "Delete completed" in the card's ⋮ menu are what clear them together.
 
 // contentEditable text helpers. The editable holds ONLY the typed text — the
 // icon cluster lives outside it (see below) so no non-editable node ever sits
@@ -105,7 +105,7 @@ function _beginItemEdit(el, setEditing, tap = null) {
 // keeps focus until the click ends the edit.
 const _noFocus = (e) => e.preventDefault();
 
-export function TodoItem({ item, index, count = 0, dataAttr, dnd, canReorder, onToggle, onText, onRemove, onArchive, onBlockedArchive, onStar, onMove, onDue, onSlide, follow, focusId, clearFocus }) {
+export function TodoItem({ item, index, count = 0, dataAttr, dnd, canReorder, onToggle, onText, onRemove, onArchive, onBlockedArchive, onStar, onMove, onDue, focusId, clearFocus }) {
     const { t } = useT();
     const { settings } = useUser();
     const taRef = useRef(null);
@@ -138,9 +138,7 @@ export function TodoItem({ item, index, count = 0, dataAttr, dnd, canReorder, on
              style={dnd.getRowStyle(index)}>
             {/* Slide left removes the item; slide right archives it. An item
                 archives only once complete — until then the right slide explains
-                why (onBlockedArchive). A slide on a completed row carries every
-                completed row with it: the touched row reports through onSlide,
-                the rest wear it as `follow` (useSlideGroups in useSwipeRow.js).
+                why (onBlockedArchive).
                 Off while the text is edited: a press held still there is
                 placing the caret or selecting, and arming would claim it.
                 The same hold, then up or down, moves the item in its list
@@ -155,8 +153,6 @@ export function TodoItem({ item, index, count = 0, dataAttr, dnd, canReorder, on
                 rightLabel="notes.archiving"
                 rightIcon={<ArchiveIcon />}
                 onBlockedSwipeRight={onArchive ? null : onBlockedArchive}
-                onSlide={onSlide}
-                follow={follow}
                 reorder={canReorder ? dnd.reorderFor(index, count) : null}
                 // A tap anywhere on the row but its buttons edits the text.
                 onClick={editing ? undefined : cardActivate(e => _beginItemEdit(taRef.current, setEditing, e))}
@@ -271,11 +267,12 @@ export function TodoItem({ item, index, count = 0, dataAttr, dnd, canReorder, on
 
 // ── NoteCard ─────────────────────────────────────────────────────────────────
 
-export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, cardCount = 0, reorderEnabled, onTitle, onOpen, onAddItem, onMarkAllComplete, onItem, onToggleItem, onRemoveItems, onArchiveItems, onBlockedArchiveItem, onReorderItems, onMoveItem, onItemDue, onShare, onDelete, onArchive, onItemStar, onBlockedDelete, favorites, onToggleFavorite, collapsed, onToggleCollapsed, focusId, clearFocus }) {
+export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, cardCount = 0, reorderEnabled, onTitle, onOpen, onAddItem, onMarkAllComplete, onItem, onToggleItem, onDeleteItems, onArchiveItems, onBlockedArchiveItem, onReorderItems, onMoveItem, onItemDue, onShare, onDelete, onArchive, onItemStar, onBlockedDelete, favorites, onToggleFavorite, collapsed, onToggleCollapsed, focusId, clearFocus }) {
     const { t } = useT();
     const [editing,   setEditing]   = useState(false);
     const [titleDraft, setTitleDraft] = useState(card.title);
-    const [confirmAllOpen, setConfirmAllOpen] = useState(false);
+    // The ⋮ menu action being asked about (CONFIRMS below), or null.
+    const [confirming, setConfirming] = useState(null);
 
     // To-do item drag-reorder (1D vertical list). The data attribute is scoped to
     // this card so dragging never crosses into another card's list.
@@ -300,7 +297,7 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
     // archive. Delete keeps its guard (a to-do can only be deleted once empty).
     // Archive means "done": a text note archives anytime; a to-do list archives
     // only once it has items and they're all complete — retiring the finished
-    // list as a unit. (Per-item archive of done items arrives in Phase 2.)
+    // list as a unit.
     const todoItems  = card.items || [];
     // A to-do deletes once it's empty OR every item is complete; every() is true
     // on an empty list, so empty cards still delete too.
@@ -311,13 +308,24 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
     // A to-do card the owner can't delete (it still has incomplete items): let
     // the left swipe track and explain why via a toast instead of doing nothing.
     const blockedDelete = mayDelete && card.type === 'todo' && !canDelete;
-    // Sliding a COMPLETED row acts on every completed row in the list: clearing
-    // out what's finished is one intent, not the same gesture repeated N times.
-    // Sliding an unfinished row still acts on that row alone.
-    const doneItemIds  = todoItems.filter(it => it.done).map(it => it.item_id);
-    const slideTargets = item => item.done ? doneItemIds : [item.item_id];
-    // Whichever completed row is being slid leads; the others travel with it.
-    const { groups: slideGroups, report: reportSlide } = useSlideGroups();
+    // What "Archive completed" and "Delete completed" in the ⋮ menu act on: the
+    // completed rows the card shows (none while a filter hides them, and then
+    // no menu rows either).
+    const doneItemIds = todoItems.filter(it => it.done).map(it => it.item_id);
+    const doneCount   = doneItemIds.length;
+    // The menu actions that reach more than one item each ask first (user,
+    // 2027-01-01).
+    const CONFIRMS = {
+        all: { title: t('notes.mark_all_complete'), body: t('notes.mark_all_complete_confirm'),
+            danger: false, run: onMarkAllComplete },
+        archive_done: { title: t('notes.archive_completed'), confirmLabel: t('common.archive'),
+            body: doneCount === 1 ? t('notes.archive_completed_one') : t('notes.archive_completed_confirm', { n: doneCount }),
+            danger: false, run: () => onArchiveItems(doneItemIds) },
+        delete_done: { title: t('notes.delete_completed'), confirmLabel: t('common.delete'),
+            body: doneCount === 1 ? t('notes.delete_completed_one') : t('notes.delete_completed_confirm', { n: doneCount }),
+            danger: true, run: () => onDeleteItems(doneItemIds) },
+    };
+    const Confirm_ = CONFIRMS[confirming];
 
     // A freshly added to-do card (no items yet) opens its title in rename mode so
     // it can be named. A new text note opens its editor page instead (the page
@@ -345,8 +353,14 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
             icon: isFavorite ? <FavoriteFilledIcon tone="accent-amber" /> : <FavoriteIcon />,
             label: t(isFavorite ? 'common.remove_favorite' : 'common.add_favorite') },
         card.type === 'todo' && todoItems.length > 0 && onMarkAllComplete && { key: 'all',
-            run: () => setConfirmAllOpen(true),
+            run: () => setConfirming('all'),
             icon: <CircleCheckIcon />, label: t('notes.mark_all_complete') },
+        doneCount > 0 && onArchiveItems && { key: 'archive_done',
+            run: () => setConfirming('archive_done'),
+            icon: <ArchiveIcon />, label: t('notes.archive_completed') },
+        doneCount > 0 && onDeleteItems && { key: 'delete_done',
+            run: () => setConfirming('delete_done'),
+            icon: <DeleteIcon />, label: t('notes.delete_completed') },
         isOwner && onShare && { key: 'share', run: onShare,
             icon: <ShareIcon tone={shared ? 'accent-amber' : undefined} />,
             label: t(shared ? 'notes.sharing' : 'notes.share') },
@@ -489,14 +503,12 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                                 canReorder={canReorderItems}
                                 onToggle={() => onToggleItem(item)}
                                 onText={text => onItem(item.item_id, { text })}
-                                onRemove={() => onRemoveItems(slideTargets(item))}
-                                onArchive={item.done ? () => onArchiveItems(doneItemIds) : null}
+                                onRemove={() => onDeleteItems([item.item_id])}
+                                onArchive={item.done ? () => onArchiveItems([item.item_id]) : null}
                                 onBlockedArchive={onBlockedArchiveItem}
                                 onStar={() => onItemStar(item.item_id)}
                                 onMove={onMoveItem ? () => onMoveItem(item) : null}
                                 onDue={onItemDue ? () => onItemDue(item) : null}
-                                onSlide={item.done ? st => reportSlide('done', item.item_id, st) : null}
-                                follow={item.done ? followOf(slideGroups.done, item.item_id) : null}
                                 focusId={focusId}
                                 clearFocus={clearFocus}
                             />
@@ -507,12 +519,13 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
             )}
             </SwipeRow>
             <ModalConfirm
-                open={confirmAllOpen}
-                title={t('notes.mark_all_complete')}
-                body={t('notes.mark_all_complete_confirm')}
-                danger={false}
-                onConfirm={() => { onMarkAllComplete(); setConfirmAllOpen(false); }}
-                onCancel={() => setConfirmAllOpen(false)}
+                open={Confirm_ != null}
+                title={Confirm_?.title}
+                body={Confirm_?.body}
+                confirmLabel={Confirm_?.confirmLabel}
+                danger={Confirm_?.danger}
+                onConfirm={() => { Confirm_.run(); setConfirming(null); }}
+                onCancel={() => setConfirming(null)}
             />
         </div>
     );

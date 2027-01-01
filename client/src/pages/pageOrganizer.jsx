@@ -417,7 +417,7 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
                             completeAll(items, today))}
                         onItem={(item_id, patch) => patchItem(card.entry_id, item_id, patch)}
                         onToggleItem={item => toggleItem(card.entry_id, item)}
-                        onRemoveItems={ids => organizer.deleteItems(card.entry_id, ids)}
+                        onDeleteItems={ids => organizer.deleteItems(card.entry_id, ids)}
                         onArchiveItems={ids => organizer.archiveItems(card.entry_id, ids)}
                         onBlockedArchiveItem={() => showToast?.(t('notes.item_archive_blocked'))}
                         onReorderItems={(from, to) => organizer.reorderItems(card.entry_id, from, to)}

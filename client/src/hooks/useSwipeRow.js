@@ -91,8 +91,8 @@
 // regions of the same card.
 //
 // Rows that slide AS ONE (`onSlide` / `follow`, with useSlideGroups below). A
-// slide can act on more rows than the one touched — every completed to-do item,
-// a routine's If with its Else and End — and a batch that commits as one but
+// slide can act on more rows than the one touched — a routine's If with its Else
+// and End — and a batch that commits as one but
 // moves one row reads as a single-row action. The touched row reports its live
 // state through `onSlide`; a row handed that state as `follow` WEARS it: the
 // leader's offset while it drags, and the leader's countdown (with the leader's
@@ -174,8 +174,7 @@ function _listen() {
 }
 
 // The style a row wears at horizontal offset `dx`. Exported because a row can be
-// carried by ANOTHER row's drag (notes: sliding one completed item slides every
-// completed item), and a follower must wear the leader's exact style — same
+// carried by ANOTHER row's drag (a routine's If carries its Else and End), and a follower must wear the leader's exact style — same
 // transform, same transition — rather than a second copy of this rule.
 export function swipeStyle(dx, dragging) {
     return {
