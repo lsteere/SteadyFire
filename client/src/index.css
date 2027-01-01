@@ -99,7 +99,7 @@
     --palette-amber-bg:     rgba(255, 183, 77, 0.13);
     --palette-amber-border: rgba(255, 183, 77, 0.60);
     --palette-amber-wash:   rgba(255, 183, 77, 0.07);  /* faint tint — broken routine/watch rows */
-    --palette-yellow:       rgba(255, 214, 0, 1);      /* reminder row and bar outline */
+    --palette-yellow:       rgba(255, 214, 0, 1);      /* reminder row border */
 
     /* Amber — warning-sticker ramp (distinct hue: dark text on a pale fill).
        Reads as an informational badge on both dark and light surfaces. */
@@ -289,13 +289,13 @@
     --attention-wash:   var(--palette-amber-wash);   /* faint row tint */
 
     /* ── Reminders — how near a reminder is (utils/dates.js reminderPhase).
-       A list row and a calendar bar both wear it as a border (a bar's FILL is
-       its category's, user 2026-12-22). Never the
-       only cue: the row's words say the same thing. An ENDED one wears no hue
+       A list row wears it as a border; a calendar bar does not (user,
+       2027-01-01). Never the only cue: the row's words say the same thing. An ENDED one wears no hue
        at all: row and bar are faded instead (user, 2026-11-23) — "done" is not
        a third warning level beside the two that ask for attention. ── */
     --reminder-soon-border:  var(--palette-yellow);       /* the day before      */
     --reminder-due-border:   var(--palette-red-bright);   /* an hour either side */
+    --calendar-today:        var(--palette-red-bright);   /* today's number and column */
     --reminder-ended-opacity: 0.4;                        /* over: faded, no hue */
     /* What a dragged item's CONTENTS show at while it is under the finger
        (.drag-clone). Dimmed by light, never by hue. */
@@ -3055,10 +3055,8 @@ html[data-stale] .subsystem-icons { opacity: 0.5; }
 .list-row[data-static]       { cursor: default; }
 .list-row[data-static]:hover { background: none; }
 /* Which colour each phase of a reminder wears is said ONCE, here:
-   --phase-border, a list row's border and a calendar bar's outline alike
-   (sectionReminders.module.css), so the two cannot come to disagree. An ended
-   reminder has no hue: its row and its bar are faded, by this one rule for
-   both. */
+   --phase-border, a list row's border. An ended reminder has no hue: its row
+   is faded, and its calendar bar as much (sectionReminders.module.css). */
 [data-phase="soon"]  { --phase-border: var(--reminder-soon-border); }
 [data-phase="due"]   { --phase-border: var(--reminder-due-border); }
 [data-phase="ended"] { opacity: var(--reminder-ended-opacity); }

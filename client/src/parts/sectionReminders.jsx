@@ -47,12 +47,14 @@
 //   under the grid, the way the lists draw it. In all three views each row's
 //   Details are written out under it (user, 2026-12-22).
 //   A bar whose reminder or holiday has Details starts with a small dot, in
-//   the bar's own colour like today's dot under its number: where it sits,
-//   not its colour, tells the two apart.
+//   the bar's own colour.
 //   A bar is FILLED with its category's colour — a reminder's own, or the one
-//   holidays, special dates and to-dos each wear — and how near it is outlines
-//   it, as it borders a list row (user, 2026-12-22). A key under the grid names
-//   the colours that month uses. The tag in the page's header opens them.
+//   holidays, special dates and to-dos each wear (user, 2026-12-22). How near
+//   it is borders its list row only, not its bar (user, 2027-01-01); a bar that
+//   is over is faded. A key under the grid names the colours that month uses.
+//   The tag in the page's header opens them.
+// ★ RED IS TODAY in the grid: its number and its whole column, whichever
+//   day is picked; any other picked day is blue (user, 2027-01-01).
 // ★ The ＋ beside a day's date adds a reminder on that day, while the
 //   Organizer switch is on (D15: the switch removes adding). The ＋ is the tap
 //   target, not the whole date line (user, 2026-11-24).
@@ -322,6 +324,10 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
                                         onClick={() => setPicked(P_ => ({ ...P_, [month]: day }))} />
                             );
                         })}
+                        {W_.days.includes(today) && (
+                            <span className={styles.todayBox} aria-hidden="true"
+                                  style={{ gridColumn: W_.days.indexOf(today) + 1, gridRow: `1 / span ${W_.lanes + 2}` }} />
+                        )}
                         {W_.days.map((day, c) => day && (
                             <span key={`n${day}`} className={styles.dayHead} aria-hidden="true"
                                   style={{ gridColumn: c + 1, gridRow: 1 }}

@@ -6,12 +6,13 @@
    its column under every line (the tap target), and the day number, the
    reminder bars and the overlap warnings (parts/listDateRows.jsx OverlapMark)
    are laid over it, letting taps through.
-   Today's number is BOLD WITH A DOT UNDER IT (an underline was too easy to
-   miss; the number on a .count-badge pip was tried and the dot kept, user
-   2026-11-24) and the picked day's NUMBER ROW is
-   filled across the column (not the whole day, user 2026-11-17), rounded on
-   top and square below (user 2026-11-24) — a shape
-   each, never a colour alone.
+   Today's number is BOLD, and its whole column is red down to the end of the
+   week, whichever day is picked; the dot it had under it is gone (user,
+   2027-01-01). Any other picked day's
+   NUMBER ROW is filled blue across the column (not the whole day, user
+   2026-11-17), rounded on top and square below (user 2026-11-24). Never a
+   colour alone: today's fill is the whole
+   column, a picked day's only its number.
    Every reminder is a bar on its own line and a week grows to fit them. A
    reminder of several days is ONE unbroken bar across them (it spans the
    column gaps), squared off on a side where it carries on into the next or
@@ -88,7 +89,6 @@
 }
 .dayCell:hover { background: var(--surface2); }
 .dayHead {
-    position: relative;
     text-align: center;
     padding-block: var(--space-xs);
     /* Rounded on top like the day's column, square below (user, 2026-11-24):
@@ -100,19 +100,16 @@
 }
 .dayHead[data-past]   { color: var(--text-muted); }
 .dayHead[data-picked] { background: var(--accent); color: var(--text-on-accent); }
-.dayHead[data-today]  { font-weight: bold; }
-/* Today's dot, centred in the padding under the number, in the number's own
-   colour — so it shows on the picked day's fill too. */
-.dayHead[data-today]::after {
-    content: '';
-    position: absolute;
-    bottom: 0;
-    left: 50%;
-    width: var(--space-xs);
-    height: var(--space-xs);
-    transform: translateX(-50%);
-    border-radius: var(--radius-round);
-    background: currentColor;
+/* After [data-picked]: today is red, picked or not. */
+.dayHead[data-today]  { font-weight: bold; background: var(--calendar-today); color: var(--text-on-accent); }
+/* Today's column, filled red like its number (user, 2027-01-01), a little into
+   the gaps beside it so it shows past the bars without taking their room. Not
+   positioned, and before the bars in the week, so every bar is drawn over it. */
+.todayBox {
+    margin: -2px;
+    background: var(--calendar-today);
+    border-radius: calc(var(--radius-md) + 2px);
+    pointer-events: none;
 }
 .dayEntry {
     container-type: inline-size;
@@ -123,31 +120,34 @@
     overflow: hidden;
     padding-inline: var(--space-xs);
     border-radius: var(--radius-xs);
-    background: var(--surface2);
-    color: var(--text);
+    --bar-fill: var(--surface2);
+    --bar-ink:  var(--text);
+    background: var(--bar-fill);
+    color: var(--bar-ink);
     font-size: var(--font-size-xs);
     line-height: 1.2;
     pointer-events: none;
 }
-/* Cut off, a name runs to the very end of its bar (an outlined bar keeps its
-   padding below: the outline is drawn there). */
+/* Cut off, a name runs to the very end of its bar. */
 .monthGrid[data-names="truncate"] .dayEntry { padding-inline-end: 0; }
-/* A bar is FILLED with its category's colour (index.css [data-category]) and
-   OUTLINED by how near it is — the same border its list row wears (user,
-   2026-12-22). The outline is drawn inside the bar, with a line of the card's
-   own colour within it, so it stands off a fill of any colour. An ended bar has
-   no outline and is faded (index.css [data-phase="ended"]). */
+/* A bar is FILLED with its category's colour (index.css [data-category]). How
+   near it is is not drawn on it: its list row's border says that (user,
+   2027-01-01). */
 .dayEntry[data-category] {
-    background: var(--category-fill);
-    color: var(--category-ink);
+    --bar-fill: var(--category-fill);
+    --bar-ink:  var(--category-ink);
 }
-.dayEntry[data-phase]:not([data-phase="ended"]) {
-    padding: var(--space-xs);
-    box-shadow: inset 0 0 0 2px var(--phase-border), inset 0 0 0 3px var(--card-bg);
+/* An ended bar is faded as much as an ended row (index.css [data-phase="ended"]),
+   but into the card's colour and not by being see-through: today's red would
+   show through it and its name could not be read. */
+.dayEntry[data-phase="ended"] {
+    --bar-shown: calc(var(--reminder-ended-opacity) * 100%);
+    opacity: 1;
+    background: color-mix(in srgb, var(--bar-fill) var(--bar-shown), var(--card-bg));
+    color: color-mix(in srgb, var(--bar-ink) var(--bar-shown), color-mix(in srgb, var(--bar-fill) var(--bar-shown), var(--card-bg)));
 }
 /* A reminder or holiday with Details: a small dot at the start of its bar
-   (user, 2026-12-09), in the bar's own colour like today's dot — it is told
-   from that one by where it sits, never by colour. */
+   (user, 2026-12-09), in the bar's own colour. */
 .dayEntry[data-details]::before {
     content: '';
     flex: none;
