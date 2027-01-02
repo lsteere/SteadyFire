@@ -28,6 +28,8 @@
 //                  group, kit). Same slot name and same shape as cardCollapse's,
 //                  because "what marks this thing's name" is one question and it
 //                  should not be answered by a differently-named prop per host.
+//                  Inline at the start of the name, so the host gives it
+//                  verticalAlign: 'middle', as the cards do.
 //                  Rendered while editing too: it is a property of the thing,
 //                  not of the name, and pulling it out mid-rename shifts the row
 //                  under the cursor.
@@ -67,21 +69,30 @@ function HeroNameEditor({ value, onChange, onCommit, onCancel, autoName }) {
 }
 
 export default function PageHero({ label, editable = false, editing = false, value, onChange, onStartEdit, onCommit, onCancel, autoName = false, titleIcon, actions }) {
-    return (
-        <div className="page-hero">
-            {titleIcon}
-            {editing ? (
+    if (editing) {
+        return (
+            <div className="page-hero">
+                {titleIcon}
                 <HeroNameEditor
                     value={value} onChange={onChange} onCommit={onCommit} onCancel={onCancel}
                     autoName={autoName}
                 />
-            ) : (
+            </div>
+        );
+    }
+    // The cards' layout (.card-flow-text, index.css): the trailing content
+    // FLOATS in the top-right corner, so a long name wraps beside it and then
+    // runs full width underneath, and never moves it. It comes first because a
+    // float only affects what follows it.
+    return (
+        <div className="page-hero">
+            <div className="card-flow-text clearfix">
+                {actions && <div className="row-actions card-flow-actions">{actions}</div>}
                 <h2
-                    className="page-hero-name font-xl"
+                    className="name font-xl"
                     {...(editable ? { onClick: onStartEdit, style: { cursor: 'pointer' } } : {})}
-                >{label}</h2>
-            )}
-            {!editing && actions}
+                >{titleIcon}<span>{label}</span></h2>
+            </div>
         </div>
     );
 }

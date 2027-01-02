@@ -3307,14 +3307,6 @@ textarea:focus { border-color: var(--accent); }
     padding: var(--space-md) var(--space-lg) var(--space-xs);
 }
 
-.page-hero-name {
-    flex: 1;
-    min-width: 0;
-    margin: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
 /* Transient load/save failure messages — NOT entity severity. These say "this
    request failed", which is request-scoped and unrelated to how bad a device or
    watch is, so they stay off the severity ramp deliberately. */

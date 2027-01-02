@@ -886,7 +886,7 @@ export default function ServiceDetailPage({
 
                 <PageHero
                     label={displayLabel}
-                    titleIcon={<DeviceKindIcon device={device} />}
+                    titleIcon={<DeviceKindIcon device={device} style={{ verticalAlign: 'middle' }} />}
                     editable={!!device && canRun(user, COMMANDS.DEVICE_UPDATE)}
                     // A device names itself from its hardware identity now, so it
                     // carries the same Auto toggle its services do. A group has no

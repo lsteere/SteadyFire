@@ -313,7 +313,7 @@ export default function ContainerDetailPage({
                 <>
                 <PageHero
                     label={deviceLabel(device)}
-                    titleIcon={<DeviceKindIcon device={device} />}
+                    titleIcon={<DeviceKindIcon device={device} style={{ verticalAlign: 'middle' }} />}
                     actions={isKit && (
                         <DeviceBadges
                             {...kitBadges(device, devices, t)}
