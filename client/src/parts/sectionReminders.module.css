@@ -108,7 +108,8 @@
 .todayBox {
     margin: -2px;
     background: var(--calendar-today);
-    border-radius: calc(var(--radius-md) + 2px);
+    /* Rounded at the top with the number, square at the bottom (user, 2027-01-01). */
+    border-radius: calc(var(--radius-md) + 2px) calc(var(--radius-md) + 2px) 0 0;
     pointer-events: none;
 }
 .dayEntry {
