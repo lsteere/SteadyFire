@@ -137,14 +137,15 @@
     --bar-fill: var(--category-fill);
     --bar-ink:  var(--category-ink);
 }
-/* An ended bar is faded as much as an ended row (index.css [data-phase="ended"]),
-   but into the card's colour and not by being see-through: today's red would
-   show through it and its name could not be read. */
+/* An ended bar is plain gray, whatever its category (user, 2027-01-01). Never
+   its category's colour faded: on a dark card a faded lemon is an olive that
+   red/green colour blindness cannot tell from red. Not see-through like an
+   ended row either, or today's red would show through it. After
+   [data-category], which it replaces. */
 .dayEntry[data-phase="ended"] {
-    --bar-shown: calc(var(--reminder-ended-opacity) * 100%);
+    --bar-fill: var(--surface2);
+    --bar-ink:  var(--text-muted);
     opacity: 1;
-    background: color-mix(in srgb, var(--bar-fill) var(--bar-shown), var(--card-bg));
-    color: color-mix(in srgb, var(--bar-ink) var(--bar-shown), color-mix(in srgb, var(--bar-fill) var(--bar-shown), var(--card-bg)));
 }
 /* A reminder or holiday with Details: a small dot at the start of its bar
    (user, 2026-12-09), in the bar's own colour. */

@@ -8,6 +8,9 @@
 // ('YYYY-MM-DD HH:MM'), or at the next midnight if that comes first — one
 // timer for the next thing that changes, never a tick every minute.
 //
+// A phone asleep may hold the timer still, so coming back to the app redraws
+// too: the moment may have passed while nobody was looking.
+//
 // `now` is the caller's own houseNow(), so the moment is counted from the
 // same clock the caller drew with. The wait is worked out on wall-clock text,
 // which is an hour out across a daylight-saving change; capping it at an hour
@@ -32,4 +35,10 @@ export function useWakeAt(at, now) {
         const id = setTimeout(() => setTick(n => n + 1), Math.min(Math.max(wait, 1000), MAX_WAIT_MS));
         return () => clearTimeout(id);
     }, [at, now]);
+
+    useEffect(() => {
+        const onVisible = () => { if (!document.hidden) setTick(n => n + 1); };
+        document.addEventListener('visibilitychange', onVisible);
+        return () => document.removeEventListener('visibilitychange', onVisible);
+    }, []);
 }

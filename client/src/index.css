@@ -3067,7 +3067,7 @@ html[data-stale] .subsystem-icons { opacity: 0.5; }
 .list-row[data-static]:hover { background: none; }
 /* Which colour each phase of a reminder wears is said ONCE, here:
    --phase-border, a list row's border. An ended reminder has no hue: its row
-   is faded, and its calendar bar as much (sectionReminders.module.css). */
+   is faded, and its calendar bar is gray (sectionReminders.module.css). */
 [data-phase="soon"]  { --phase-border: var(--reminder-soon-border); }
 [data-phase="due"]   { --phase-border: var(--reminder-due-border); }
 [data-phase="ended"] { opacity: var(--reminder-ended-opacity); }
