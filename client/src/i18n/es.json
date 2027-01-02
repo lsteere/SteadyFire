@@ -347,7 +347,7 @@
   "icons.check": "Por hacer y hecho",
   "icons.check_does": "Toca el círculo cuando la tarea esté hecha. Tócalo de nuevo para deshacerlo.",
   "icons.priority": "Prioridad alta",
-  "icons.priority_does": "Marca una tarea como importante. Relleno significa que está marcada.",
+  "icons.priority_does": "Marca una tarea como importante. Su botón de menú aparece entonces relleno.",
   "icons.due": "Fecha límite",
   "icons.due_does": "Fija el día en que la tarea debería estar hecha.",
   "icons.month": "Calendario",

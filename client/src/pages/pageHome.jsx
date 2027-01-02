@@ -23,11 +23,13 @@ import { useUser } from '../context/UserContext.js';
 import { useOrganizer } from '../context/OrganizerContext.jsx';
 import NoteCard from '../cards/cardNote.jsx';
 import SheetNoteShare from '../parts/sheetNoteShare.jsx';
+import ItemDueSheet from '../parts/sheetItemDue.jsx';
 import HighPriorityCard, { HP_COLLAPSE_KEY } from '../cards/cardHighPriority.jsx';
 import ComingUpCard, { COMING_UP_COLLAPSE_KEY } from '../cards/cardComingUp.jsx';
 import { dateRows, rowsBetween, comingUpRows, overlapPairs, overlapNotes, nextReminderEdge, momentText, SNOOZE_DISMISS } from '../utils/dates.js';
 import { useWakeAt } from '../hooks/useWakeAt.js';
 import { useToggleItem } from '../hooks/useToggleItem.js';
+import { useSnoozeOf } from '../hooks/useSnoozeOf.js';
 import { completeAll } from '../utils/organizer.js';
 import { FavoriteIcon, FavoriteFilledIcon, RunIcon, ForwardIcon, getIconUrl, ICON_SIZE_XS } from '../utils/Icons.jsx';
 import { useDragReorder } from '../hooks/useDragReorder.js';
@@ -331,6 +333,9 @@ export default function HomePage({
     const [noteFocusId, setNoteFocusId] = useState(null);
     // The favourited note whose sharing is being chosen (SheetNoteShare), or null.
     const [shareNoteId, setShareNoteId] = useState(null);
+    // The to-do item whose due date is open: { entry_id, item_id }, or null.
+    const [dueFor, setDueFor] = useState(null);
+    const snoozeOf = useSnoozeOf(allDates, now, connected, showToast);
 
     // ── Local ordered arrays for in-progress reorder ──────────────────────────
 
@@ -1118,6 +1123,7 @@ export default function HomePage({
                             onItem={organizer.patchItem}
                             onToggleItem={toggleItem}
                             onItemStar={(entry_id, item_id) => organizer.toggleItemField(entry_id, item_id, 'high_priority')}
+                            onItemDue={(entry_id, item_id) => setDueFor({ entry_id, item_id })}
                             collapsed={!!organizer.collapsed[HP_COLLAPSE_KEY]}
                             onToggleCollapsed={() => organizer.toggleCollapsed(HP_COLLAPSE_KEY)}
                             focusId={noteFocusId}
@@ -1150,6 +1156,7 @@ export default function HomePage({
                             onBlockedArchiveItem={() => showToast?.(t('notes.item_archive_blocked'))}
                             onReorderItems={(from, to) => organizer.reorderItems(card.entry_id, from, to)}
                             onMoveItem={null}
+                            onItemDue={item => setDueFor({ entry_id: card.entry_id, item_id: item.item_id })}
                             onShare={() => setShareNoteId(card.entry_id)}
                             onDelete={null}
                             onArchive={null}
@@ -1166,6 +1173,10 @@ export default function HomePage({
                                     onClose={() => setShareNoteId(null)} />
                 </>
             )}
+
+            {/* Outside the section above: removing high priority can empty it
+                while the sheet is up. */}
+            <ItemDueSheet target={dueFor} snoozeOf={snoozeOf} onClose={() => setDueFor(null)} />
 
             {/* ── Favourited Devices ── */}
             {orderedFavDevices.length > 0 && (

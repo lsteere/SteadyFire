@@ -17,9 +17,14 @@
 //   what keeps a pick from folding the card or starting its slide.
 //
 // Props:
-//   children — render prop: receives close() so menu items can dismiss it
+//   items        — the rows, in order: { key, icon, label, run }
+//   children     — or a render prop, for a menu that is more than a list of
+//                  rows: receives close() so menu items can dismiss it
+//   highPriority — fill the button: the to-do item it belongs to is high
+//                  priority (index.css, [data-high-priority])
 //
 // Usage:
+//   <CardMenu items={[{ key: 'share', icon: <ShareIcon />, label: …, run: … }]} />
 //   <CardMenu>
 //       {close => (<>
 //           <div className="drawer-item" onClick={() => { close(); doThing(); }}>…</div>
@@ -33,7 +38,7 @@ import { useT } from '../context/I18nContext.jsx';
 
 const _MENU_HEIGHT = 160;   // approx height of the options panel
 
-export default function CardMenu({ children }) {
+export default function CardMenu({ items, children, highPriority = false }) {
     const { t } = useT();
     const [isOpen, setIsOpen] = useState(false);
     const [pos,    setPos]    = useState({});
@@ -68,7 +73,9 @@ export default function CardMenu({ children }) {
 
     return (
         <>
-            <button ref={btnRef} className="btn btn-icon" title={t('common.actions')} onClick={toggle}>
+            <button ref={btnRef} className="btn btn-icon" data-high-priority={highPriority ? '' : undefined}
+                    title={highPriority ? `${t('notes.high_priority')} · ${t('common.actions')}` : t('common.actions')}
+                    onClick={toggle}>
                 <MenuIcon />
             </button>
             {isOpen && createPortal(
@@ -77,7 +84,11 @@ export default function CardMenu({ children }) {
                 // without it a pick would also fold the card (cardActivate) or
                 // start its slide (useSwipeRow).
                 <div ref={panelRef} className="card-menu-panel" style={pos} data-no-activate="">
-                    {children(() => setIsOpen(false))}
+                    {items ? items.map(m => (
+                        <div key={m.key} className="drawer-item" onClick={() => { setIsOpen(false); m.run(); }}>
+                            {m.icon}{m.label}
+                        </div>
+                    )) : children(() => setIsOpen(false))}
                 </div>,
                 document.body,
             )}

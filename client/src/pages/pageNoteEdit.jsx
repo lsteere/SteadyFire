@@ -169,13 +169,7 @@ export default function NoteEditPage({ open, entry_id, focus = false, onClose, s
         <button className="btn btn-icon" title={t('common.save')}
                 onMouseDown={_noFocus} onClick={commitRename}><SaveIcon /></button>
     ) : (
-        <CardMenu>
-            {close => menuItems.map(m => (
-                <div key={m.key} className="drawer-item" onClick={() => { close(); m.run(); }}>
-                    {m.icon}{m.label}
-                </div>
-            ))}
-        </CardMenu>
+        <CardMenu items={menuItems} />
     );
 
     return (

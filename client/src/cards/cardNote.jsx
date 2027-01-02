@@ -21,11 +21,15 @@
 // TodoItem is exported because the High Priority card draws the same rows,
 // gathered from every list rather than from one.
 //
-// ★ A DUE DATE (user, 2026-12-09) is set from the calendar button that sits
-//   beside Save while an item is edited — the row at rest keeps its two
-//   icons. Once set, a line under the item says it ("Due Fri, Dec 12 ·
-//   3:00 PM", "Overdue · …" once past and not done), and tapping that line
-//   opens the same sheet (onDue). The item is then on the Calendar tab.
+// ★ An item's actions are in its own ⋮ menu (user, 2027-01-01): high priority,
+//   due date, and — in a list on the Organizer page only — move to another
+//   list. Not on Home, where the list it went to may not be, nor in High
+//   Priority, whose items do not say which list they are in. A high priority
+//   item's ⋮ is filled.
+// ★ A DUE DATE (user, 2026-12-09), once set, is said by a line under the item
+//   ("Due Fri, Dec 12 · 3:00 PM", "Overdue · …" once past and not done), and
+//   tapping that line opens the same sheet (onDue). The item is then on the
+//   Calendar tab.
 // ============================================================================
 
 import { useState, useEffect, useRef } from 'react';
@@ -42,7 +46,7 @@ import {
     ShareIcon, AddIcon, DeleteIcon, CircleIcon, CircleCheckIcon,
     UnsyncedIcon, StarIcon, StarFilledIcon,
     ArchiveIcon, MoveIcon, EditIcon, FavoriteIcon, FavoriteFilledIcon,
-    SaveIcon, DueIcon, ICON_SIZE_SM,
+    SaveIcon, CancelIcon, DueIcon, ICON_SIZE_SM,
 } from '../utils/Icons.jsx';
 import CardMenu             from '../parts/cardMenu.jsx';
 import styles from './cardNote.module.css';
@@ -110,6 +114,30 @@ export function TodoItem({ item, index, count = 0, dataAttr, dnd, canReorder, on
     const { settings } = useUser();
     const taRef = useRef(null);
     const [editing, setEditing] = useState(false);
+    // What Cancel goes back to: the text this edit started from, or null for an
+    // item just added, which Cancel takes away again.
+    const startRef = useRef(null);
+
+    function beginEdit(tap = null) {
+        startRef.current = item.text || '';
+        _beginItemEdit(taRef.current, setEditing, tap);
+    }
+    // The text is kept as it is typed, so Cancel puts the old text back.
+    function cancelEdit() {
+        const start = startRef.current;
+        taRef.current?.blur();
+        if (start == null) onRemove?.();
+        else if (start !== (item.text || '')) onText(start);
+    }
+
+    // The ⋮ menu, in this order; each row exists only while its action does.
+    const menuItems = [
+        onStar && { key: 'priority', run: onStar,
+            icon: item.high_priority ? <StarFilledIcon tone="accent-amber" /> : <StarIcon />,
+            label: item.high_priority ? t('notes.remove_priority') : t('notes.mark_priority') },
+        onDue && { key: 'due', run: onDue, icon: <DueIcon />, label: t('notes.due') },
+        onMove && { key: 'move', run: onMove, icon: <MoveIcon />, label: t('notes.move') },
+    ].filter(Boolean);
     // Its due date in words, and whether that says Overdue.
     const due = itemDue(item, houseNow(settings), settings, t);
 
@@ -128,6 +156,7 @@ export function TodoItem({ item, index, count = 0, dataAttr, dnd, canReorder, on
     // caret at the text start in every browser — no caret juggling needed.
     useEffect(() => {
         if (focusId === item.item_id) {
+            startRef.current = null;
             _beginItemEdit(taRef.current, setEditing);
             clearFocus();
         }
@@ -155,7 +184,7 @@ export function TodoItem({ item, index, count = 0, dataAttr, dnd, canReorder, on
                 onBlockedSwipeRight={onArchive ? null : onBlockedArchive}
                 reorder={canReorder ? dnd.reorderFor(index, count) : null}
                 // A tap anywhere on the row but its buttons edits the text.
-                onClick={editing ? undefined : cardActivate(e => _beginItemEdit(taRef.current, setEditing, e))}
+                onClick={editing ? undefined : cardActivate(beginEdit)}
                 // While editing, a press on the row's own empty space must not
                 // end the edit — the tap would only start it again.
                 onMouseDown={editing ? e => {
@@ -170,30 +199,25 @@ export function TodoItem({ item, index, count = 0, dataAttr, dnd, canReorder, on
                 </button>
                 <div className="card-flow-text clearfix">
                     {!item.text && <span className={styles.todoPlaceholder} aria-hidden="true">{t('notes.todo_placeholder')}</span>}
-                    {/* Move · star, floated to the top-right so the editable text
-                        below wraps around them. These live OUTSIDE
+                    {/* The ⋮ menu, floated to the top-right so the editable text
+                        below wraps around it. It lives OUTSIDE
                         the contentEditable: with no non-editable node inside the editable,
                         the caret model only ever sees the text, so new rows place the caret
                         correctly in Chrome/Samsung/Firefox. */}
-                    {/* Editing: Save is the only icon (its mousedown keeps the
-                        text focused, so the click ends the edit rather than the
-                        blur unmounting the button first). The text is kept as
-                        it is typed; Save is the way out. Otherwise:
-                        Move · star. */}
+                    {/* Editing: Cancel and Save instead (their mousedown keeps
+                        the text focused, so the click ends the edit rather than
+                        the blur unmounting the button first). A tap anywhere
+                        else keeps what was typed, as Save does. */}
                     {editing ? (
                     <span className="row-actions card-flow-actions">
-                        {/* The due date, set from here (see the file header):
-                            ends the edit as Save does, then opens its sheet. */}
-                        {onDue && (
-                            <button
-                                className="btn btn-icon"
-                                onMouseDown={_noFocus}
-                                onClick={() => { taRef.current?.blur(); onDue(); }}
-                                title={t('notes.due')}
-                            >
-                                <DueIcon />
-                            </button>
-                        )}
+                        <button
+                            className="btn btn-icon"
+                            onMouseDown={_noFocus}
+                            onClick={cancelEdit}
+                            title={t('common.cancel')}
+                        >
+                            <CancelIcon />
+                        </button>
                         <button
                             className="btn btn-icon"
                             onMouseDown={_noFocus}
@@ -203,26 +227,9 @@ export function TodoItem({ item, index, count = 0, dataAttr, dnd, canReorder, on
                             <SaveIcon />
                         </button>
                     </span>
-                    ) : (
+                    ) : menuItems.length > 0 && (
                     <span className="row-actions card-flow-actions">
-                        {onMove && (
-                            <button
-                                className="btn btn-icon"
-                                onClick={onMove}
-                                title={t('notes.move')}
-                            >
-                                <MoveIcon />
-                            </button>
-                        )}
-                        {onStar && (
-                            <button
-                                className="btn btn-icon"
-                                onClick={onStar}
-                                title={item.high_priority ? t('notes.remove_priority') : t('notes.mark_priority')}
-                            >
-                                {item.high_priority ? <StarFilledIcon tone="accent-amber" /> : <StarIcon tone="muted" />}
-                            </button>
-                        )}
+                        <CardMenu items={menuItems} highPriority={!!item.high_priority} />
                     </span>
                     )}
                     <div
@@ -234,10 +241,11 @@ export function TodoItem({ item, index, count = 0, dataAttr, dnd, canReorder, on
                         aria-readonly={!editing}
                         // From a keyboard: Tab reaches the text, Enter edits it.
                         tabIndex={0}
-                        onKeyDown={editing ? undefined : e => {
+                        onKeyDown={e => {
+                            if (editing) { if (e.key === 'Escape') cancelEdit(); return; }
                             if (e.key !== 'Enter') return;
                             e.preventDefault();
-                            _beginItemEdit(taRef.current, setEditing);
+                            beginEdit();
                         }}
                         onMouseDown={editing ? undefined : _noFocus}
                         onBlur={() => setEditing(false)}
@@ -469,13 +477,7 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                     {/* The card's actions. A handler left null (Home) takes its
                         row with it, and an empty menu takes the ⋮ with it. */}
                     {menuItems.length > 0 && (
-                        <CardMenu>
-                            {close => menuItems.map(m => (
-                                <div key={m.key} className="drawer-item" onClick={() => { close(); m.run(); }}>
-                                    {m.icon}{m.label}
-                                </div>
-                            ))}
-                        </CardMenu>
+                        <CardMenu items={menuItems} />
                     )}
                 </div>
                 )}

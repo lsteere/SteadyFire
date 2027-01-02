@@ -115,10 +115,10 @@
     padding: var(--space-sm) var(--space-sm) var(--space-sm) var(--space-xs);
 }
 
-/* The row's text column is .card-flow-text and its move · star
-   cluster is .row-actions + .card-flow-actions — the same float the device
-   cards use, so the text wraps round the icons and the column grows to contain
-   them even when the text is shorter. */
+/* The row's text column is .card-flow-text and its ⋮ menu (or
+   Cancel · Save) is .row-actions + .card-flow-actions — the same float the
+   device cards use, so the text wraps round the icons and the column grows to
+   contain them even when the text is shorter. */
 
 /* Placeholder over the empty editable (contentEditable has no native one). */
 .todoPlaceholder {

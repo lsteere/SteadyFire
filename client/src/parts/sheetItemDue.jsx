@@ -4,8 +4,8 @@
 // ============================================================================
 // sheetItemDue.jsx — a to-do item's due date
 // ============================================================================
-// Opened from the calendar button beside an item's Save while it is edited, or
-// from the "Due …" line under it (cards/cardNote.jsx). Laid out like the
+// Opened from an item's ⋮ menu or the "Due …" line under it
+// (cards/cardNote.jsx), on the Organizer page and on Home. Laid out like the
 // reminder sheet: the day with All day beside it, a time when it is not all
 // day, and Show on Coming Up. Header ✕ and Save, as the reminder sheet's:
 // nothing is kept until Save, and ✕ leaves without asking.
@@ -22,10 +22,12 @@
 
 import { useState, useEffect } from 'react';
 import { useT } from '../context/I18nContext.jsx';
+import { useUser } from '../context/UserContext.js';
+import { useOrganizer } from '../context/OrganizerContext.jsx';
 import { parseYmd, isClock, defaultNoticeDays, repeatFields, repeatMoved, repeatStart, repeatProblem,
          noticeForRepeat, nextDueDate } from '../../../shared/DateRules.js';
 import { NO_DUE, SCOPE } from '../utils/organizer.js';
-import { formatWallDate } from '../utils/display.js';
+import { formatWallDate, houseToday } from '../utils/display.js';
 import Sheet from './sheet.jsx';
 import NoticePicker from './pickerNotice.jsx';
 import RepeatPicker from './pickerRepeat.jsx';
@@ -47,17 +49,23 @@ function _draftOf(item, today, defaultNotice) {
 }
 
 /**
- * @param {boolean}  props.open
- * @param {object}   [props.item]         the item whose due date this is
- * @param {number}   props.defaultNotice  a new due date's notice (config, as a reminder's)
- * @param {string}   props.today          'YYYY-MM-DD', house clock
- * @param {object}   [props.snooze]       what keeps it off Coming Up now (utils/dates.js activeSnooze)
- * @param {Function} [props.onShowNow]    put it back on Coming Up now
- * @param {Function} props.onSave(fields)  the due date's fields (utils/organizer.js NO_DUE)
+ * @param {object}   [props.target]   { entry_id, item_id }: the item whose due date this is; null is closed
+ * @param {Function} props.snoozeOf   what keeps it off Coming Up now (hooks/useSnoozeOf.js)
  * @param {Function} props.onClose
  */
-export default function ItemDueSheet({ open, item, defaultNotice, today, snooze, onShowNow, onSave, onClose }) {
+export default function ItemDueSheet({ target, snoozeOf, onClose }) {
     const { t } = useT();
+    const { settings } = useUser();
+    const { todos, patchItem } = useOrganizer();
+    // Read live, so the sheet shows the item as it stands.
+    const item = target
+        ? todos.find(c => c.entry_id === target.entry_id)?.items?.find(it => it.item_id === target.item_id) ?? null
+        : null;
+    const open          = item != null;
+    const today         = houseToday(settings);
+    const defaultNotice = settings?.default_notice_days;
+    const { snooze, onShowNow } = snoozeOf(item?.item_id);
+    const onSave = fields => patchItem(target.entry_id, target.item_id, fields);
     const [D_, setD]        = useState(() => _draftOf(item, today, defaultNotice));
     const [start, setStart] = useState(null);
     useEffect(() => {

@@ -130,7 +130,7 @@ const GROUPS = [
     { key: 'organizer', ICONS: [
         { key: 'todo',       glyph: <TodoListIcon /> },
         { key: 'check',      glyph: <><CircleIcon /><CircleCheckIcon /></> },
-        { key: 'priority',   glyph: <><StarIcon /><StarFilledIcon tone={AMBER} /></> },
+        { key: 'priority',   glyph: <><StarIcon /><span className="btn btn-icon" data-high-priority=""><MenuIcon /></span></> },
         { key: 'due',        glyph: <DueIcon /> },
         { key: 'month',      glyph: <CalendarGridIcon /> },
         { key: 'reminder',   glyph: <ReminderIcon /> },

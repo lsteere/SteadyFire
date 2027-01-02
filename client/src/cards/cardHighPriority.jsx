@@ -27,14 +27,15 @@ export const HP_COLLAPSE_KEY = '__high_priority__';
 // A derived (non-stored) card aggregating every starred-but-unfinished to-do
 // item across the user's visible to-do cards. Each row reuses TodoItem with
 // swipe + drag disabled (null handlers make the swipe hook inert) so the rows
-// behave exactly like their native cards — editable text, star, complete. An
+// behave like their native cards — editable text, high priority, due date,
+// complete. No Move: a row here does not say which list it is in. An
 // item leaves the list the instant it's completed or un-starred (the source
 // list filters done/!high_priority), routed back to its own card by entry_id.
 //
 // The heart puts it on Home. It is a SETTING (`home_high_priority`), not a
 // favourite: this card is derived, so there is no record — and no cid — to
 // favourite. Home draws it only while it has items. No onToggleHome, no heart.
-export default function HighPriorityCard({ items, onItem, onToggleItem, onItemStar, onHome, onToggleHome, collapsed, onToggleCollapsed, focusId, clearFocus }) {
+export default function HighPriorityCard({ items, onItem, onToggleItem, onItemStar, onItemDue, onHome, onToggleHome, collapsed, onToggleCollapsed, focusId, clearFocus }) {
     const { t } = useT();
     return (
         <div className={`card ${styles.noteCard}`}>
@@ -67,6 +68,7 @@ export default function HighPriorityCard({ items, onItem, onToggleItem, onItemSt
                                 onRemove={null}
                                 onArchive={null}
                                 onStar={() => onItemStar(entry.entry_id, item.item_id)}
+                                onDue={() => onItemDue(entry.entry_id, item.item_id)}
                                 focusId={focusId}
                                 clearFocus={clearFocus}
                             />

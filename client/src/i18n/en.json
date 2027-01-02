@@ -346,7 +346,7 @@
   "icons.check": "To do and done",
   "icons.check_does": "Tap the circle when an item is done. Tap it again to undo that.",
   "icons.priority": "High priority",
-  "icons.priority_does": "Marks an item as important. Filled in means it is marked.",
+  "icons.priority_does": "Marks an item as important. Its menu button is then filled in.",
   "icons.due": "Due date",
   "icons.due_does": "Sets the day an item should be done by.",
   "icons.month": "Calendar",

@@ -51,12 +51,13 @@ import DateSheet         from '../parts/sheetDate.jsx';
 import ScopeSheet        from '../parts/sheetScope.jsx';
 import ItemDueSheet      from '../parts/sheetItemDue.jsx';
 import CategoriesSheet   from '../parts/sheetCategories.jsx';
-import { dateRows, nextReminderEdge, activeSnooze, noticeOptions, rowNoticeValue, houseNotes, rowDetails,
+import { dateRows, nextReminderEdge, noticeOptions, rowNoticeValue, houseNotes, rowDetails,
          timeOf, NOTICE_HIDDEN } from '../utils/dates.js';
 import { isRepeating }   from '../../../shared/DateRules.js';
 import { houseNow }      from '../utils/display.js';
 import { useWakeAt }     from '../hooks/useWakeAt.js';
 import { useToggleItem } from '../hooks/useToggleItem.js';
+import { useSnoozeOf }   from '../hooks/useSnoozeOf.js';
 import styles        from './pageOrganizer.module.css';
 import { useT }      from '../context/I18nContext.jsx';
 
@@ -146,23 +147,7 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
             ? (userName(users, E_.owner_user_id) || t('dates.someone')) : null,
     }));
 
-    // The row an open sheet is about, when it is snoozed on Coming Up or
-    // dismissed from it — with the
-    // way to bring it back, since nothing on Home shows it. A holiday's sheet, or a
-    // repeating reminder's, is about the day it was opened at, and only that one
-    // can be snoozed.
-    function snoozeOf(subject_cid, R_ = null) {
-        const live = dateList.find(r => r.subject_cid === subject_cid);
-        const row  = live && R_ ? { ...R_, snooze: live.snooze } : live;
-        return {
-            snooze:    activeSnooze(row, now),
-            onShowNow: async () => {
-                if (!connected) { showToast?.(t('dates.notice_offline')); return; }
-                try { await organizer.setSnooze(row, null); }
-                catch (err) { showToast?.(tError(err)); }
-            },
-        };
-    }
+    const snoozeOf = useSnoozeOf(dateList, now, connected, showToast);
 
     // The date whose Coming Up choice is being made, or null — opened from the
     // "Show on Coming Up" line every row in List view carries (user, 2026-11-24).
@@ -219,11 +204,8 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
     }, [revealId, view]);
 
     // The to-do item whose due date is being set ({ entry_id, item_id }), or
-    // null — read live, so the sheet shows the item as it stands.
+    // null.
     const [dueFor, setDueFor] = useState(null);
-    const dueItem = dueFor
-        ? organizer.todos.find(c => c.entry_id === dueFor.entry_id)?.items?.find(it => it.item_id === dueFor.item_id) ?? null
-        : null;
     async function chooseNotice(value) {
         const R_ = noticeRow;
         setNoticeRow(null);
@@ -379,6 +361,7 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
                         onItem={patchItem}
                         onToggleItem={toggleItem}
                         onItemStar={(entry_id, item_id) => toggleItemField(entry_id, item_id, 'high_priority')}
+                        onItemDue={(entry_id, item_id) => setDueFor({ entry_id, item_id })}
                         onHome={!!settings.home_high_priority}
                         onToggleHome={() => updateSetting('home_high_priority', settings.home_high_priority ? 0 : 1)}
                         collapsed={!!collapsed[HP_COLLAPSE_KEY]}
@@ -474,15 +457,7 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
                         onPick={scope => deleteRow(deleting.R_, scope)} onClose={() => setDeleting(null)} />
 
             {/* A to-do item's due date */}
-            <ItemDueSheet
-                open={dueItem != null}
-                item={dueItem}
-                defaultNotice={settings?.default_notice_days}
-                today={today}
-                {...snoozeOf(dueItem?.item_id)}
-                onSave={fields => patchItem(dueFor.entry_id, dueFor.item_id, fields)}
-                onClose={() => setDueFor(null)}
-            />
+            <ItemDueSheet target={dueFor} snoozeOf={snoozeOf} onClose={() => setDueFor(null)} />
 
             {/* A date's Coming Up choice */}
             <Sheet

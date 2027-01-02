@@ -264,6 +264,10 @@
     --severity-2-ink:    var(--palette-gray-900);
     --severity-3-ink:    var(--palette-white);
 
+    /* ── A high priority to-do item: its ⋮ button's fill, and the dots on it ── */
+    --high-priority:     var(--palette-amber);
+    --high-priority-ink: var(--palette-gray-900);
+
     /* ── Accent (primary action color) ── */
     --accent:           var(--palette-blue-bright);
     --accent-hover:     var(--palette-blue-mid);
@@ -1473,6 +1477,13 @@ h1 img {
     color: var(--severity-ink);
     --icon-color: currentColor;
 }
+/* A high priority to-do item's ⋮ button (cardMenu.jsx). Filled or not is the
+   sign; the colour never stands alone. Here for the same reason. */
+.btn-icon[data-high-priority] {
+    background: var(--high-priority);
+    color: var(--high-priority-ink);
+    --icon-color: currentColor;
+}
 .btn:disabled { color: var(--text-muted); opacity: 0.5; cursor: not-allowed; }
 
 .btn-primary           { background: var(--accent);   color: var(--text-on-accent); }
@@ -2220,7 +2231,7 @@ h1 img {
        top-right corner, so the text shortens its lines beside the badges and
        then continues FULL WIDTH underneath them. A Notes to-do row
        (cardNote.jsx) wears the same two classes, so its text wraps round its
-       flag · star icons the same way.
+       ⋮ menu the same way.
 
    A flex row cannot do that last part: a flex item is a box, and a box can only
    ever sit BESIDE its siblings — which is what pinned every line short of the
@@ -2264,7 +2275,7 @@ h1 img {
    STATUS (protocol / Thread / wifi / battery), not actions, so the one-gap rule
    for clickable clusters does not reach it — and the float is the narrowest
    place on a card, where widening the gap pushes the text it wraps around. The
-   to-do row's cluster is all ACTIONS (flag, move, star, drag), so it keeps
+   to-do row's cluster is all ACTIONS (⋮, or Cancel · Save), so it keeps
    .row-actions' own gap. */
 .card-flow-actions {
     float: right;
