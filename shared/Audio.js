@@ -352,8 +352,13 @@ export function outputEndpointId(output_id) {
  * to add, and the Local adapter deciding which of the configured ones are still
  * plugged in — and a second regex would be a second set of speakers.
  *
- * ⚠ THE `alsa_device` IT BUILDS IS AN IDENTITY, NOT A DESCRIPTION. `hw:N,M` is
- * the exact string config.audio_devices entries carry, which is what makes
+ * ★ THE CARD IS NAMED, NEVER NUMBERED. Linux numbers cards in the order it finds
+ * them, so `hw:3,0` could be another speaker after a restart. The name is the
+ * card's own (`vc4hdmi0`), and ALSA takes it wherever it takes the number. Two
+ * identical USB cards are still named in the order found (`Device`, `Device_1`).
+ *
+ * ⚠ THE `alsa_device` IT BUILDS IS AN IDENTITY, NOT A DESCRIPTION. It is the
+ * exact string config.audio_devices entries carry, which is what makes
  * presence a set membership test. Change the shape here and every configured
  * device reads as unplugged.
  *
@@ -366,29 +371,73 @@ export function outputEndpointId(output_id) {
  * @returns {{card_num: number, device_num: number, name: string, alsa_device: string}[]}
  */
 export function parseAplayOutputs(stdout) {
-    // card N: shortname [Friendly Card Name], device M: shortname [Friendly Device Name]
-    const line_re = /^card\s+(\d+):\s+[^[]*\[([^\]]+)\],\s+device\s+(\d+):/;
+    // card N: id [Friendly Card Name], device M: id [Friendly Device Name]
+    const line_re = /^card\s+(\d+):\s+(\S+)\s+\[([^\]]+)\],\s+device\s+(\d+):/;
     const devices = [];
     for (const line of String(stdout ?? '').split('\n')) {
         const m = line.match(line_re);
         if (!m) continue;
         const card_num   = parseInt(m[1], 10);
-        const device_num = parseInt(m[3], 10);
+        const device_num = parseInt(m[4], 10);
         devices.push({
             card_num,
             device_num,
-            name:        m[2].trim(),
-            alsa_device: `hw:${card_num},${device_num}`,
+            name:        m[3].trim(),
+            alsa_device: `hw:CARD=${m[2]},DEV=${device_num}`,
         });
     }
     return devices;
 }
 
+const _NUMBERED = /^(?:plug)?hw:(\d+)(?:,(\d+))?$/;
+
+/**
+ * config.audio_devices with every card NUMBER replaced by the card's name, or
+ * null when nothing changes. Speakers were saved by number through v0.23.
+ *
+ * ★ ONLY WHAT IS CERTAIN. A number is believed only while the card there still
+ * has the name saved with the speaker; otherwise the one unclaimed card of that
+ * name is taken. Failing both, the entry keeps its number, which matches no
+ * output and so shows as not connected — never as somebody else's speaker.
+ *
+ * ★ `id` NEVER CHANGES: it is what the speaker's cid is made from
+ * (outputEndpointId), so everything aimed at the speaker still is.
+ *
+ * @param {object[]} Devices_  config.audio_devices
+ * @param {object[]} outputs   parseAplayOutputs
+ * @returns {object[]|null}
+ */
+export function nameOutputCards(Devices_, outputs) {
+    const List_   = Devices_ ?? [];
+    const claimed = new Set(List_.map(Device_ => Device_.alsa_device));
+    const named   = new Map();   // position in the list -> the address it takes
+    const take    = (i, Output_) => { named.set(i, Output_.alsa_device); claimed.add(Output_.alsa_device); };
+
+    const numbered = List_.flatMap((Device_, i) => {
+        const m = String(Device_.alsa_device ?? '').match(_NUMBERED);
+        return m ? [{ i, name: Device_.name, card: Number(m[1]), dev: Number(m[2] ?? 0) }] : [];
+    });
+    // Every number that still holds first, so a search by name cannot take a
+    // card that another speaker's number names.
+    for (const { i, name, card, dev } of numbered) {
+        const At_ = outputs.find(o => o.card_num === card && o.device_num === dev);
+        if (At_ && (!name || At_.name === name) && !claimed.has(At_.alsa_device)) take(i, At_);
+    }
+    for (const { i, name, dev } of numbered) {
+        if (named.has(i) || !name) continue;
+        const free = outputs.filter(o => o.name === name && o.device_num === dev && !claimed.has(o.alsa_device));
+        if (free.length === 1) take(i, free[0]);
+    }
+
+    if (named.size === 0) return null;
+    return List_.map((Device_, i) => (named.has(i) ? { ...Device_, alsa_device: named.get(i) } : Device_));
+}
+
 /**
  * The card an ALSA device string lives on, as amixer's `-c` wants it.
  *
- * Accepts the `hw:N,M` identity parseAplayOutputs builds, its `plughw:` form,
- * and the name form (`hw:CARD=Device,DEV=0`). Anything else — `default`, a
+ * Accepts the name form parseAplayOutputs builds (`hw:CARD=Device,DEV=0`), the
+ * number form (`hw:0,0`) and either as `plughw:`. Anything else — `default`, a
  * PCM defined in asound.conf — names no card we can see, so it answers null
  * and the caller leaves that output's mixer alone.
  *

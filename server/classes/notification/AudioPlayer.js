@@ -837,7 +837,7 @@ export class AudioPlayer {
         }
     }
 
-    // Upgrade hw:N,M → plughw:N,M so ALSA's plug layer handles format/rate
+    // Upgrade hw:… → plughw:… so ALSA's plug layer handles format/rate
     // conversion. Required for HDMI and other strict hardware interfaces.
     _resolveDevice(alsa_device) {
         if (!alsa_device) return null;

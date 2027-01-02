@@ -38,7 +38,7 @@
 import { ProtocolAdapter } from './ProtocolAdapter.js';
 import { log }             from '../../../shared/Utils.js';
 import { buildId, parseId } from '../../../shared/cid.js';
-import { outputEndpointId, outputId, outputName, isLocalOutput, defaultOutput,
+import { outputEndpointId, outputId, outputName, isLocalOutput, defaultOutput, nameOutputCards,
          playParts, playCount } from '../../../shared/Audio.js';
 import { NAME as BRAND }  from '../../../shared/Brand.js';
 import { Fabric }          from '../domain/Fabric.js';
@@ -106,6 +106,9 @@ export class LocalAdapter extends ProtocolAdapter {
         });
         log(this.app, 'INFO', 'LocalAdapter.connect',
             `Fabric CID: ${this.Fabric.fabric_cid} — ${this._OUTPUTS.size} audio output(s)`);
+
+        // Before the first play: an address saved by number may name another card now.
+        await this.refreshEndpointAvailability();
 
         if (this._onConnected) await this._onConnected();
         return this.Fabric.fabric_cid;
@@ -765,6 +768,7 @@ export class LocalAdapter extends ProtocolAdapter {
 
         const outputs = await this.app.Notification?.Audio?.listOutputs() ?? [];
         if (outputs.length === 0) return;
+        await this._nameCards(outputs);
 
         const present = new Set(outputs.map(o => o.alsa_device).filter(Boolean));
 
@@ -782,6 +786,33 @@ export class LocalAdapter extends ProtocolAdapter {
         }
 
         this._PRESENT = present;
+    }
+
+    /**
+     * Replace card numbers in config.audio_devices with card names — see
+     * nameOutputCards. Asked on every refresh, not only at startup: a speaker
+     * that was unplugged then is converted when it is plugged back in.
+     *
+     * Waits while anything is sounding, because the player knows what to stop
+     * by its address.
+     */
+    async _nameCards(outputs) {
+        const Named_ = nameOutputCards(this.app.config?.audio_devices, outputs);
+        if (!Named_ || [...this._OUTPUTS.values()].some(Output_ => this._isSounding(Output_))) return;
+
+        Named_.forEach((Device_, i) => {
+            const was = this.app.config.audio_devices[i].alsa_device;
+            if (was !== Device_.alsa_device)
+                log(this.app, 'INFO', 'LocalAdapter.outputs',
+                    `"${outputName(Device_)}" is now addressed by its card's name: ${was} is ${Device_.alsa_device}`);
+        });
+        this.app.config.audio_devices = Named_;
+        this._loadOutputs();
+        try {
+            await this.app.Config.write({});   // writes the live config as it stands
+        } catch (error) {
+            log(this.app, 'ERROR', 'LocalAdapter.outputs', 'Could not save the speakers\' new addresses', error);
+        }
     }
 
     /**
