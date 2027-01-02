@@ -2935,7 +2935,7 @@
   "gettingstarted.holidays_body": "Choose the holidays your household observes. They show on Coming Up and the Organizer, and schedules can skip them or run only on them.",
   "gettingstarted.holidays_body_schedules": "Choose the holidays your household observes. Schedules can skip them or run only on them.",
   "gettingstarted.location_title": "Set the home location",
-  "gettingstarted.location_body": "It tells watches and schedules when the sun rises and sets. A rough location is close enough.",
+  "gettingstarted.location_body": "It sets the server's timezone, so reminders and schedules run at the right time, and tells them when the sun rises and sets. A rough location is close enough.",
   "gettingstarted.routines_title": "Make something happen by itself",
   "gettingstarted.routines_body": "A routine is what to do, such as turning on the porch light. A watch is when to do it, such as when the front door opens.",
   "gettingstarted.invite_title": "Invite your household",

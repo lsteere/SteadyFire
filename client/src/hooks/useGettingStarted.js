@@ -27,8 +27,12 @@
 //
 // ★ THE HELPER APP'S CARD IS THE PHONE'S: only on an Android phone, where the
 // helper can run. No browser can say whether it is installed, so its step is
-// done once it has connected from here (utils/helperApp.js). It waits for no
-// device, and having one does not take it away.
+// done once it has connected from here (utils/helperApp.js). It waits for a
+// network, as "Add your first device" does, but having a device does not take
+// it away.
+//
+// ★ THE ORDER IS THE ORDER TO DO THEM IN (user, 2027-01-02): what everything
+// runs on, then the first device, then what to do with it, then the extras.
 //
 // ★ WHAT IS STORED IS ONLY WHAT SOMEBODY TURNED DOWN: settings.getting_started
 // is the list of dismissed cards, null once the guide is hidden, and absent on
@@ -94,26 +98,31 @@ export function useGettingStarted({ active, connected, devices, routines, watche
 
     const ready = offered && Array.isArray(settings?.protocols) && organizer.hydrated;
     const unready = kind => (onboarding ?? []).some(N => N.kind === kind && !N.ready && hasSubsystemRoute(N.subsystem, user));
+    const networkReady = (onboarding ?? []).some(N => N.ready);
     const wanted = !ready ? [] : [
         ['settings',  !ownDisplay],
+        // It brings the server's timezone with it, which reminders run on, so it
+        // waits for no device.
+        ['location',  !settings.home_location_set && canConfigure],
         ['devices',   !hasDevice && protocolsToSetUp(settings, user).length > 0],
-        ['wifi',      unready('wifi')],
-        ['mesh',      unready('mesh')],
-        ['helper',    helperOffered && helperPossible(user) && !helperRemembered(user)],
-        ['share',     !hasDevice && canAddDevice && !!onboarding],
-        ['add',       !hasDevice && canAddDevice && (onboarding ?? []).some(N => N.ready)],
-        ['organizer', organizer.create && !hasNote],
-        // Holidays show on Coming Up and the Organizer, and a schedule can skip
-        // them, so either the Organizer or a device makes them worth choosing.
-        ['holidays',  (organizer.create || hasDevice) && settings.holidays_on === false && canConfigure],
-        ['location',  hasDevice && !settings.home_location_set && canConfigure],
+        // What a device is for: above the cards about adding more of them.
         ['routines',  hasDevice && !(hasRoutine && hasWatch)
                       && canRun(user, COMMANDS.ROUTINE_CREATE) && canRun(user, COMMANDS.WATCH_CREATE)],
-        // A speaker is for a routine to announce something on.
-        ['audio',     hasDevice && noSpeaker && canConfigure],
+        // Above the networks: a shared device needs neither.
+        ['share',     !hasDevice && canAddDevice && !!onboarding],
+        ['wifi',      unready('wifi')],
+        ['mesh',      unready('mesh')],
+        ['add',       !hasDevice && canAddDevice && networkReady],
+        ['helper',    networkReady && helperOffered && helperPossible(user) && !helperRemembered(user)],
+        ['organizer', organizer.create && !hasNote],
+        // Holidays show on Coming Up and the Organizer, and a schedule can skip
+        // them: worth choosing once there is a device or a note.
+        ['holidays',  (hasDevice || hasNote) && settings.holidays_on === false && canConfigure],
         ['invite',    askAccounts && alone === true],
-        // Last, and only once there is a routine: until then groups, kits and
-        // If / Else mean nothing to anyone.
+        // Last, and only once there is a routine: a speaker is for a routine to
+        // announce something on, and until then groups, kits and If / Else mean
+        // nothing to anyone.
+        ['audio',     hasRoutine && noSpeaker && canConfigure],
         ['features',  hasRoutine && !anyFeatureChosen(settings.features) && canConfigure],
     ];
 

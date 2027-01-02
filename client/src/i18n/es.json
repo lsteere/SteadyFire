@@ -2936,7 +2936,7 @@
   "gettingstarted.holidays_body": "Elige los festivos que celebra tu hogar. Aparecen en Próximamente y en el Organizador, y los horarios pueden omitirlos o funcionar solo en ellos.",
   "gettingstarted.holidays_body_schedules": "Elige los festivos que celebra tu hogar. Los horarios pueden omitirlos o funcionar solo en ellos.",
   "gettingstarted.location_title": "Indica la ubicación del hogar",
-  "gettingstarted.location_body": "Así las vigilancias y los horarios saben cuándo sale y se pone el sol. Basta con una ubicación aproximada.",
+  "gettingstarted.location_body": "Establece la zona horaria del servidor, para que los recordatorios y los horarios funcionen a la hora correcta, y les indica cuándo sale y se pone el sol. Basta con una ubicación aproximada.",
   "gettingstarted.routines_title": "Haz que algo ocurra por sí solo",
   "gettingstarted.routines_body": "Una rutina es lo que hay que hacer, como encender la luz del porche. Una vigilancia es cuándo hacerlo, como cuando se abre la puerta principal.",
   "gettingstarted.invite_title": "Invita a las personas de tu hogar",
