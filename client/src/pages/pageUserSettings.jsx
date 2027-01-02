@@ -14,7 +14,8 @@
 //   Temperature          toggle  Celsius / Fahrenheit
 //   Time Format          toggle  12h / 24h
 //   Date Format          select  MDY / DMY / YMD  (Sheet)
-//   Button Names         select  Wrap / Truncate / Hide  (Sheet) — the Home tile bars
+//   Mode Names, Favorite Routine Names, Calendar Names
+//                        select  how many lines a name may take  (Sheet, utils/nameFit.js)
 //   Notification Prefs   per-event/channel delivery matrix (cardNotificationPrefs)
 //
 // Account identity, password, and Sign Out live on the separate Account
@@ -33,7 +34,7 @@ import { COMMANDS, userCan, canRun, CAP } from '../../../shared/Shared.js';
 import Header          from '../parts/header.jsx';
 import Sheet     from '../parts/sheet.jsx';
 import { MONITOR_ON_HOME, MONITOR_ON_HOME_DEFAULT } from '../parts/monitorVisibility.js';
-import { NAME_FIT_SETTINGS, nameFit } from '../utils/nameFit.js';
+import { NAME_FIT_SETTINGS, nameFit, nameFitText } from '../utils/nameFit.js';
 import CollapseCard    from '../parts/cardCollapse.jsx';
 import NotificationPrefsCard    from '../cards/cardNotificationPrefs.jsx';
 import { useT }        from '../context/I18nContext.jsx';
@@ -68,7 +69,7 @@ export default function UserSettingsPage({ open, send, helperState = null, helpe
     ];
 
     // One setting's choices, as its picker lists them.
-    const namesOptions = S_ => S_.choices.map(v => ({ value: v, label: t(`settings.names_${v}`) }));
+    const namesOptions = S_ => S_.choices.map(v => ({ value: v, label: nameFitText(v, t) }));
 
     const s = settings ?? {};
     // The row shows the CHOICE, not a checkmark, so the setting reads as an
@@ -188,7 +189,7 @@ export default function UserSettingsPage({ open, send, helperState = null, helpe
                         <div key={S_.key} className="drawer-item drawer-item--spread" onClick={() => setNamesPicker(S_.key)}>
                             <span>{t(S_.label)}</span>
                             <span className="row gap-sm">
-                                <span className="dim font-sm">{t(`settings.names_${nameFit(s, S_.key)}`)}</span>
+                                <span className="dim font-sm">{nameFitText(nameFit(s, S_.key), t)}</span>
                                 <span className="dim">›</span>
                             </span>
                         </div>

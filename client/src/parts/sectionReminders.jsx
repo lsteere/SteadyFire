@@ -41,7 +41,7 @@
 //   screen, side by side reading across. Every reminder is
 //   a bar — start time, end time where there is room, then the name — one
 //   unbroken bar across the days it spans, and a week grows to fit its bars
-//   (utils/dates.js calendarWeeks). The name wraps or is cut off by the
+//   (utils/dates.js calendarWeeks). How many lines the name may take is the
 //   person's choice, My Settings › Calendar Names (utils/nameFit.js; user,
 //   2026-12-17); never hidden, since a bar has no icon to say what it is. Tapping a day shows that day
 //   under the grid, the way the lists draw it. In all three views each row's
@@ -88,7 +88,7 @@ import { useState, useRef, useLayoutEffect } from 'react';
 import { useT }     from '../context/I18nContext.jsx';
 import { useUser }  from '../context/UserContext.js';
 import { loadString, saveString } from '../utils/localPrefs.js';
-import { nameFit } from '../utils/nameFit.js';
+import { nameFit, nameFitProps } from '../utils/nameFit.js';
 import SwipeRow     from './rowSwipe.jsx';
 import DateRow      from './rowDate.jsx';
 import DateRowList, { OverlapMark } from './listDateRows.jsx';
@@ -302,7 +302,7 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
         // line (it is what a tap lands on); the day numbers, the bars and the
         // overlap warnings are laid over it and let taps through.
         return (<>
-            <div className={styles.monthGrid} data-names={nameFit(settings, 'calendar_names')}>
+            <div className={styles.monthGrid} {...nameFitProps(nameFit(settings, 'calendar_names'))}>
                 <div className={styles.week}>
                     {Array.from({ length: 7 }, (_, i) => (
                         <div key={i} className={styles.weekday}>{formatWallWeekday(addDays(days[0], i - lead))}</div>

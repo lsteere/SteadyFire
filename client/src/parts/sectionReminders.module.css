@@ -18,8 +18,8 @@
    column gaps), squared off on a side where it carries on into the next or
    last week. Each bar is the start time, then the end time while the bar is
    wide enough, then the name (beside the time when there is room, under it
-   when there is not): one line cut off at the bar's edge, or the whole name
-   wrapped, by the person's Calendar Names setting (.monthGrid[data-names]). */
+   when there is not), on as many lines as the person's Calendar Names setting
+   allows (.monthGrid[data-names]). */
 /* Edge to edge: seven columns need every pixel, so the Month view's cards give
    up the page's side padding, and the side edges and corners that went with it
    (user, 2026-12-22). The two list views keep theirs.
@@ -116,6 +116,7 @@
     container-type: inline-size;
     display: flex;
     flex-wrap: wrap;
+    align-content: flex-start;   /* beside a taller bar, the name stays by its time */
     column-gap: var(--space-xs);
     min-width: 0;
     overflow: hidden;
@@ -171,13 +172,15 @@
     overflow: hidden;
     white-space: nowrap;
 }
-/* Wrap: the whole name on as many lines as it needs; the bar, and so its
-   week, grows to fit. `anywhere`, because a one-day bar on a phone is
-   narrower than many single words. */
-.monthGrid[data-names="wrap"] .entryName {
+/* More than one line: the bar, and so its week, grows to fit. `anywhere`,
+   because a one-day bar on a phone is narrower than many single words. */
+.monthGrid:not([data-names="truncate"]) .entryName {
     white-space: normal;
     overflow-wrap: anywhere;
 }
+/* Cut after the last line allowed, by height: line-clamp would add the "…".
+   The time is not counted. */
+.monthGrid[data-names^="lines_"] .entryName { max-height: calc(var(--name-lines) * 1lh); }
 @container (width < 6rem) {
     .entryEnd { display: none; }
 }

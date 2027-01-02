@@ -52,7 +52,7 @@ import Gate     from './gate.jsx';
 import styles   from './barTile.module.css';
 import { useT } from '../context/I18nContext.jsx';
 import { useUser } from '../context/UserContext.js';
-import { NAME_FIT, nameFit } from '../utils/nameFit.js';
+import { NAME_FIT, nameFit, nameFitProps } from '../utils/nameFit.js';
 
 // ── Tile ─────────────────────────────────────────────────────────────────────
 // One button. Normal mode: long-press fires onPress (the fill-bar across the
@@ -64,10 +64,10 @@ import { NAME_FIT, nameFit } from '../utils/nameFit.js';
 // ★ HOW A NAME FITS IS THE PERSON'S CHOICE (user, 2026-12-14), one setting per
 // bar since 2026-12-17 — My Settings › Mode Names and Favorite Routine Names
 // (utils/nameFit.js holds the choices and defaults):
-//   wrap      the whole name, on as many lines as it needs (the default — the
+//   No limit  the whole name, on as many lines as it needs (the default — the
 //             only choice that always shows all of it)
-//   truncate  one line, cut with "…"
-//   hide      icons only; the name stays the button's accessible name and
+//   1–4 lines cut with "…" after the last
+//   Hide      icons only; the name stays the button's accessible name and
 //             tooltip, and comes back in edit mode, where you arrange tiles
 //             and need to tell them apart. A tile with no icon of its own
 //             keeps its name: every one of them draws the same fallback
@@ -145,7 +145,7 @@ export default function TileBar({
                     {t('tilebar.sort_hint')}
                 </div>
             )}
-            <div className={`tile-bar tile-bar--names-${names}${selectable ? ' tile-bar--selectable' : ''}`}>
+            <div className={`tile-bar${selectable ? ' tile-bar--selectable' : ''}`} {...nameFitProps(names)}>
                 {label && <span className="tile-bar-label font-md dim">{label}</span>}
 
                 <div className={layout === 'grid' ? 'tile-bar-grid' : 'tile-bar-scroll'}>

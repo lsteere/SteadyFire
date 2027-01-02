@@ -2873,13 +2873,20 @@ html[data-stale] .subsystem-icons { opacity: 0.5; }
     cursor: default;
 }
 
-/* How a name fits is the person's setting (My Settings › Button Names), set
-   on the bar as .tile-bar--names-* by barTile.jsx. A centred column item is as
-   wide as its text, so the name is held to the tile's width either way. Wrap
+/* How many lines a name may take is the person's setting (My Settings › Mode
+   Names, Favorite Routine Names), set on the bar as [data-names] and
+   --name-lines (utils/nameFit.js). A centred column item is as
+   wide as its text, so the name is held to the tile's width either way. Wrapping
    breaks a single word too long for the tile rather than letting it run out
    of the button. Hide needs no rule here: the tile renders no name. */
 .tile-btn-name { max-width: 100%; overflow-wrap: anywhere; }
-.tile-bar--names-truncate .tile-btn-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile-bar[data-names="truncate"] .tile-btn-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile-bar[data-names^="lines_"] .tile-btn-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: var(--name-lines);
+    overflow: hidden;
+}
 
 /* ── Mode switching — the picked mode blinks while the switch runs its deselect
       and select routines, which can take several seconds. It is NOT the active
