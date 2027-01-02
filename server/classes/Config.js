@@ -20,7 +20,7 @@ import path            from 'path';
 import { fileURLToPath } from 'url';
 
 import { log, setDebug } from '../../shared/Utils.js';
-import { EVENTS, SWIPE_CANCEL_SECONDS_DEFAULT, SWIPE_HOLD_MS_DEFAULT, TOGGLE_HOLD_MS_DEFAULT, BACKUP_TIME_SPEC_DEFAULT, FEATURES, featureOn } from '../../shared/Shared.js';
+import { EVENTS, SWIPE_CANCEL_SECONDS_DEFAULT, SWIPE_HOLD_MS_DEFAULT, TOGGLE_HOLD_MS_DEFAULT, BACKUP_TIME_SPEC_DEFAULT, FEATURES, featureOn, PWA_PORT_MIN, PWA_PORT_MAX } from '../../shared/Shared.js';
 import { repeatLimits } from '../../shared/RoutineBlocks.js';
 import { parseSpec } from '../../shared/TimeSpec.js';
 import { defaultNoticeDays, houseNoticeDays } from '../../shared/DateRules.js';
@@ -262,9 +262,9 @@ export function portProblems(patch, { uid = process.getuid?.() } = {}) {
         if (!Object.prototype.hasOwnProperty.call(patch ?? {}, key)) continue;
 
         const value = patch[key];
-        if (!Number.isInteger(value) || value < 1 || value > 65535) {
+        if (!Number.isInteger(value) || value < 1 || value > PWA_PORT_MAX) {
             problems.push({ key, reason: 'range' });
-        } else if (value < 1024 && uid !== 0) {
+        } else if (value < PWA_PORT_MIN && uid !== 0) {
             problems.push({ key, reason: 'privileged' });
         }
     }
@@ -292,14 +292,14 @@ const _PORT_MESSAGE = {
  * restarts, which is why the unit also carries StartLimitBurst. This catches the
  * common, immediately-diagnosable case while someone is watching.
  */
-export async function assertBindable(port, key) {
+export async function assertBindable(port) {
     await new Promise((resolve, reject) => {
         const probe = net.createServer();
         probe.unref();
         probe.once('error', err => reject(new Error(
             err?.code === 'EADDRINUSE'
-                ? `${key} ${port} is already in use by another program.`
-                : `${key} ${port} cannot be opened (${err?.code ?? err?.message}).`)));
+                ? `Port ${port} is already in use by another program.`
+                : `Port ${port} cannot be opened (${err?.code ?? err?.message}).`)));
         probe.listen(port, () => probe.close(resolve));
     });
 }
@@ -642,7 +642,7 @@ export class Config {
         for (const key of PORT_KEYS) {
             if (!Object.prototype.hasOwnProperty.call(patch ?? {}, key)) continue;
             if (patch[key] === this.App.config?.[key]) continue;
-            await assertBindable(patch[key], key);
+            await assertBindable(patch[key]);
         }
 
         if (beforeMerge) await beforeMerge();

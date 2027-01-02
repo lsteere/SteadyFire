@@ -623,6 +623,12 @@ export function anyFeatureChosen(features) {
     return FEATURES.some(key => !_ON_AT_INSTALL.has(key) && featureOn(features, key));
 }
 
+// The port the app is served on (config.pwaPort). The server runs unprivileged,
+// so nothing below PWA_PORT_MIN can be opened (Config.js portProblems).
+export const PWA_PORT_DEFAULT = 8443;
+export const PWA_PORT_MIN     = 1024;
+export const PWA_PORT_MAX     = 65535;
+
 // How a new account sees the app until it says otherwise (UserService). Shared
 // so Getting Started can tell whether somebody has made these their own.
 export const DISPLAY_SETTINGS_DEFAULT = {

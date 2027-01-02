@@ -14,7 +14,7 @@
 //   focus      — deep-link section to scroll to on open (e.g. 'bluetooth')
 
 import { useState, useEffect } from 'react';
-import { COMMANDS, canRun, userCan, CAP, SWIPE_CANCEL_SECONDS_DEFAULT, SWIPE_HOLD_MS_DEFAULT, HEALTH_TEMP_LIMIT_C_DEFAULT, HEALTH_MEMORY_LOW_PERCENT_DEFAULT, HEALTH_DISK_LOW_PERCENT_DEFAULT, TOGGLE_HOLD_MS_DEFAULT, STATE_VERIFY_HOLD_SECONDS_DEFAULT, OFFLINE_RECHECK_SECONDS_DEFAULT, OFFLINE_RECHECK_MIN_SECONDS, STUCK_MINUTES_DEFAULT, FEATURES, featureOn, RETENTION_DAYS_DEFAULT, retentionDays } from '../../../shared/Shared.js';
+import { COMMANDS, canRun, userCan, CAP, SWIPE_CANCEL_SECONDS_DEFAULT, SWIPE_HOLD_MS_DEFAULT, HEALTH_TEMP_LIMIT_C_DEFAULT, HEALTH_MEMORY_LOW_PERCENT_DEFAULT, HEALTH_DISK_LOW_PERCENT_DEFAULT, TOGGLE_HOLD_MS_DEFAULT, STATE_VERIFY_HOLD_SECONDS_DEFAULT, OFFLINE_RECHECK_SECONDS_DEFAULT, OFFLINE_RECHECK_MIN_SECONDS, STUCK_MINUTES_DEFAULT, FEATURES, featureOn, PWA_PORT_DEFAULT, PWA_PORT_MIN, PWA_PORT_MAX, RETENTION_DAYS_DEFAULT, retentionDays } from '../../../shared/Shared.js';
 import { repeatLimits } from '../../../shared/RoutineBlocks.js';
 import { defaultOutput, outputName } from '../../../shared/Audio.js';
 import { useUser }             from '../context/UserContext.js';
@@ -34,6 +34,7 @@ import { CancelIcon } from '../utils/Icons.jsx';
 import { appliedAdapter, isAdapterDirty, isAdapterChanged, isAdapterActive } from '../parts/bluetoothAdapter.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useConfigSave }   from '../hooks/useConfigSave.jsx';
+import { useServerMove }   from '../hooks/useServerMove.jsx';
 import { patchRestarts }   from '../../../shared/ConfigRestart.js';
 import { useT }                from '../context/I18nContext.jsx';
 import { loadString, saveString } from '../utils/localPrefs.js';
@@ -370,7 +371,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                 setAudioDevices(c.audio_devices ?? []);
                 setDefaultDeviceId(c.default_audio_device ?? null);
                 setVolume(c.default_volume ?? 80);
-                setNetworkDraft({ pwaPort: c.pwaPort ?? 8443 });
+                setNetworkDraft({ pwaPort: c.pwaPort ?? PWA_PORT_DEFAULT });
                 setInviteDraft({
                     invite_expiry_days: String(c.invite?.invite_expiry_days ?? 7),
                     reset_expiry_hours: String(c.invite?.reset_expiry_hours ?? 24),
@@ -447,7 +448,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
     );
 
     const networkDirty = configRef !== null && JSON.stringify(networkDraft) !== JSON.stringify({
-        pwaPort: configRef.pwaPort ?? 8443,
+        pwaPort: configRef.pwaPort ?? PWA_PORT_DEFAULT,
     });
 
     const noticesDirty = configRef !== null
@@ -494,7 +495,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
         email: { dirty: emailChanged,   patch: () => ({ email: { ...emailDraft, ...(emailPassword ? { password: emailPassword } : {}) } }) },
         tts: { dirty: ttsDirty,       patch: () => ({ piper_model: selectedModel?.path ?? null, sounds_dir: ttsDraft.sounds_dir }) },
         audio: { dirty: audioDirty,     patch: audioPatch },
-        network: { dirty: networkDirty,   patch: () => ({ pwaPort: Number(networkDraft.pwaPort) }) },
+        network: { dirty: networkDirty,   patch: networkPatch },
         invite: { dirty: inviteDirty,    patch: () => ({ invite: {
             invite_expiry_days: parseInt(inviteDraft.invite_expiry_days, 10),
             reset_expiry_hours: parseInt(inviteDraft.reset_expiry_hours, 10),
@@ -523,6 +524,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
         bodyKey: 'serverconfig.discard_body',
     });
     const { save, saving, restartModal } = useConfigSave({ saved, showToast });
+    const { portWarning, followTo, moveModal } = useServerMove();
 
     // A card's "Restart required" badge, by the rule Save asks by. A card that
     // cannot say what it would write yet has nothing to restart for.
@@ -555,8 +557,10 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
     }
 
     function writeAll(patch) {
+        const old_port = configRef.pwaPort ?? PWA_PORT_DEFAULT;
         save({
             restarts: patchRestarts(patch, currentTz),
+            warning:  patch.pwaPort ? portWarning(old_port, patch.pwaPort) : null,
             write: async () => {
                 // The dates first: they never restart, and a refused one stops
                 // the Save before any config is written. Their baseline is the
@@ -576,6 +580,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                         setCalendarRef(prev => ({ ...prev, enabled: patch.holiday_sets }));
                         loadCalendar().catch(() => {});
                     }
+                    if (patch.pwaPort) followTo(old_port, patch.pwaPort);
                 }
             },
         });
@@ -672,6 +677,16 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
     }
 
     // The server's name: trimmed, and none at all when blank (the brand alone).
+    // The server refuses these too; asked here so the restart question never
+    // names an address nobody could open.
+    function networkPatch() {
+        const port = networkDraft.pwaPort;
+        if (!Number.isInteger(port) || port < PWA_PORT_MIN || port > PWA_PORT_MAX) {
+            throw new Error(t('serverconfig.port_invalid', { min: PWA_PORT_MIN, max: PWA_PORT_MAX }));
+        }
+        return { pwaPort: port };
+    }
+
     function namePatch() {
         if (!isValidServerName(nameDraft)) {
             throw new Error(t('serverconfig.server_name_too_long', { max: SERVER_NAME_MAX }));
@@ -1084,18 +1099,14 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                 {/* ── Network / Ports ─────────────────────────────────────── */}
                 <CollapseCard title={<>{t('serverconfig.network_ports')} {restartBadge(Sections_.network)}</>} persistKey="serverconfig.network">
 
-                    {[
-                        { key: 'pwaPort', label: t('serverconfig.pwa_port')    },
-                    ].map(({ key, label }) => (
-                        <div key={key} className="drawer-item drawer-item--stack">
-                            <span className="dim font-sm">{label}</span>
-                            <input
-                                type="number"
-                                value={networkDraft[key] ?? ''}
-                                onChange={e => setNetworkDraft(prev => ({ ...prev, [key]: Number(e.target.value) }))}
-                            />
-                        </div>
-                    ))}
+                    <div className="drawer-item drawer-item--stack">
+                        <FieldInfo labelKey="serverconfig.port" descKey="serverconfig.help_port" />
+                        <input
+                            type="number"
+                            value={networkDraft.pwaPort || ''}
+                            onChange={e => setNetworkDraft(prev => ({ ...prev, pwaPort: Number(e.target.value) }))}
+                        />
+                    </div>
                 </CollapseCard>
 
                 {/* ── Remote Access (its own card; acts at once, no Save) ──── */}
@@ -1877,6 +1888,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
             />
 
             {restartModal}
+            {moveModal}
             <ModalConfirm
                 open={!!datesInUse}
                 title={t('specialdates.in_use_title')}

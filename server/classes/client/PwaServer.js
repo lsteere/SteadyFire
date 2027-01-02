@@ -330,7 +330,10 @@ const _POLICY_HOST = /^[a-z0-9.-]+(:\d{1,5})?$/i;
  *                        plays nothing.
  *   connect-src        — the socket is named explicitly: not every browser reads
  *                        'self' as covering ws:/wss:, and a refused socket is the
- *                        whole app gone.
+ *                        whole app gone. The same host on any port, where the
+ *                        page was opened by port: after the port is changed the
+ *                        page asks the new one until it answers
+ *                        (client useServerMove.jsx).
  *   frame-ancestors    — never drawn inside another site's page, where a
  *                        HOLD-to-fire tile is exactly what clickjacking aims at.
  *                        X-Frame-Options says the same to older browsers.
@@ -342,14 +345,17 @@ const _POLICY_HOST = /^[a-z0-9.-]+(:\d{1,5})?$/i;
  */
 function _securityHeaders(req, secure) {
     const host   = req.headers.host ?? '';
-    const socket = _POLICY_HOST.test(host) ? ` ws://${host} wss://${host}` : '';
+    const named  = _POLICY_HOST.test(host);
+    const socket = named ? ` ws://${host} wss://${host}` : '';
+    const [hostname, port] = host.split(':');
+    const moved  = named && port ? ` ${secure ? 'https' : 'http'}://${hostname}:*` : '';
     const policy = [
         "default-src 'self'",
         "script-src 'self'",
         "style-src 'self' 'unsafe-inline'",
         "img-src 'self' data: blob:",
         "media-src 'self' blob:",
-        `connect-src 'self'${socket}`,
+        `connect-src 'self'${socket}${moved}`,
         "object-src 'none'",
         "base-uri 'none'",
         "form-action 'self'",

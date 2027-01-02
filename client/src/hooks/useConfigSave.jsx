@@ -22,6 +22,8 @@
 //     const { save, saving, restartModal } = useConfigSave({ saved, showToast });
 //     save({ restarts: patchRestarts(patch, tz), write: async () => { … } });
 //     …{restartModal}
+// `warning` replaces what the restart question says, for a save that does more
+// than restart (a new port: useServerMove.jsx).
 // ============================================================================
 
 import { useState } from 'react';
@@ -31,7 +33,7 @@ import { useT } from '../context/I18nContext.jsx';
 export function useConfigSave({ saved, showToast }) {
     const { t } = useT();
     const [saving,  setSaving]  = useState(false);
-    const [pending, setPending] = useState(null);   // the write waiting on the restart confirm
+    const [pending, setPending] = useState(null);   // the save waiting on the restart confirm
 
     async function run(write, restarts) {
         setSaving(true);
@@ -45,8 +47,8 @@ export function useConfigSave({ saved, showToast }) {
         }
     }
 
-    function save({ restarts, write }) {
-        if (restarts) setPending(() => write);
+    function save({ restarts, write, warning = null }) {
+        if (restarts) setPending({ write, warning });
         else run(write, false);
     }
 
@@ -54,9 +56,9 @@ export function useConfigSave({ saved, showToast }) {
         <ModalConfirm
             open={!!pending}
             title={t('serverconfig.restart_title')}
-            body={t('serverconfig.restart_body')}
+            body={pending?.warning ?? t('serverconfig.restart_body')}
             confirmLabel={t('serverconfig.restart_confirm')}
-            onConfirm={() => { const write = pending; setPending(null); run(write, true); }}
+            onConfirm={() => { const { write } = pending; setPending(null); run(write, true); }}
             onCancel={() => setPending(null)}
         />
     );
