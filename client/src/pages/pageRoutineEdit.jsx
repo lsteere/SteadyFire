@@ -2718,6 +2718,11 @@ export default function RoutineEditPage({
                                                             {action.execution_order}: {(ACTION_TYPE_LABEL_KEYS[action.action_type] ? t(ACTION_TYPE_LABEL_KEYS[action.action_type]) : action.action_type).toUpperCase()}
                                                         </span>
                                                         <div className="row-actions">
+                                                            {action.on_error === 'abort' && !action.is_parallel && <span className={styles.onErrorBadge}>{t('routineedit.stops_on_error')}</span>}
+                                                            {/* Structural, not color-coded — the badge says
+                                                                what the line does to the ORDER, and the list
+                                                                has to stay readable without relying on hue. */}
+                                                            {!!action.is_parallel && <span className={styles.parallelBadge}>{t('routineedit.dont_wait_badge')}</span>}
                                                             {/* + adds a step at the end of this branch —
                                                                 just above the Else or the End. */}
                                                             {!actionForm && (opensBlock(action) || action.action_type === BLOCK.ELSE) && (
@@ -2739,11 +2744,6 @@ export default function RoutineEditPage({
                                                                 && action.action_type !== BLOCK.END_REPEAT
                                                                 && <span className="font-sm dim">{actionSummary(action, devices, routines, groups, modes, { labelFor: fromCid, audienceOptions, settings, soundNames }, t)}</span>
                                                         }
-                                                        {action.on_error === 'abort' && !action.is_parallel && <span className={styles.onErrorBadge}>{t('routineedit.stops_on_error')}</span>}
-                                                        {/* Structural, not color-coded — the badge says
-                                                            what the line does to the ORDER, and the list
-                                                            has to stay readable without relying on hue. */}
-                                                        {!!action.is_parallel && <span className={styles.parallelBadge}>{t('routineedit.dont_wait_badge')}</span>}
                                                     </div>
                                                 </SwipeRow>
                                             </div>
