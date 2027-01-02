@@ -40,6 +40,7 @@
 //   requireReadableCode(setup_code)            throws when a digit of it is wrong
 //   commissionWithCode(setup_code, Hooks_)     pair the device a code names
 //   can_remove_node / removeNode(node_id)      unpair, IF this protocol owns pairing
+//   lists_every_node                           is a node left out of getNodeList() gone for good
 //
 // Firmware interface -- the DEVICE's own firmware, IF this protocol updates it:
 //   can_update_firmware                        does this protocol update firmware
@@ -487,6 +488,20 @@ export class ProtocolAdapter {
      * @returns {boolean}
      */
     get can_remove_node() {
+        return false;
+    }
+
+    /**
+     * Is a node that getNodeList() leaves out gone for good?
+     *
+     * Default false: a list read over a network can come back short, so a node
+     * missing from it is only marked offline. True only where the list cannot
+     * be wrong — this server's own speakers, listed from its own config — and
+     * there the sync removes the node.
+     *
+     * @returns {boolean}
+     */
+    get lists_every_node() {
         return false;
     }
 

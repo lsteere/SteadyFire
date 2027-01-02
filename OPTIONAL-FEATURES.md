@@ -4,7 +4,7 @@ Everything here is opt-in — a fresh install runs happily with none of it.
 
 **Almost all of it is configured in the app, no file editing required.** Open
 **System Settings** from the menu and you'll find cards for Protocol Adapters
-(Matter, YoLink), Email (SMTP), Voice / TTS, Audio Devices, and Network /
+(Matter, YoLink), Email (SMTP), Voice / TTS, Speakers, and Network /
 Ports. The app writes any secrets (passwords, API keys) to
 `/opt/steadyfire/.env` for you and restarts the server when a change needs it.
 
@@ -150,7 +150,7 @@ and `<name>.onnx.json`, and must sit in `<prefix>/voices` for the service to
 find them by name.
 
 Everything after that is in the app under **System Settings → Voice / TTS**: pick
-your installed voice, choose the output under **Audio Devices**, and hit the
+your installed voice, choose the output under **Speakers**, and hit the
 built-in test phrase to confirm sound comes out. Changing the voice there takes
 effect on the next sentence — no restart.
 

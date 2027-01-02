@@ -38,7 +38,8 @@
 import { ProtocolAdapter } from './ProtocolAdapter.js';
 import { log }             from '../../../shared/Utils.js';
 import { buildId, parseId } from '../../../shared/cid.js';
-import { outputEndpointId, playParts, playCount } from '../../../shared/Audio.js';
+import { outputEndpointId, outputId, outputName, isLocalOutput, defaultOutput,
+         playParts, playCount } from '../../../shared/Audio.js';
 import { NAME as BRAND }  from '../../../shared/Brand.js';
 import { Fabric }          from '../domain/Fabric.js';
 
@@ -140,16 +141,14 @@ export class LocalAdapter extends ProtocolAdapter {
         const Devices_ = this.app.config?.audio_devices ?? [];
 
         for (const Device_ of Devices_) {
-            // device_type defaults to 'local'; anything else (a Chromecast) is
-            // not something this adapter can sound yet, so it gets no service
-            // rather than a service that always fails.
-            if ((Device_.device_type ?? 'local') !== 'local') continue;
-
-            const output_id  = Device_.id ?? Device_.alsa_device;
-            if (!output_id) {
-                log(this.app, 'WARN', 'LocalAdapter.outputs', 'Audio device with no id — skipped');
+            // One this adapter cannot sound gets no service rather than a
+            // service that always fails.
+            if (!isLocalOutput(Device_)) {
+                if (outputId(Device_) === null)
+                    log(this.app, 'WARN', 'LocalAdapter.outputs', 'Audio device with no id — skipped');
                 continue;
             }
+            const output_id  = outputId(Device_);
             const endpoint_id = outputEndpointId(output_id);
             if (this._OUTPUTS.has(endpoint_id)) {
                 log(this.app, 'ERROR', 'LocalAdapter.outputs',
@@ -160,11 +159,17 @@ export class LocalAdapter extends ProtocolAdapter {
             this._OUTPUTS.set(endpoint_id, {
                 output_id,
                 alsa_device:      Device_.alsa_device ?? null,
-                name:             Device_.user_name || Device_.name || output_id,
+                name:             outputName(Device_),
                 piper_model:      Device_.piper_model ?? null,
                 start_silence_ms: Device_.start_silence_ms ?? 0,
             });
         }
+    }
+
+    // The list is built from config.audio_devices, so leaving the node out means
+    // the last speaker was removed there — never that it could not be reached.
+    get lists_every_node() {
+        return true;
     }
 
     // The node is this machine.
@@ -252,6 +257,12 @@ export class LocalAdapter extends ProtocolAdapter {
         const endpoint_id = outputEndpointId(output_id);
         if (!this.Fabric || !this._OUTPUTS.has(endpoint_id)) return null;
         return buildId(this.Fabric.fabric_cid, LocalAdapter.NODE_ID, endpoint_id, LocalAdapter.ONOFF_CLUSTER_ID);
+    }
+
+    /** The same, for the server's default speaker — see defaultOutput. */
+    defaultAnnunciatorCid() {
+        const Default_ = defaultOutput(this.app.config?.audio_devices, this.app.config?.default_audio_device);
+        return Default_ ? this.annunciatorClusterCid(outputId(Default_)) : null;
     }
 
     /**

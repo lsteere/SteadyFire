@@ -1205,7 +1205,7 @@ async function _describeNotifyParam(app, action, key) {
 export function annunciatorClusterCid(app, annunciator_cid) {
     if (!annunciator_cid) return null;
     if (annunciator_cid === TARGET.SPEAKER) {
-        return app.Local?.annunciatorClusterCid(app.config?.default_audio_device) ?? null;
+        return app.Local?.defaultAnnunciatorCid() ?? null;
     }
     if (isGroupCid(annunciator_cid)) {
         return app.Group?.getGroup(annunciator_cid)?.members?.[0] ?? null;

@@ -438,10 +438,10 @@ export const COMMANDS = {
 
 // A command that only ASKS — it changes nothing in the house or in any record.
 // Read by name, so a new reader needs no entry here: get…, status, list, …List,
-// ping. The client uses it to tell a person "that was not sent" only for what
+// ping, enumerate. The client uses it to tell a person "that was not sent" only for what
 // they asked the server to DO (useWebSocket's onUnreachable), and the editor
 // scanner (test/editorSaves.test.js) uses it for what an editor may send.
-const _READ_COMMAND = /\.(get[A-Za-z]*|status|list|[a-z]+List|ping)$/;
+const _READ_COMMAND = /\.(get[A-Za-z]*|status|list|[a-z]+List|ping|enumerate)$/;
 export function isReadCommand(wire) {
     return _READ_COMMAND.test(wire ?? '');
 }

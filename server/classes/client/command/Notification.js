@@ -46,6 +46,7 @@ export function notificationHandlers(app) {
                 alsa_device: params.alsa_device ?? null,
                 piper_model: params.piper_model ?? null,
                 volume:      params.volume      ?? null,
+                start_silence_ms: params.start_silence_ms ?? null,
             };
             return await app.Notification.test(params.channel_type, params.user_id ?? null, force, options);
         },

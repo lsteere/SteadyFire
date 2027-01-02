@@ -834,7 +834,10 @@ export class SyncService {
 
         // Any nodes remaining in tracked_nodes were not found this sync pass.
         for (const [node_cid, status] of tracked_nodes) {
-            if (status === 1) {
+            if (Adapter.lists_every_node) {
+                await this.removeNodeByCid(node_cid, REMOVED_HOW.DELETED);
+                this.App.broadcastEvent(EVENTS.DEVICE_REMOVED, { node_cid });
+            } else if (status === 1) {
                 log(this.App, 'INFO', 'SyncService._syncNodes', `Node not found in sync — marking offline: ${node_cid}`);
                 await this._handleNodeOffline(node_cid);
             } else {

@@ -608,7 +608,7 @@ export class Config {
         if (bad_output) {
             throw new Error(
                 `"${bad_output.alsa_device}" is not a sound output. `
-                + 'Add speakers with Scan for Devices.');
+                + 'Add speakers on the Speakers card.');
         }
 
         // The server name goes under every phone's icon (shared/Manifest.js).

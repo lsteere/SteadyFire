@@ -16,21 +16,21 @@
 import { useState, useEffect } from 'react';
 import { COMMANDS, canRun, userCan, CAP, SWIPE_CANCEL_SECONDS_DEFAULT, SWIPE_HOLD_MS_DEFAULT, HEALTH_TEMP_LIMIT_C_DEFAULT, HEALTH_MEMORY_LOW_PERCENT_DEFAULT, HEALTH_DISK_LOW_PERCENT_DEFAULT, TOGGLE_HOLD_MS_DEFAULT, STATE_VERIFY_HOLD_SECONDS_DEFAULT, OFFLINE_RECHECK_SECONDS_DEFAULT, OFFLINE_RECHECK_MIN_SECONDS, STUCK_MINUTES_DEFAULT, FEATURES, featureOn, RETENTION_DAYS_DEFAULT, retentionDays } from '../../../shared/Shared.js';
 import { repeatLimits } from '../../../shared/RoutineBlocks.js';
-import { DEFAULT_START_SILENCE_MS } from '../../../shared/Audio.js';
+import { defaultOutput, outputName } from '../../../shared/Audio.js';
 import { useUser }             from '../context/UserContext.js';
 import Page                    from '../parts/page.jsx';
 import { RestartBadge, SectionError, CommandFixBox, sudoersSetupCmd, SectionHeading, FieldInfo, ToggleRow } from '../parts/configComponents.jsx';
 import SaveButton              from '../parts/buttonSave.jsx';
 import Sheet             from '../parts/sheet.jsx';
-import SwipeRow           from '../parts/rowSwipe.jsx';
 import CollapseCard            from '../parts/cardCollapse.jsx';
 import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
 import RemoteAccessCard        from '../cards/cardRemoteAccess.jsx';
+import SpeakersSection, { warmUpMs } from '../parts/sectionSpeakers.jsx';
 import SpecialDatesSection     from '../parts/sectionSpecialDates.jsx';
 import ModalConfirm            from '../parts/modalConfirm.jsx';
 import Gate                    from '../parts/gate.jsx';
 import PasswordInput           from '../parts/inputPassword.jsx';
-import { DeleteIcon, CancelIcon } from '../utils/Icons.jsx';
+import { CancelIcon } from '../utils/Icons.jsx';
 import { appliedAdapter, isAdapterDirty, isAdapterChanged, isAdapterActive } from '../parts/bluetoothAdapter.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useConfigSave }   from '../hooks/useConfigSave.jsx';
@@ -241,7 +241,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
     const [dbPassword,    setDbPassword]    = useState(null);
     const [emailPassword, setEmailPassword] = useState(null);
 
-    const [audioError,    setAudioError]    = useState('');   // Scan's — an action
     const [locationError, setLocationError] = useState('');   // the place / zone lookups'
     const [locating,      setLocating]      = useState(false);  // browser geolocation in progress
     const [citySearch,    setCitySearch]    = useState('');     // free-text place query
@@ -281,30 +280,11 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
     const [ttsTestStatus, setTtsTestStatus] = useState(null); // null | 'sending' | 'ok' | 'error'
     const [ttsTestError,  setTtsTestError]  = useState(null);
 
-    // Audio device test
-    const [audioTestingId, setAudioTestingId] = useState(null); // alsa_device string | null
-    const [audioTestError, setAudioTestError] = useState(null);
-
     // Piper model picker
     const [selectedModel,      setSelectedModel]      = useState(null); // { name, path }
     const [piperModels,        setPiperModels]        = useState([]);
     const [piperModelsLoading, setPiperModelsLoading] = useState(false);
     const [modelSheetOpen,     setModelSheetOpen]     = useState(false);
-
-    // Audio scan
-    const [scanning,      setScanning]      = useState(false);
-    const [scanResults,   setScanResults]   = useState([]);
-    const [scanSheetOpen, setScanSheetOpen] = useState(false);
-
-    // config id -> is that speaker still plugged in. From the SERVER, which
-    // holds the one membership test (LocalAdapter.isEndpointAvailable) — diffing
-    // scanResults against audioDevices here would be a second copy of it, free
-    // to say a speaker is fine while the adapter has it marked missing.
-    //
-    // ⚠ Deliberately NOT merged into `audioDevices`. That array is saved
-    // straight back to config.json, so a derived flag riding inside it would be
-    // written out as a setting.
-    const [outputPresent, setOutputPresent] = useState({});
 
     // The holidays are the server's to compute, so the card shows them as last
     // saved; a read, sent again after a Save that changed the sets.
@@ -389,12 +369,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                 setPiperModels([]);
                 setAudioDevices(c.audio_devices ?? []);
                 setDefaultDeviceId(c.default_audio_device ?? null);
-                // A missing speaker is worth knowing about WITHOUT pressing
-                // Scan — the whole failure is that nobody goes looking. Silent
-                // on error: an unreadable probe leaves every row unmarked,
-                // which reads as "fine", and guessing "missing" from a failed
-                // request would flag every speaker on a transient.
-                readOutputs().catch(() => {});
                 setVolume(c.default_volume ?? 80);
                 setNetworkDraft({ pwaPort: c.pwaPort ?? 8443 });
                 setInviteDraft({
@@ -688,7 +662,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
         // would leave the card permanently dirty against the numbers it saved.
         const Devices_ = audioDevices.map(d => ({
             ...d,
-            start_silence_ms: Math.max(0, Math.round(Number(d.start_silence_ms)) || 0),
+            start_silence_ms: warmUpMs(d.start_silence_ms),
         }));
         return {
             audio_devices:        Devices_,
@@ -937,7 +911,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
     async function handleTtsTest() {
         setTtsTestStatus('sending');
         setTtsTestError(null);
-        const defaultDevice = audioDevices.find(d => d.id === defaultDeviceId);
+        const defaultDevice = defaultOutput(audioDevices, defaultDeviceId);
         try {
             await send(COMMANDS.NOTIFICATION_TEST, {
                 channel_type: 'audio',
@@ -951,77 +925,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
             setTtsTestStatus('error');
             setTtsTestError(e.message);
         }
-    }
-
-    async function handleAudioDeviceTest(alsa_device) {
-        setAudioTestingId(alsa_device ?? 'default');
-        setAudioTestError(null);
-        try {
-            // No sound named on purpose: this button tests a SPEAKER, and the
-            // server plays its configured default. A name here would be a
-            // second place a sound is spelled, which is how it came to be
-            // spelled wrong.
-            await send(COMMANDS.NOTIFICATION_TEST, {
-                channel_type: 'audio',
-                volume,
-                ...(alsa_device ? { alsa_device } : {}),
-            });
-        } catch (e) {
-            setAudioTestError(`${alsa_device ?? 'default'}: ${e.message}`);
-        } finally {
-            setAudioTestingId(null);
-        }
-    }
-
-    // The one call that answers both "what could I add" and "is what I have
-    // still there". Scan opens the sheet with it; the page load just reads the
-    // presence half. Two callers, one answer — the alternative was a second
-    // request whose reply could disagree with this one.
-    async function readOutputs() {
-        const result = await send(COMMANDS.SYSTEM_APLAY_ENUMERATE);
-        setScanResults(result.devices || []);
-        setOutputPresent(Object.fromEntries(
-            (result.configured || []).map(c => [c.id, c.present !== false])));
-        return result;
-    }
-
-    async function handleScan() {
-        setScanning(true);
-        try {
-            await readOutputs();
-            setScanSheetOpen(true);
-        } catch (e) { setAudioError(e.message || t('serverconfig.scan_failed')); }
-        finally { setScanning(false); }
-    }
-
-    // One definition of removing a speaker, called by both the row's Remove
-    // button and its swipe.
-    //
-    // Clearing the default when it was this device is the part that matters: a
-    // default_audio_device pointing at an output that no longer exists resolves
-    // to no annunciator and no config device, so an alert action that names no
-    // device of its own has nowhere to sound. (Null is the safe direction —
-    // _sendAudio then falls back to every configured device rather than none.)
-    // Staged like every other edit on this card; nothing leaves until Save.
-    function removeAudioDevice(idx) {
-        const gone = audioDevices[idx];
-        setAudioDevices(prev => prev.filter((_, i) => i !== idx));
-        if (gone && gone.id === defaultDeviceId) setDefaultDeviceId(null);
-    }
-
-    function addScannedDevice(alsa_device) {
-        const found = scanResults.find(d => d.alsa_device === alsa_device);
-        if (!found) return;
-        setAudioDevices(prev => [...prev, {
-            id:               alsa_device,
-            name:             found.name,
-            user_name:        found.name,
-            alsa_device:      found.alsa_device,
-            // Padded from the start rather than at 0 — see DEFAULT_START_SILENCE_MS.
-            // The row below it is where the admin tunes it by ear.
-            start_silence_ms: DEFAULT_START_SILENCE_MS,
-        }]);
-        setScanSheetOpen(false);
     }
 
     // ---- Render -------------------------------------------------------------
@@ -1398,182 +1301,18 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                     </div>
                 </CollapseCard>
 
-                {/* ── Audio Devices ────────────────────────────────────────── */}
+                {/* ── Speakers ─────────────────────────────────────────────── */}
                 <CollapseCard
-                    title={t('serverconfig.audio_devices')}
+                    title={t('serverconfig.speakers')}
                     persistKey="serverconfig.audio"
                     focus={focusTokenFor('audio')}
                 >
-
-                    {audioDevices.length === 0 && (
-                        <div className="drawer-item font-md dim">
-                            {t('serverconfig.no_devices')}
-                        </div>
-                    )}
-
-                    {audioDevices.map((device, idx) => {
-                        const is_default = defaultDeviceId === device.id;
-                        return (
-                            /* ★ THE FOUR CONTROLS SHARE ONE LINE; the detail sits
-                               under it. Radio, name, Test and Remove are the things
-                               a person DOES to a speaker, and they read as a set
-                               only if they sit on one baseline — with the name in a
-                               column of its own the buttons centred against the
-                               whole stack instead, drifting further off the name
-                               with every line added below it. stretch (not the
-                               --stack default of flex-start) is what lets that
-                               inner row span the card so Test and Remove stay at
-                               the right edge. */
-                            <SwipeRow key={device.id ?? idx} className="drawer-item drawer-item--stack"
-                                style={{ gap: 'var(--space-xs)', alignItems: 'stretch' }}
-                                onDelete={() => removeAudioDevice(idx)}
-                                undoLabel="common.removing">
-
-                                {/* .row centres its children on each other — the one
-                                    rule this line needs, and it already exists. */}
-                                <span className="row">
-                                    {/* Default radio */}
-                                    <button
-                                        title={is_default ? t('serverconfig.default_device') : t('serverconfig.set_default')}
-                                        onClick={() => setDefaultDeviceId(prev => prev === device.id ? null : device.id)}
-                                        style={{
-                                            width: 18, height: 18, borderRadius: 'var(--radius-round)', flexShrink: 0,
-                                            border: `2px solid ${is_default ? 'var(--primary-value)' : 'var(--border)'}`,
-                                            background: is_default ? 'var(--primary-value)' : 'transparent',
-                                            cursor: 'pointer', padding: 0,
-                                        }}
-                                    />
-                                    <input
-                                        type="text"
-                                        value={device.user_name ?? device.name ?? ''}
-                                        onChange={e => setAudioDevices(prev => prev.map((d, i) =>
-                                            i === idx ? { ...d, user_name: e.target.value } : d
-                                        ))}
-                                        className="grow"
-                                    />
-                                    {/* ⚠ THIS ROW CANNOT BE SWIPED, so Remove is a BUTTON.
-                                        A swipe only arms on a press that does NOT land on a
-                                        control (isControlTarget), and this row is a radio, a
-                                        text input spanning the width, and a Test button —
-                                        every pixel of it is a control, so the gesture had
-                                        nowhere to start and the only way to delete a speaker
-                                        was unreachable. The name here has to stay a real
-                                        <input> (it is edited in place), so the usual fix of
-                                        keeping the wide element plain content is not open to
-                                        this row. Same resolution the location rows reached
-                                        from the other direction: when a row cannot carry the
-                                        gesture, the action becomes a button.
-                                        onDelete stays on the SwipeRow — it costs nothing and
-                                        still works from the thin strip below the input. */}
-                                    <button
-                                        className="btn font-md py-xs px-md shrink-0"
-                                        onClick={() => handleAudioDeviceTest(device.alsa_device)}
-                                        disabled={!!audioTestingId}
-                                    >
-                                        {audioTestingId === device.alsa_device ? '…' : t('serverconfig.test')}
-                                    </button>
-                                    <button
-                                        className="btn btn-icon shrink-0"
-                                        title={t('serverconfig.remove_device')}
-                                        aria-label={t('serverconfig.remove_device')}
-                                        onClick={() => removeAudioDevice(idx)}
-                                    >
-                                        <DeleteIcon />
-                                    </button>
-                                </span>
-
-                                {/* ★ The device id, or — when the speaker has
-                                    gone — what happened to it. One line, not
-                                    two: the alsa id is diagnostic detail and
-                                    "this is not plugged in" outranks it.
-                                    Stated in WORDS with the ⚠ mark, never by
-                                    color alone. */}
-                                {outputPresent[device.id] === false ? (
-                                    <span className="font-sm text-attention">
-                                        ⚠ {t('serverconfig.output_missing')} · {device.alsa_device}
-                                    </span>
-                                ) : (
-                                    <span className="font-sm dim">{device.alsa_device}</span>
-                                )}
-
-                                {/* ★ TUNED PER SPEAKER BECAUSE IT IS A FACT ABOUT THE
-                                    SPEAKER. How long a sink takes to wake — an HDMI
-                                    display negotiating its signal path, a USB amp
-                                    coming out of idle — differs per device and can
-                                    only be found by ear, which is why it sits under
-                                    that device's own Test button rather than being
-                                    one global figure. Left bare it reads 0 and the
-                                    opening of every sound is clipped.
-
-                                    wrap: the label carries a unit and an ⓘ, so on a
-                                    narrow phone the field drops to its own line
-                                    rather than off the right edge. */}
-                                <span className="row wrap">
-                                    <FieldInfo labelKey="serverconfig.start_silence"
-                                        descKey="serverconfig.help_start_silence" />
-                                    <input
-                                        type="number"
-                                        min={0}
-                                        max={3000}
-                                        step={50}
-                                        value={device.start_silence_ms ?? 0}
-                                        onChange={e => setAudioDevices(prev => prev.map((d, i) =>
-                                            i === idx ? { ...d, start_silence_ms: e.target.value } : d
-                                        ))}
-                                        style={{ width: '5rem', textAlign: 'right' }}
-                                    />
-                                </span>
-                            </SwipeRow>
-                        );
-                    })}
-
-                    {audioTestError && (
-                        <div className="font-md text-danger pt-0 px-lg pb-sm">
-                            {audioTestError}
-                        </div>
-                    )}
-
-                    <div className="drawer-item">
-                        <button
-                            className="btn btn-secondary"
-                            onClick={handleScan}
-                            disabled={scanning}
-                        >
-                            {scanning ? t('serverconfig.scanning') : t('serverconfig.scan')}
-                        </button>
-                    </div>
-
-                    <div className="drawer-divider" />
-
-                    <div className="drawer-item drawer-item--stack">
-                        <span className="dim font-sm">{t('serverconfig.default_volume')}</span>
-                        <span className="row gap-md w-full">
-                            <input
-                                type="range"
-                                min={0}
-                                max={100}
-                                step={1}
-                                value={volume}
-                                onChange={e => setVolume(Number(e.target.value))}
-                                className="flex-1"
-                            />
-                            <span style={{ minWidth: 28, textAlign: 'right', fontSize: 'var(--font-size-md)' }}>{volume}</span>
-                        </span>
-                        <button
-                            className="btn btn-secondary font-md py-xs px-md"
-                            disabled={!!audioTestingId}
-                            onClick={() => {
-                                const defaultDevice = audioDevices.find(d => d.id === defaultDeviceId);
-                                handleAudioDeviceTest(defaultDevice?.alsa_device ?? null);
-                            }}
-                        >
-                            {audioTestingId ? '…' : t('serverconfig.test')}
-                        </button>
-                    </div>
-
-                    <div className="pt-0 px-lg pb-md">
-                        <SectionError msg={audioError} />
-                    </div>
+                    <SpeakersSection
+                        send={send}
+                        speakers={audioDevices}     setSpeakers={setAudioDevices}
+                        defaultId={defaultDeviceId} setDefaultId={setDefaultDeviceId}
+                        volume={volume}             setVolume={setVolume}
+                    />
                 </CollapseCard>
 
                 {/* ── Voice / TTS ──────────────────────────────────────────── */}
@@ -1616,8 +1355,8 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                     <div className="drawer-item drawer-item--stack pt-md pb-md">
                         <span className="dim font-sm">
                             {(() => {
-                                const d = audioDevices.find(d => d.id === defaultDeviceId);
-                                return d ? t('serverconfig.test_phrase', { device: d.user_name ?? d.name }) : t('serverconfig.test_phrase_default');
+                                const d = defaultOutput(audioDevices, defaultDeviceId);
+                                return d ? t('serverconfig.test_phrase', { device: outputName(d) }) : t('serverconfig.test_phrase_default');
                             })()}
                         </span>
                         <input
@@ -2134,22 +1873,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                     setModelSheetOpen(false);
                 }}
                 onClose={() => setModelSheetOpen(false)}
-                showCancel
-            />
-
-            <Sheet
-                open={scanSheetOpen}
-                title={t('serverconfig.select_audio_device')}
-                options={scanResults
-                    .filter(d => !audioDevices.some(existing => existing.alsa_device === d.alsa_device))
-                    .map(d => ({
-                        value: d.alsa_device,
-                        label: `${d.name}  (${d.alsa_device})`,
-                    }))
-                }
-                value={null}
-                onSelect={addScannedDevice}
-                onClose={() => setScanSheetOpen(false)}
                 showCancel
             />
 

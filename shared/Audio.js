@@ -276,6 +276,41 @@ export function loopCount(duration_ms, clip_ms) {
     return Math.max(1, Math.ceil(ms / clip));
 }
 
+/** What identifies a config.audio_devices entry; null when nothing does. */
+export function outputId(Device_) {
+    return Device_?.id ?? Device_?.alsa_device ?? null;
+}
+
+/** What a speaker is called: the name a person gave it, else the hardware's. */
+export function outputName(Device_) {
+    return Device_?.user_name || Device_?.name || outputId(Device_) || '';
+}
+
+/**
+ * Is this entry one of this machine's own outputs? device_type defaults to
+ * 'local'; anything else (a Chromecast) cannot be sounded yet.
+ */
+export function isLocalOutput(Device_) {
+    return (Device_?.device_type ?? 'local') === 'local' && outputId(Device_) !== null;
+}
+
+/**
+ * The server's default speaker: the one chosen, else the first.
+ *
+ * ★ WITH A SPEAKER SET UP THERE IS ALWAYS A DEFAULT. Left to a person to tick,
+ * a server with one speaker and no default skipped every step that speaks on
+ * the default speaker. The server and the Speakers card both ask here, so the
+ * speaker the card names is the one that sounds.
+ *
+ * @param   {object[]} Devices_   config.audio_devices, in order
+ * @param   {string}   chosen_id  config.default_audio_device, or null
+ * @returns {object|null} the entry, or null with no speaker at all
+ */
+export function defaultOutput(Devices_, chosen_id) {
+    const Local_ = (Devices_ ?? []).filter(isLocalOutput);
+    return Local_.find(Device_ => outputId(Device_) === chosen_id) ?? Local_[0] ?? null;
+}
+
 /**
  * The endpoint_id an audio output gets on the Host node.
  *
@@ -436,10 +471,13 @@ export function outputLevelControls(stdout) {
  * — but the tone trips its detector fast enough that 500ms is whole. Raising
  * this would delay every announcement to buy margin nothing has asked for.
  *
- * It is only a STARTING point: the Audio Devices card edits it per device, and
+ * It is only a STARTING point: the Speakers card edits it per speaker, and
  * an entry that already carries a value is never overwritten by it.
  */
 export const DEFAULT_START_SILENCE_MS = 500;
+
+/** The longest pad the Speakers card offers, in ms. */
+export const MAX_START_SILENCE_MS = 3000;
 
 // The lead-in tone. 35 Hz is below what a small speaker reproduces, so the level
 // can sit far above the detector's threshold and still go unheard. The fade keeps

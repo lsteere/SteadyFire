@@ -1694,8 +1694,7 @@ export class Routine {
         if (action.target_cid === TARGET.SPEAKER) {
             // Asked of the adapter every time rather than cached: the whole
             // point is that it tracks the CURRENT default.
-            return this.app.Local?.annunciatorClusterCid(
-                this.app.config?.default_audio_device) ?? null;
+            return this.app.Local?.defaultAnnunciatorCid() ?? null;
         }
         return action.target_cid;
     }

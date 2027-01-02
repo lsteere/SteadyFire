@@ -70,7 +70,7 @@ export default function GettingStartedSection({ guide, subsystems, onboarding, o
                 <LinkButton onClick={nav.onWatchesManager}>{t('menu.watches')}</LinkButton>
             </>
         ),
-        audio:     <LinkButton onClick={() => nav.onServerConfigSection('audio')}>{t('serverconfig.audio_devices')}</LinkButton>,
+        audio:     <LinkButton onClick={() => nav.onServerConfigSection('audio')}>{t('serverconfig.speakers')}</LinkButton>,
         features:  <LinkButton onClick={() => nav.onServerConfigSection('features')}>{t('serverconfig.features')}</LinkButton>,
         invite: (
             <>

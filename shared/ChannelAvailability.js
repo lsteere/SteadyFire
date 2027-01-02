@@ -147,7 +147,7 @@ export function reachesNobody(channels, Facts = {}) {
  * unset thing under its name. A reason nobody can act on is just a complaint.
  *
  * ⚠ THE SPEAKER OUTRANKS THE VOICE. A `tts` channel on a box with no speaker at
- * all is repaired on the Audio Devices card, not by installing Piper — sending
+ * all is repaired on the Speakers card, not by installing Piper — sending
  * that user to run setup-tts.sh would cost them twenty minutes and a 190MB
  * download and leave them exactly as silent.
  *

@@ -37,6 +37,7 @@ import { ENTITY, baseCid, isGroupCid, nodeCidOf } from '../../../shared/cid.js';
 import { EVENTS, EVENT_TYPE, DEFAULT_EVENT_TYPE, TEMPLATE_TOKENS } from '../../../shared/Shared.js';
 import { SITUATIONS, LEVEL, RESPONSE, OFFLINE_ALERT_KEY, ONLINE_ALERT_KEY, RUN_FAILED_ALERT_KEY,
          resolveResponse, inheritResponse } from '../../../shared/Severity.js';
+import { MAX_START_SILENCE_MS } from '../../../shared/Audio.js';
 import { channelUnavailable } from '../../../shared/ChannelAvailability.js';
 import { readAudience }       from '../../../shared/Notify.js';
 import { NAME as BRAND }      from '../../../shared/Brand.js';
@@ -1109,14 +1110,15 @@ export class Notification {
         }
 
         if (channel_type === 'audio') {
-            const { sound_type = 'file', text, sound_id, alsa_device = null, piper_model = null, volume: vol = null } = options;
+            const { sound_type = 'file', text, sound_id, alsa_device = null, piper_model = null, volume: vol = null, start_silence_ms: pad = null } = options;
             const volume = vol ?? this.App.config?.default_volume ?? 80;
-            // ⚠ RESOLVED HERE, NOT SENT BY THE CLIENT. A test names a DEVICE; how
-            // long that device takes to wake is a fact about it that config.json
-            // already holds. Taking it from the caller meant the speaker-test
-            // button — the one place a person listens for exactly this — was the
-            // only play in the system with no lead-in pad at all.
-            const start_silence_ms = this._outputSilenceMs(alsa_device);
+            // ⚠ A TEST THAT NAMES NO WARM-UP GETS THE SPEAKER'S SAVED ONE, never
+            // none: relying on the caller once made the speaker test the only
+            // play in the system with no lead-in pad. The Speakers card names one
+            // because it tunes a value that is not saved yet.
+            const start_silence_ms = pad === null
+                ? this._outputSilenceMs(alsa_device)
+                : Math.max(0, Math.min(MAX_START_SILENCE_MS, Number(pad) || 0));
 
             if (sound_type === 'tts') {
                 const message = (text || '').trim() || `${BRAND} test notification`;

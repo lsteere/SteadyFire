@@ -42,7 +42,7 @@ export const SUBSYSTEM_ROUTE = {
     border_router: { page: 'matter_config', focus: 'thread' },
     yolink:        { page: 'yolink_config' },
     // A missing speaker is repaired where speakers are configured: either plug
-    // it back in, or take the entry out. Both happen on the Audio Devices card.
+    // it back in, or take the entry out. Both happen on the Speakers card.
     local_audio:   { page: 'server_config', focus: 'audio' },
     // Grey here means "never installed", and the card is where the install is
     // explained — so this icon is most often tapped by somebody who has just

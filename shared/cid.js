@@ -80,7 +80,7 @@ export const RETIRED_ENTITY_PREFIXES = Object.freeze(['Auto', 'Trig', 'Tsrc', 'S
  * behaviour was not broken by that; it was silently made permanent, which is
  * worse, because the whole point of the sentinel is that it FOLLOWS the default.
  *
- * TARGET.SPEAKER — the server's default speaker (config.default_audio_device),
+ * TARGET.SPEAKER — the server's default speaker (defaultOutput in Audio.js),
  *   resolved at fire time. It exists because that answer cannot be computed in
  *   SQL; see Routine._resolveActionTarget for the two attempts that were tried
  *   and deleted before it.

@@ -13,6 +13,7 @@ import { chooseBluetoothAdapter, bluetoothHeld, restartForBluetooth, radioPlan, 
 import { isBleGap, orderGaps } from '../../../../shared/CommissionReadiness.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { log, personName } from '../../../../shared/Utils.js';
+import { outputId } from '../../../../shared/Audio.js';
 import { NAME as BRAND, USER_AGENT } from '../../../../shared/Brand.js';
 import os from 'os';
 import { promises as fsp } from 'fs';
@@ -431,8 +432,8 @@ export function systemConfigHandlers(app) {
             const Local = app.Local;
             await Local?.refreshEndpointAvailability?.().catch(() => {});
             const configured = (app.config?.audio_devices ?? []).map(Device_ => ({
-                id:      Device_.id ?? Device_.alsa_device ?? null,
-                present: Local ? Local.isOutputPresent(Device_.id ?? Device_.alsa_device) : true,
+                id:      outputId(Device_),
+                present: Local ? Local.isOutputPresent(outputId(Device_)) : true,
             }));
 
             return { devices, configured };
