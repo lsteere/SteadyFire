@@ -23,6 +23,7 @@ import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import styles from './cardLocation.module.css';
 import { CancelIcon, SaveIcon, MoveIcon, AddIcon, ChevyRightIcon, BeginningIcon, DeviceIcon, EditIcon } from '../utils/Icons.jsx';
+import CardMenu from '../parts/cardMenu.jsx';
 import ModalConfirm from '../parts/modalConfirm.jsx';
 import SwipeRow from '../parts/rowSwipe.jsx';
 import NameInput from '../parts/inputName.jsx';
@@ -34,7 +35,7 @@ import { useFeature } from '../hooks/useFeature.js';
 // through to the ROW's own click handler — the span carries no handler of its
 // own, so there is exactly one definition of what tapping a row does.
 //
-// Renaming used to be a long-press here. It is a button in RowActions now: a
+// Renaming used to be a long-press here. It is in the row's ⋮ menu now: a
 // hold on a row is the app-wide gesture that arms the slide (see rowSwipe.jsx),
 // and one gesture cannot mean two things on the same row. The span must also
 // stay plain content for the SWIPE's sake — it is flex:1, so marking it a
@@ -52,19 +53,18 @@ function LocName({ name, count = 0, showArrow, arrowOpen = false, className, sty
     );
 }
 
-// Trailing action buttons shown on every non-editing location row (root, child,
-// grandchild): rename this location, pick the devices assigned here, and move the
-// location itself. One place so all three row levels stay identical. No onMove:
-// nowhere to move it to (a top-level location with sub-locations switched off).
+// The ⋮ menu on every non-editing location row (root, child, grandchild): rename
+// this location, move it, and pick the devices assigned here. One place so all
+// three row levels stay identical. No onMove: nowhere to move it to (a top-level
+// location with sub-locations switched off).
 function RowActions({ onRename, onDevices, onMove }) {
     const { t } = useT();
-    return (
-        <div className="row-actions">
-            <button className="btn btn-icon" title={t('location.rename')} onClick={onRename}><EditIcon /></button>
-            <button className="btn btn-icon" title={t('location.devices_here')} onClick={onDevices}><DeviceIcon /></button>
-            {onMove && <button className="btn btn-icon" title={t('location.move')} onClick={onMove}><MoveIcon /></button>}
-        </div>
-    );
+    const items = [
+        { key: 'rename', icon: <EditIcon />, label: t('location.rename'), run: onRename },
+        ...(onMove ? [{ key: 'move', icon: <MoveIcon />, label: t('location.move'), run: onMove }] : []),
+        { key: 'devices', icon: <DeviceIcon />, label: t('location.devices_here'), run: onDevices },
+    ];
+    return <div className="row-actions"><CardMenu items={items} /></div>;
 }
 
 export default function CardLocation({
