@@ -30,6 +30,7 @@
 //   onOpenTerms   — opens Terms of Use, handed the repository URL resolved here
 //   onOpenPrivacy — opens the Privacy Policy
 //   onOpenGlossary — opens Words and icons
+//   onOpenPractice — opens Practice the gestures
 //   onOpenHelperInstall — opens how to install the Android helper app
 //   helperOffered — can this server pair through the Android helper app
 //   helperState   — pairing.getAll's `helper`: is there a newer one
@@ -64,7 +65,7 @@ function ExternalLink({ href, children }) {
     );
 }
 
-export default function AboutPage({ open, send, onOpenTerms, onOpenPrivacy, onOpenGlossary, onOpenHelperInstall, helperOffered = false, helperState = null, onClose }) {
+export default function AboutPage({ open, send, onOpenTerms, onOpenPrivacy, onOpenGlossary, onOpenPractice, onOpenHelperInstall, helperOffered = false, helperState = null, onClose }) {
     const { t } = useT();
     const { user, settings } = useUser();
     const named = settings?.server_name;
@@ -126,6 +127,10 @@ export default function AboutPage({ open, send, onOpenTerms, onOpenPrivacy, onOp
                 <div className="card">
                     <SectionHeader title={t('about.help_title')} />
                     <div className="col">
+                        <div className="font-md">
+                            <a href="#" className="text-accent"
+                               onClick={e => { e.preventDefault(); onOpenPractice(); }}>{t('practice.title')}</a>
+                        </div>
                         <div className="font-md">
                             <a href="#" className="text-accent"
                                onClick={e => { e.preventDefault(); onOpenGlossary(); }}>{t('icons.title')}</a>

@@ -141,6 +141,8 @@ export default function SwipeRow({
     // The held row also moves up and down its list: useDragReorder's
     // reorderFor(index, count). Null where it slides only.
     reorder    = null,
+    // A press dragged off before its hold landed (the practice page).
+    onUnheld   = null,
     background = 'var(--card-bg, var(--surface))',   // opaque color that covers the reveal gutter
     className  = '',
     style,
@@ -165,6 +167,7 @@ export default function SwipeRow({
         onSlide,
         follow,
         reorder,
+        onUnheld,
     });
 
     // A row that is tappable as a whole (onClick passed through rowProps) must

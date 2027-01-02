@@ -20,6 +20,10 @@
 // fine answer (the default display settings, no holidays, no extra features),
 // only Dismiss can say so.
 //
+// ★ PRACTICE IS THE ONE THAT LEAVES NOTHING TO READ: trying the gestures creates
+// nothing, so finishing the page puts its card on the dismissed list
+// (useFinishCard below).
+//
 // ★ "Add your first device" WAITS FOR A NETWORK TO PUT IT ON. A new device with
 // nothing to join pairs over Bluetooth and then fails, which reads as a broken
 // device. One shared from another app is already on the network and needs
@@ -31,18 +35,19 @@
 // network, as "Add your first device" does, but having a device does not take
 // it away.
 //
-// ★ THE ORDER IS THE ORDER TO DO THEM IN (user, 2027-01-02): what everything
-// runs on, then the first device, then what to do with it, then the extras.
+// ★ THE ORDER IS THE ORDER TO DO THEM IN (user, 2027-01-02): how the app is
+// worked, what everything runs on, then the first device, then what to do with
+// it, then the extras.
 //
-// ★ WHAT IS STORED IS ONLY WHAT SOMEBODY TURNED DOWN: settings.getting_started
-// is the list of dismissed cards, null once the guide is hidden, and absent on
+// ★ WHAT IS STORED IS ONLY WHAT SOMEBODY TURNED DOWN, or practiced:
+// settings.getting_started is the list of dismissed cards, null once the guide is hidden, and absent on
 // an account that was never offered it (UserService newAccountSettings). On
 // the account, not the browser, so a card dismissed here is gone on the phone.
 // The Getting Started switch in user settings sets it back to [] (every card
 // offered again) or to null, as Hide all does.
 // ============================================================================
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { COMMANDS, canRun, anyFeatureChosen, DISPLAY_SETTINGS_DEFAULT } from '../../../shared/Shared.js';
 import { useUser }          from '../context/UserContext.js';
 import { useOrganizer }     from '../context/OrganizerContext.jsx';
@@ -55,6 +60,19 @@ import { helperPossible, helperRemembered } from '../utils/helperApp.js';
 export function protocolsToSetUp(settings, user) {
     const protocols = settings?.protocols ?? [];
     return protocols.some(P => P.on) ? [] : protocols.filter(P => hasSubsystemRoute(P.section, user));
+}
+
+/**
+ * Put a finished card away, from the page that finished it. Does nothing on an
+ * account that was never offered the guide, or has hidden it.
+ * @returns {(key: string) => void}
+ */
+export function useFinishCard() {
+    const { settings, updateSetting } = useUser();
+    const dismissed = settings?.getting_started;
+    return useCallback(key => {
+        if (Array.isArray(dismissed) && !dismissed.includes(key)) updateSetting('getting_started', [...dismissed, key]);
+    }, [dismissed, updateSetting]);
 }
 
 /**
@@ -100,6 +118,8 @@ export function useGettingStarted({ active, connected, devices, routines, watche
     const unready = kind => (onboarding ?? []).some(N => N.kind === kind && !N.ready && hasSubsystemRoute(N.subsystem, user));
     const networkReady = (onboarding ?? []).some(N => N.ready);
     const wanted = !ready ? [] : [
+        // First: every card after it opens a page that is worked this way.
+        ['practice',  true],
         ['settings',  !ownDisplay],
         // It brings the server's timezone with it, which reminders run on, so it
         // waits for no device.

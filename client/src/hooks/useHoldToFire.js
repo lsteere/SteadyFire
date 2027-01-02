@@ -33,9 +33,11 @@ export function holdMsOf(settings) {
 
 /**
  * @param {Function} fire - what the hold does once held for the server's delay
+ * @param {object}   [opts]
+ * @param {Function} [opts.onTap] - let go too soon (useLongPress)
  * @returns {object} pointer/touch props to spread on the .hold-btn
  */
-export function useHoldToFire(fire) {
+export function useHoldToFire(fire, { onTap } = {}) {
     const { settings } = useUser();
-    return useLongPress(fire, { duration: holdMsOf(settings) });
+    return useLongPress(fire, { duration: holdMsOf(settings), onTap });
 }

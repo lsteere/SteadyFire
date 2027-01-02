@@ -67,6 +67,10 @@
 // the old touch-and-slide behaviour. Nothing does now — Notes did, until it
 // took the hold like everywhere else (2026-10-29).
 //
+// `onUnheld` hears of a press that set off before its hold landed — the touch is
+// forfeit, and the person has the right idea but not the hold. The practice page
+// (pagePractice.jsx) answers it.
+//
 // A row that also MOVES (`reorder`, from useDragReorder's reorderFor). One hold,
 // two answers: once armed, sideways slides the row and up or down lifts it to be
 // put somewhere else in its list. This hook owns the hold and the choice; the
@@ -234,6 +238,8 @@ export function useSwipeRow(
         follow = null,
         // Lets the held row be moved up and down its list — see `reorder` above.
         reorder = null,
+        // A press dragged off before its hold landed — see `onUnheld` above.
+        onUnheld = null,
     } = {},
 ) {
     const { settings } = useUser() ?? {};
@@ -463,7 +469,7 @@ export function useSwipeRow(
         // and press again. Drift inside the slop is absorbed by the re-base.
         if (!armedRef.current) {
             lastPosRef.current = { x: e.clientX, y: e.clientY };
-            if (Math.hypot(ddx, ddy) > _ARM_SLOP) { startRef.current = null; disarm(); }
+            if (Math.hypot(ddx, ddy) > _ARM_SLOP) { startRef.current = null; disarm(); onUnheld?.(); }
             return;
         }
 
@@ -515,7 +521,7 @@ export function useSwipeRow(
             if (!allowRight) v = Math.min(0, v);
         }
         set(v);
-    }, [allowLeft, allowRight, slides, detent, restOpenPx, disarm]);
+    }, [allowLeft, allowRight, slides, detent, restOpenPx, disarm, onUnheld]);
 
     const commit = useCallback((dir) => {
         if (undoMs > 0 && (dir === 'left' || dir === 'right')) {
@@ -560,6 +566,9 @@ export function useSwipeRow(
             return;
         }
         if (!startRef.current) return;
+        // The browser took an unheld press to scroll with. On a row that moves up
+        // and down, that is how setting off too soon looks on a touch screen.
+        if (e?.type === 'pointercancel' && !wasArmed && reorderRef.current) onUnheld?.();
         startRef.current = null;
         draggingRef.current = false;
         setDragging(false);
@@ -619,7 +628,7 @@ export function useSwipeRow(
         if (dir === 'left'  && !onDismiss)    { onBlockedLeft?.();  return; }
         if (dir === 'right' && !onSwipeRight) { onBlockedRight?.(); return; }
         commit(dir);
-    }, [commit, onDismiss, onSwipeRight, onOpen, onClose, onBlockedClose, onBlockedLeft, onBlockedRight, allowLeft, allowRight, threshold, detent, restOpenPx, disarm, restAt]);
+    }, [commit, onDismiss, onSwipeRight, onOpen, onClose, onBlockedClose, onBlockedLeft, onBlockedRight, allowLeft, allowRight, threshold, detent, restOpenPx, disarm, restAt, onUnheld]);
 
     // What the row SHOWS: the leader's slide while it drags, the leader's
     // countdown while it waits, otherwise its own.

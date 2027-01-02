@@ -89,6 +89,7 @@ const AboutPage            = lazyPage(() => import('./pages/pageAbout.jsx'));
 const TermsPage            = lazyPage(() => import('./pages/pageTerms.jsx'));
 const PrivacyPage          = lazyPage(() => import('./pages/pagePrivacy.jsx'));
 const GlossaryPage         = lazyPage(() => import('./pages/pageGlossary.jsx'));
+const PracticePage         = lazyPage(() => import('./pages/pagePractice.jsx'));
 const HelperInstallPage    = lazyPage(() => import('./pages/pageHelperInstall.jsx'));
 const ServerConfigPage     = lazyPage(() => import('./pages/pageServerConfig.jsx'));
 const SystemMonitorPage    = lazyPage(() => import('./pages/pageSystemMonitor.jsx'));
@@ -1320,6 +1321,7 @@ export default function App() {
     const openTerms                 = (repoUrl) => pushPage({ page: 'terms', repoUrl });
     const openPrivacy               = () => pushPage({ page: 'privacy' });
     const openGlossary              = () => pushPage({ page: 'glossary' });
+    const openPractice              = () => pushPage({ page: 'practice' });
     const openHelperInstall         = () => pushPage({ page: 'helper_install' });
     // for a new draft). A fresh _editKey forces the keyed editor to remount.
     const openOrganizer             = () => pushPage({ page: 'organizer' });
@@ -1572,6 +1574,7 @@ export default function App() {
         onSettingsManager:   guardedNav(openSettingsManager,   'settings'),
         onAccount:           guardedNav(openAccount,           'account'),
         onAbout:             guardedNav(openAbout,             'about'),
+        onPractice:          guardedNav(openPractice,          'practice'),
         onHelperInstall:     guardedNav(openHelperInstall,     'helper_install'),
         onSystemMonitor:     guardedNav(openSystemMonitor,     'system_monitor'),
         onNetwork:           guardedNav(() => pushPage({ page: 'network' }), 'network'),
@@ -2048,11 +2051,14 @@ export default function App() {
 
             case 'about':
                 return <AboutPage open send={send} onOpenTerms={openTerms} onOpenPrivacy={openPrivacy}
-                                  onOpenGlossary={openGlossary} onOpenHelperInstall={openHelperInstall}
+                                  onOpenGlossary={openGlossary} onOpenPractice={openPractice} onOpenHelperInstall={openHelperInstall}
                                   helperOffered={pairings.helper_possible} helperState={pairings.helper ?? null} onClose={popPage} />;
 
             case 'glossary':
                 return <GlossaryPage open in_use={featuresInUse} onClose={popPage} />;
+
+            case 'practice':
+                return <PracticePage open onClose={popPage} />;
 
             case 'helper_install':
                 return <HelperInstallPage open helperState={pairings.helper ?? null} onClose={popPage} />;

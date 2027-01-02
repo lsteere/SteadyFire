@@ -55,6 +55,7 @@ export default function GettingStartedSection({ guide, subsystems, onboarding, o
     const needsEmail = (subsystems ?? []).some(s => s.key === 'email' && s.state === 'not_configured');
 
     const LINKS = {
+        practice:  <LinkButton onClick={nav.onPractice}>{t('practice.title')}</LinkButton>,
         settings:  <LinkButton onClick={nav.onSettingsManager}>{t('menu.settings')}</LinkButton>,
         devices:   <ProtocolLinks onOpenSubsystem={onOpenSubsystem} />,
         organizer: <LinkButton onClick={nav.onOrganizer}>{t('menu.organizer')}</LinkButton>,
