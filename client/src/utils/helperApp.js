@@ -57,10 +57,8 @@ export function openHelperLink(link) {
     window.location.href = link;
 }
 
-/** How to install it, from this server, in the person's language. */
-export function openHelperInstall(lang) {
-    window.open(`/helper/${lang === 'es' ? 'es' : 'en'}.html`, '_blank', 'noopener');
-}
+/** The app itself, from this server: the one that goes with its release (H11). */
+export const HELPER_DOWNLOAD = '/helper/steadyfire-helper.apk';
 
 /** What the helper shows, in the person's language: the server has none of its own (C3). */
 export function helperWords(t) {

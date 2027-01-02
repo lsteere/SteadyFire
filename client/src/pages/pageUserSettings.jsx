@@ -10,7 +10,6 @@
 // Controls:
 //   Theme                toggle  Dark / Light
 //   System Monitor       select  Always / Only When Needed / Never  (Sheet)
-//   Helper App           toggle  Pair through the Android helper app, and how to install it
 //   Temperature          toggle  Celsius / Fahrenheit
 //   Time Format          toggle  12h / 24h
 //   Date Format          select  MDY / DMY / YMD  (Sheet)
@@ -30,7 +29,7 @@
 
 import { useState } from 'react';
 import { useUser }     from '../context/UserContext.js';
-import { COMMANDS, userCan, canRun, CAP } from '../../../shared/Shared.js';
+import { userCan, CAP } from '../../../shared/Shared.js';
 import Header          from '../parts/header.jsx';
 import Sheet     from '../parts/sheet.jsx';
 import { MONITOR_ON_HOME, MONITOR_ON_HOME_DEFAULT } from '../parts/monitorVisibility.js';
@@ -38,13 +37,12 @@ import { NAME_FIT_SETTINGS, nameFit, nameFitText } from '../utils/nameFit.js';
 import CollapseCard    from '../parts/cardCollapse.jsx';
 import NotificationPrefsCard    from '../cards/cardNotificationPrefs.jsx';
 import { useT }        from '../context/I18nContext.jsx';
-import { openHelperInstall } from '../utils/helperApp.js';
 import { useOrganizer } from '../context/OrganizerContext.jsx';
 
-export default function UserSettingsPage({ open, send, helperState = null, helperPossible = false, onClose }) {
+export default function UserSettingsPage({ open, send, onClose }) {
 
     const { user, settings, updateSetting } = useUser();
-    const { t, lang } = useT();
+    const { t } = useT();
     const organizer = useOrganizer();
 
     const [datePickerOpen,    setDatePickerOpen]    = useState(false);
@@ -196,20 +194,6 @@ export default function UserSettingsPage({ open, send, helperState = null, helpe
                     ))}
 
                     <div className="drawer-divider" />
-
-                    {/* The Android helper app, for whoever may pair a device, where
-                        this server can pair through a phone. */}
-                    {helperPossible && canRun(user, COMMANDS.BLUETOOTH_HELPER_PASS) && <>
-                    <div className="drawer-item drawer-item--spread" onClick={() => openHelperInstall(lang)}>
-                        <span>{t('settings.helper_install')}</span>
-                        <span className="dim">›</span>
-                    </div>
-                    {helperState?.update && helperState.available && (
-                        <p className="font-md dim my-0">{t('helper_app.old', helperState)}</p>
-                    )}
-
-                    <div className="drawer-divider" />
-                    </>}
 
                     <label className="drawer-item drawer-item--spread">
                         <span>{t('settings.temperature')}</span>

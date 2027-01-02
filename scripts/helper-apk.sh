@@ -42,6 +42,7 @@ if ! is_pinned "$KEPT"; then
         || fail "Could not download $NAME from the release helper-v$VERSION."
     is_pinned "$KEPT" || fail "$NAME is not the one pinned in helper/release: sha256 $(sha256sum "$KEPT" | cut -d' ' -f1), expected $SHA256."
 fi
+mkdir -p "$(dirname "$DEST")"
 cp "$KEPT" "$DEST"
 # What the server says is available (command/Bluetooth.js).
 printf '{"version":"%s"}\n' "$VERSION" > "$(dirname "$DEST")/version.json"

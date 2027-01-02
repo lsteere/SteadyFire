@@ -30,10 +30,13 @@
 //   onOpenTerms   — opens Terms of Use, handed the repository URL resolved here
 //   onOpenPrivacy — opens the Privacy Policy
 //   onOpenGlossary — opens Words and icons
+//   onOpenHelperInstall — opens how to install the Android helper app
+//   helperOffered — can this server pair through the Android helper app
+//   helperState   — pairing.getAll's `helper`: is there a newer one
 //   onClose     — called when the page is dismissed
 
 import { useState, useEffect } from 'react';
-import { COMMANDS } from '../../../shared/Shared.js';
+import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { NAME as BRAND, REPO } from '../../../shared/Brand.js';
 import Page from '../parts/page.jsx';
 import SectionHeader from '../parts/sectionHeader.jsx';
@@ -61,9 +64,9 @@ function ExternalLink({ href, children }) {
     );
 }
 
-export default function AboutPage({ open, send, onOpenTerms, onOpenPrivacy, onOpenGlossary, onClose }) {
+export default function AboutPage({ open, send, onOpenTerms, onOpenPrivacy, onOpenGlossary, onOpenHelperInstall, helperOffered = false, helperState = null, onClose }) {
     const { t } = useT();
-    const { settings } = useUser();
+    const { user, settings } = useUser();
     const named = settings?.server_name;
 
     // Once per open, as the System Monitor does: system.info carries the
@@ -128,6 +131,18 @@ export default function AboutPage({ open, send, onOpenTerms, onOpenPrivacy, onOp
                                onClick={e => { e.preventDefault(); onOpenGlossary(); }}>{t('icons.title')}</a>
                         </div>
                         {GUIDE_LINKS.map(helpLink)}
+                        {/* The Android helper app, for whoever may add a
+                            device. On any device: the page says how to install
+                            it on a phone. */}
+                        {helperOffered && canRun(user, COMMANDS.BLUETOOTH_HELPER_PASS) && (
+                            <div className="font-md">
+                                <a href="#" className="text-accent"
+                                   onClick={e => { e.preventDefault(); onOpenHelperInstall(); }}>{t('about.help_helper')}</a>
+                                {helperState?.update && helperState.available && (
+                                    <div className="dim">{t('helper_app.old', helperState)}</div>
+                                )}
+                            </div>
+                        )}
                         <span className="font-md dim">{t('about.account_note')}</span>
                         {ACCOUNT_LINKS.map(helpLink)}
                     </div>

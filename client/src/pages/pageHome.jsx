@@ -702,7 +702,8 @@ export default function HomePage({
     );
 
     const onboarding     = systemStatus?.onboarding ?? null;
-    const guide          = useGettingStarted({ active, connected, devices, routines, watches, subsystems, onboarding, canAddDevice: !!onAddDevice, send });
+    const guide          = useGettingStarted({ active, connected, devices, routines, watches, subsystems, onboarding, canAddDevice: !!onAddDevice,
+                                                 helperOffered: !!pairings?.helper_possible, send });
     const gettingStarted = (
         <GettingStartedSection guide={guide} subsystems={subsystems} onboarding={onboarding}
             onAddDevice={onAddDevice} onOpenSubsystem={onOpenSubsystem} />

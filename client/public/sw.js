@@ -69,7 +69,7 @@ self.addEventListener('fetch', (event) => {
 
     const url = new URL(req.url);
     if (url.origin !== self.location.origin) return;
-    // The helper app and how to install it: always the server's current one.
+    // The helper app: always the server's current one.
     if (url.pathname.startsWith('/helper/')) return;
 
     // Navigations: network-first, cached shell as the offline fallback.

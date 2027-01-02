@@ -20,6 +20,7 @@ import { COMMANDS, canRun, userCan, CAP } from '../../../shared/Shared.js';
 // command the page would send.
 const PAGE_COMMAND = {
     commission:        COMMANDS.PAIRING_WITH_CODE,
+    helper_install:    COMMANDS.BLUETOOTH_HELPER_PASS,
     container:         COMMANDS.GROUP_UPDATE,
     control:           COMMANDS.NODE_GET_CONTROL,
     properties:        COMMANDS.NODE_GET_DETAILS,

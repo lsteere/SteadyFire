@@ -89,6 +89,7 @@ const AboutPage            = lazyPage(() => import('./pages/pageAbout.jsx'));
 const TermsPage            = lazyPage(() => import('./pages/pageTerms.jsx'));
 const PrivacyPage          = lazyPage(() => import('./pages/pagePrivacy.jsx'));
 const GlossaryPage         = lazyPage(() => import('./pages/pageGlossary.jsx'));
+const HelperInstallPage    = lazyPage(() => import('./pages/pageHelperInstall.jsx'));
 const ServerConfigPage     = lazyPage(() => import('./pages/pageServerConfig.jsx'));
 const SystemMonitorPage    = lazyPage(() => import('./pages/pageSystemMonitor.jsx'));
 const BackupPage           = lazyPage(() => import('./pages/pageBackup.jsx'));
@@ -1319,6 +1320,7 @@ export default function App() {
     const openTerms                 = (repoUrl) => pushPage({ page: 'terms', repoUrl });
     const openPrivacy               = () => pushPage({ page: 'privacy' });
     const openGlossary              = () => pushPage({ page: 'glossary' });
+    const openHelperInstall         = () => pushPage({ page: 'helper_install' });
     // for a new draft). A fresh _editKey forces the keyed editor to remount.
     const openOrganizer             = () => pushPage({ page: 'organizer' });
     // `focus` deep-links a card on the page (see ServerConfigPage's focus prop).
@@ -1570,6 +1572,7 @@ export default function App() {
         onSettingsManager:   guardedNav(openSettingsManager,   'settings'),
         onAccount:           guardedNav(openAccount,           'account'),
         onAbout:             guardedNav(openAbout,             'about'),
+        onHelperInstall:     guardedNav(openHelperInstall,     'helper_install'),
         onSystemMonitor:     guardedNav(openSystemMonitor,     'system_monitor'),
         onNetwork:           guardedNav(() => pushPage({ page: 'network' }), 'network'),
         onServerConfig:      guardedNav(openServerConfig,      'server_config'),
@@ -2038,17 +2041,21 @@ export default function App() {
 
 
             case 'settings':
-                return <UserSettingsPage open send={send} helperState={pairings.helper ?? null} helperPossible={pairings.helper_possible} onClose={popPage} />;
+                return <UserSettingsPage open send={send} onClose={popPage} />;
 
             case 'account':
                 return <AccountPage open send={send} onClose={popPage} />;
 
             case 'about':
                 return <AboutPage open send={send} onOpenTerms={openTerms} onOpenPrivacy={openPrivacy}
-                                  onOpenGlossary={openGlossary} onClose={popPage} />;
+                                  onOpenGlossary={openGlossary} onOpenHelperInstall={openHelperInstall}
+                                  helperOffered={pairings.helper_possible} helperState={pairings.helper ?? null} onClose={popPage} />;
 
             case 'glossary':
                 return <GlossaryPage open in_use={featuresInUse} onClose={popPage} />;
+
+            case 'helper_install':
+                return <HelperInstallPage open helperState={pairings.helper ?? null} onClose={popPage} />;
 
             case 'terms':
                 return <TermsPage open repoUrl={d.repoUrl} onClose={popPage} />;

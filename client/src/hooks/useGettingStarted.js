@@ -25,6 +25,11 @@
 // device. One shared from another app is already on the network and needs
 // neither, so it has a card of its own from the start.
 //
+// ★ THE HELPER APP'S CARD IS THE PHONE'S: only on an Android phone, where the
+// helper can run. No browser can say whether it is installed, so its step is
+// done once it has connected from here (utils/helperApp.js). It waits for no
+// device, and having one does not take it away.
+//
 // ★ WHAT IS STORED IS ONLY WHAT SOMEBODY TURNED DOWN: settings.getting_started
 // is the list of dismissed cards, null once the guide is hidden, and absent on
 // an account that was never offered it (UserService newAccountSettings). On
@@ -40,6 +45,7 @@ import { useOrganizer }     from '../context/OrganizerContext.jsx';
 import { hasSubsystemRoute } from '../utils/subsystemRoutes.js';
 import { pageAllowed }      from '../utils/pageAccess.js';
 import { isSystemRoutine }  from '../utils/behavior.js';
+import { helperPossible, helperRemembered } from '../utils/helperApp.js';
 
 /** The protocols this person can switch on, while none is on. Else []. */
 export function protocolsToSetUp(settings, user) {
@@ -52,10 +58,11 @@ export function protocolsToSetUp(settings, user) {
  *                                    a speaker; null until known
  * @param {object[]|null} onboarding  SYSTEM_STATUS: the networks a new device can
  *                                    join and which are ready; null until known
+ * @param {boolean}       helperOffered  can this server pair through the Android helper app
  * @returns {{ cards: string[], canFavorite: boolean, dismiss: (key) => void, hide: () => void }}
  *   canFavorite — is there anything yet the favorites heart could be tapped on
  */
-export function useGettingStarted({ active, connected, devices, routines, watches, canAddDevice, subsystems, onboarding, send }) {
+export function useGettingStarted({ active, connected, devices, routines, watches, canAddDevice, helperOffered, subsystems, onboarding, send }) {
     const { user, settings, updateSetting } = useUser();
     const organizer = useOrganizer();
 
@@ -92,6 +99,7 @@ export function useGettingStarted({ active, connected, devices, routines, watche
         ['devices',   !hasDevice && protocolsToSetUp(settings, user).length > 0],
         ['wifi',      unready('wifi')],
         ['mesh',      unready('mesh')],
+        ['helper',    helperOffered && helperPossible(user) && !helperRemembered(user)],
         ['share',     !hasDevice && canAddDevice && !!onboarding],
         ['add',       !hasDevice && canAddDevice && (onboarding ?? []).some(N => N.ready)],
         ['organizer', organizer.create && !hasNote],

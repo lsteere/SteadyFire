@@ -1386,6 +1386,7 @@ h1 img {
        each such button inventing its own margin. Icon-only buttons — nearly all
        of them — have a single child, so the gap costs them nothing. */
     gap: var(--space-sm);
+    text-decoration: none;   /* a link drawn as a button (a download) */
     transition: background var(--t), color var(--t);
 }
 

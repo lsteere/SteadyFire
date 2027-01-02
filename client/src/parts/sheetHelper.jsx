@@ -29,15 +29,17 @@
 
 import { useState, useEffect, useRef } from 'react';
 import Sheet from './sheet.jsx';
+import { useNav } from '../context/NavContext.js';
 import { useUser } from '../context/UserContext.js';
 import { useT } from '../context/I18nContext.jsx';
 import { COMMANDS, HELPER_UPDATE } from '../../../shared/Shared.js';
-import { forgetHelper, helperLink, helperWords, openHelperInstall, openHelperLink, rememberHelper } from '../utils/helperApp.js';
+import { forgetHelper, helperLink, helperWords, openHelperLink, rememberHelper } from '../utils/helperApp.js';
 
 const _NOTHING_OPENED_MS = 3_000;
 
 export default function SheetHelper({ ask, onClose, send, helperState = null, onSearch, onEnterCode, onOpening }) {
-    const { t, tError, lang } = useT();
+    const { t, tError } = useT();
+    const nav = useNav();
     const { user, settings } = useUser();
     const [handed, setHanded]   = useState(null);    // { link, expires_at, joins, Target_ }
     const [nothing, setNothing] = useState(false);   // long enough in view to ask
@@ -66,7 +68,8 @@ export default function SheetHelper({ ask, onClose, send, helperState = null, on
 
     function install() {
         forgetHelper(user?.user_id);
-        openHelperInstall(lang);
+        onClose(ask);
+        nav.onHelperInstall();
     }
 
     const askedRef = useRef(null);

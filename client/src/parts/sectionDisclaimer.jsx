@@ -11,7 +11,7 @@
 //
 // Keep the copy in sync with /DISCLAIMER.md at the repo root. The helper section
 // is also, word for word, in the helper itself (helper/android,
-// res/raw*/disclaimer.txt) and on its install pages (public/helper/).
+// res/raw*/disclaimer.txt); its install page (pageHelperInstall.jsx) reads it here.
 
 import TextSections from './sectionText.jsx';
 

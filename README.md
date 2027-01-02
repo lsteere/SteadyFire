@@ -159,11 +159,11 @@ It needs Android 8 or newer, and Matter switched on. There is no iPhone version.
 
 > **⚠️ Read [the helper's section of the Disclaimer](DISCLAIMER.md#the-steadyfire-helper-app-for-android) first.** While it runs, your server can use the phone's Bluetooth to reach any nearby Bluetooth device, so only use it with a server you run yourself or fully trust.
 
-1. **Open the install page on the phone:** `http://<your-server-ip>:8443/helper/en.html`, or in the app, **My Settings → How to install the SteadyFire Helper**. Your server offers the helper that matches its own release.
+1. **Open the install page on the phone:** in SteadyFire, choose **About → How to install the SteadyFire Helper**. Your server offers the helper that matches its own release.
 2. **Download and install it.** It does not come from an app store, so Android warns you about it and asks whether your browser may install apps. On a Samsung phone, Auto Blocker has to be off while you install it; turn it back on afterward. The page walks you through each step.
 3. **Add a device with it.** In SteadyFire on that phone, press **+**, then **Search with this phone**. The helper opens and lists the devices nearby that are waiting to be added: choose one, type its code and press **Pair**. The first time, the helper asks you to accept its disclaimer, whether to help your server, and whether it may reach nearby devices. From then on, SteadyFire uses it on that phone by itself.
 
-The helper does not update itself. When your server has a newer one, **My Settings** and **Add Device** say so: install it again from the same page, and it replaces the one you have.
+The helper does not update itself. When your server has a newer one, **About** and **Add Device** say so: install it again from the same page, and it replaces the one you have.
 
 ## YoLink devices
 

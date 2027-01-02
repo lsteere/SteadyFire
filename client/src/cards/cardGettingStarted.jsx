@@ -60,6 +60,7 @@ export default function GettingStartedSection({ guide, subsystems, onboarding, o
         organizer: <LinkButton onClick={nav.onOrganizer}>{t('menu.organizer')}</LinkButton>,
         wifi:      <LinkButton onClick={() => onOpenSubsystem(network('wifi').subsystem)}>{t('matter.wifi_section')}</LinkButton>,
         mesh:      <LinkButton onClick={() => onOpenSubsystem(network('mesh').subsystem)}>{t('matter.thread_section')}</LinkButton>,
+        helper:    <LinkButton onClick={nav.onHelperInstall}>{t('helper_app.install')}</LinkButton>,
         add:       <LinkButton onClick={onAddDevice}>{t('devices.add_device')}</LinkButton>,
         share:     <LinkButton onClick={onAddDevice}>{t('devices.add_device')}</LinkButton>,
         holidays:  <LinkButton onClick={() => nav.onServerConfigSection('scheduling')}>{t('specialdates.holidays_heading')}</LinkButton>,
